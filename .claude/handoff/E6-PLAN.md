@@ -355,3 +355,92 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 - S3-3 (Info): DiagnosticsView — prefix(500) для message и имени ПК.
 - QA: тесты bannerText(.pro) и clearLimitNotice при появлении тестовой цели приложения.
 Для UX-VERIFY: help.connect/permissions/offline/pro(.body), diag.title, more.settings, more.help, settings.language.note (переписать без переключателя), вычитка новых EN-ключей (state.*, banner.*, wake.*, screen.*, touchpad.*, automations.*, history.*, diag.*), ios-screens.md:180-184 и :262-267.
+
+## E6-STRINGS-FIX и E6-ACC-1 — полные блоки (code-architect, 2026-11-29)
+Порядок: E6-STRINGS-FIX → QA → (security коротко по S3-2) → E6-ACC-1 → QA → security-auditor. Параллельно не запускать (общий Localizable.xcstrings).
+
+```
+ЗАДАНИЕ E6-STRINGS-FIX: вычитка строк iOS (UX-VERIFY) и мелкие правки диагностики S3-1..S3-3
+Исполнитель: ios-developer
+Файлы:
+- изменить: ios/NexusPC/Siri/Localizable.xcstrings; ios/NexusPC/Views/HelpView.swift; ios/NexusPC/Views/SettingsView.swift (только если не соответствует п.3); ios/NexusPC/Views/DiagnosticsView.swift; ios/NexusPC/ViewModels/PCController.swift (forget() и места передачи аргументов touchpad/automations .error.permission); ios/NexusPC/Views/TouchpadView.swift, AutomationsView.swift (только вызов ключей без аргумента); ios/NexusKit/Sources/NexusKit/DiagnosticsReport.swift; ios/NexusKit/Tests/NexusKitTests/DiagnosticsReportTests.swift
+- только читать: docs/design/ios-strings-review.md (разделы 1–3); docs/design/ios-screens.md 8.2, 8.3, 10; ios/NexusKit/Sources/NexusKit/ErrorPresentation.swift (известные feature/state); windows/Nexus.Tray/Strings*.resx (названия пунктов трея)
+Сделать:
+1. Внести правки раздела 1 docs/design/ios-strings-review.md в Localizable.xcstrings (EN и RU). Для rgb.leds и rgb.applied сделать plural variations. touchpad.error.permission %@ и automations.error.permission %@ заменить ключами без аргумента и убрать передачу аргумента в коде.
+   ИСПРАВЛЕНИЕ к документу: пункт меню трея называется «Lighting (OpenRGB)…» / «Подсветка (OpenRGB)…» (как в Strings*.resx), а не «Set Up Lighting». Во всех строках, которые ссылаются на этот пункт, использовать это название.
+2. Добавить ключи раздела 2 (help.connect/permissions/offline/pro и .body). В HelpView показать 4 статьи над строкой «Диагностика»: NavRow → экран с заголовком help.<id> и текстом help.<id>.body, Dynamic Type, lineLimit(nil). Строку поддержки не добавлять.
+3. SettingsView сверить с разделом 3: переключателя языка нет; есть settings.language.note и кнопка settings.language.openSystem (UIApplication.openSettingsURLString). Текст note — по документу.
+4. S3-1: PCController.forget() очищает diagnostics (и lastError, если он ещё не очищается).
+5. S3-2: в DiagnosticsReport capabilities выводятся только по каталогу известных имён (статический Set в DiagnosticsReport: команды протокола v1 и маркеры вроде entitlements.v1). Остальные не выводятся по имени: добавляется строка «other=N». Вход обрезается до 200 элементов до обработки. details.feature и details.state выводятся только по белому списку значений, известных ErrorPresentation; иначе — «feature=other» / «state=other».
+6. S3-3: в DiagnosticsView entry.message и имя ПК показываются через prefix(500) (Text(verbatim:)).
+Не трогать: протокол v1, shared/**, windows/**; NexusConnection, AgentHello, SectionAccess, ErrorPresentation (только читать); MoreView; логику потока экрана, питания, ввода; хранение журнала (только память); экраны аккаунта (E6-ACC-1).
+Критерии приёмки:
+1. В строках приложения (EN и RU) нет «PowerShell», путей «C:\», слов «трей»/«tray», «H.264», «JPEG»; RU и EN совпадают по смыслу; пункт трея везде называется «Lighting (OpenRGB)…» / «Подсветка (OpenRGB)…», «Set Up Lighting» нигде нет.
+2. rgb.leds и rgb.applied — plural variations в EN и RU (RU: one/few/many/other).
+3. Help показывает 4 статьи и «Диагностику», строки поддержки нет.
+4. После forget() журнал диагностики пуст.
+5. Отчёт: неизвестная capability не выводится по имени, есть other=N; больше 200 capabilities не ломают отчёт; неизвестные feature и state дают other.
+6. message и имя ПК в DiagnosticsView не длиннее 500 символов.
+7. swift test --package-path ios/NexusKit зелёный; сборки iOS Debug и Release в CI зелёные.
+Тесты:
+- DiagnosticsReportTests: (а) capabilities {известная, "evil.10.0.0.1"} → известная по имени, «other=1», строки с IP нет; (б) 1000 capabilities → не больше 200 учтено; (в) details.feature="C:\x", state="zzz" → feature=other, state=other; (г) прежние тесты зелёные.
+- swift test --package-path ios/NexusKit; CI ios.yml.
+- Ручная проверка у владельца: RU/EN, статьи Help при AX5.
+Зависит от: E6-SCREENS-3 (принят, fa80d52); UX-VERIFY (a1561a7)
+```
+
+```
+ПЕРЕДАЧА В QA E6-STRINGS-FIX
+Изменённые файлы: <пути>
+Что проверить: критерии приёмки 1–7 задания E6-STRINGS-FIX; особо п.1 (grep по Localizable.xcstrings на «Set Up Lighting», «PowerShell», «C:\\», «трей», «H.264», «JPEG») и п.5 (тесты отчёта); затем security-auditor коротко по DiagnosticsReport.swift (закрытие S3-2)
+Запущено: swift test --package-path ios/NexusKit — <результат>; сборка Debug и Release — <ссылка на CI>
+Не запускалось: ручная проверка RU/EN и AX5 — у владельца
+```
+
+```
+ЗАДАНИЕ E6-ACC-1: экраны аккаунта iOS A1–A6 на интерфейсе AccountService (без сети)
+Исполнитель: ios-developer
+Файлы:
+- новые: ios/NexusKit/Sources/NexusKit/AccountService.swift (протокол, модели, ошибки); ios/NexusKit/Sources/NexusKit/AccountForms.swift (нормализация и проверка форм, чистые функции); ios/NexusKit/Sources/NexusKit/FakeAccountService.swift (детерминированный фейк со сценариями); ios/NexusKit/Tests/NexusKitTests/AccountFormsTests.swift; ios/NexusKit/Tests/NexusKitTests/FakeAccountServiceTests.swift; ios/NexusPC/ViewModels/AccountModel.swift (@Observable, состояние экранов); ios/NexusPC/Views/Account/SignInView.swift (A1), VerifyEmailView.swift (A2), ResetPasswordView.swift (A3), TotpView.swift (A4 и включение 2FA), AccountView.swift (A5), SecurityView.swift (A6); ios/NexusPC/Views/DesignSystem/FormFields.swift (FormField, CodeField, WarningBlock)
+- изменить: ios/NexusPC/Views/MoreView.swift (строка Account первой, комментарий :2-3); ios/NexusPC/Siri/Localizable.xcstrings (ключи раздела 4 docs/design/ios-account.md для A1–A6, EN и RU); ios/NexusPC/Views/DesignSystem/DesignSystemPreviews.swift (превью новых компонентов)
+- только читать: docs/design/ios-account.md разделы 2.1–2.7, 3, 4, 5; docs/design/navigation.md раздел 4 (тексты onboarding.account.*); docs/design/error-texts.md раздел 4; docs/design/foundations.md; docs/BACKEND.md (коды ошибок auth.required, reauth.required, rate.limited, internal)
+Сделать:
+1. AccountService (NexusKit, public protocol, async throws, без UIKit, без URLSession): signUp(email,password); signIn(email,password) → .signedIn | .needsTotp | .needsEmailConfirmation; verifyTotp(code); signInWithApple(identityToken, nonce); resendConfirmation(email); checkEmailConfirmed(); requestPasswordReset(email); setNewPassword(token,password); changePassword(current,new); beginTotpEnrollment() → (otpauthURI, secret); confirmTotpEnrollment(code); disableTotp(code); signOut(); signOutEverywhere(); currentAccount() → AccountSnapshot? (email, signInMethod: .password | .apple, plan по entitlementState: active/grace → Pro, expired/revoked/none → Free, totpEnabled, fetchedAt). Ошибки: enum AccountError { credentials, signUpFailed, weakPassword, totpInvalid, emailNotConfirmed, offline, rateLimited(retryAfter), appleFailed, appleCancelled, authRequired, internal }. Токены и сессии в протоколе не раскрываются.
+2. FakeAccountService: сценарии, которые задаются в init (успех, credentials, signUpFailed, weakPassword, needsTotp, totpInvalid, needsEmailConfirmation, offline, rateLimited, appleCancelled, appleFailed, internal), с задержкой для состояния загрузки. Используется в превью, тестах и как реализация по умолчанию в приложении, пока нет E6-ACC-1b. В Release-сборке: если реальной реализации нет, строка Account в More не показывается (флаг AccountFeature.isAvailable = false), чтобы в сборку не попал фейк, видимый пользователю. В Debug — показывается с фейком.
+3. AccountForms (public, чистые функции): normalizeEmail (trim, lowercased доменной части, без изменения локальной части), isPlausibleEmail (одна @, непустые части, точка в домене, без пробелов); passwordProblem(password) → nil | .tooShort (< 8) — правило как в подсказке «Не меньше 8 символов»; passwordsMatch; normalizeTotp (оставить цифры, ровно 6). Кнопки отправки выключены, пока поле пусто (таблица 2.2).
+4. Экраны A1–A6 строго по ios-account.md 2.2–2.7: Sign in with Apple первой кнопкой (SignInWithAppleButton, не меньше остальных); вызов идёт в AccountService.signInWithApple; entitlement Sign in with Apple и настройки подписи не добавлять. Нейтральные ошибки: неверная почта или пароль — один текст account.error.credentials; занятая почта — account.error.signUpFailed + «Войти»; сброс пароля — всегда один ответ. A2: «Отправить письмо снова» выключена на 60 с с обратным отсчётом. A4: одно поле .oneTimeCode, автоотправка при 6 цифрах, неверный код очищает поле и объявляется VoiceOver; резервные коды не обещать. A5: почта показывается только здесь; офлайн — последние почта и тариф с account.cachedAt, строки «Войти на ПК», «Мои устройства», «Pro» в ACC-1 НЕ добавлять (это E6-ACC-2/3); «Выйти» — confirmationDialog из 2.6, выход не трогает PairedPC, KeychainStore и DeviceIdentity; «Удалить аккаунт» в ACC-1 не добавлять (E6-ACC-3). A6: изменить пароль, 2FA вкл/выкл (секрет .privacySensitive(), группы по 4, «Скопировать ключ»), «Выйти на всех устройствах» с текстом «ПК не отвязываются». Для пользователя Apple «Изменить пароль» не показывать.
+5. Компоненты FormField, CodeField, WarningBlock по разделу 3 (WarningBlock только как компонент + превью; используется в ACC-2/3).
+6. Ссылки условий и конфиденциальности, {SUPPORT_URL}: берутся из конфигурации (Info.plist ключи NexusTermsURL, NexusPrivacyURL, NexusSupportURL). Если значения нет, ссылка не показывается. Домены, URL и цены в коде не хардкодить.
+7. Доступность по разделу 5: порядок фокуса A1, подписи полей, объявление ошибок, AX5 без обрезки (lineLimit(nil), один столбец), области касания ≥ 44 pt.
+8. Все тексты — ключи EN и RU из раздела 4; кириллицы в строковых литералах Swift нет.
+Не трогать: протокол v1, shared/**, windows/**, backend/**; сопряжение, PairingFlowView, QRScannerView, KeychainStore, DeviceIdentity, Secure Enclave; Bundle ID, entitlements, подпись, project.yml capabilities; NexusPCApp и первый запуск (онбординг — E6-NAV, отдельно); экраны A7–A10; PCController, кроме чтения; DiagnosticsReport; новые зависимости SPM (запрещено, D10).
+Критерии приёмки:
+1. Все состояния таблицы 2.2 (A1) и состояния A2–A6 воспроизводятся в превью или в Debug через сценарии FakeAccountService.
+2. В A1 нет кнопки «Пропустить» / «Позже» (первый запуск в это задание не входит).
+3. В ios/** нет сетевых вызовов к серверу аккаунтов (grep URLSession/supabase/auth/v1 в новых файлах ничего не находит); новых SPM-зависимостей нет.
+4. Release: строка Account в More не показывается, пока AccountFeature.isAvailable == false; Debug — показывается.
+5. Ошибки входа, регистрации и сброса не раскрывают, существует ли аккаунт.
+6. Выход (обычный и «на всех устройствах») не меняет список сопряжённых ПК (проверено тестом на фейке и чтением кода).
+7. Dynamic Type AX5 без обрезки; порядок VoiceOver на A1 по разделу 5; поля паролей и секрет TOTP — .privacySensitive().
+8. Все новые ключи есть в EN и RU; кириллицы в литералах нет.
+9. swift test --package-path ios/NexusKit зелёный; сборки iOS Debug и Release в CI зелёные.
+Тесты:
+- AccountFormsTests: normalizeEmail (" A@B.COM " → "A@b.com"), isPlausibleEmail (пусто, без @, две @, пробел, без точки в домене → false), passwordProblem (7 символов → tooShort, 8 → nil, Unicode считается по символам), passwordsMatch, normalizeTotp ("123 456" → "123456", 5 и 7 цифр → nil).
+- FakeAccountServiceTests: каждый сценарий даёт ожидаемый результат или ошибку; signOut не вызывает методов хранилища сопряжений (подставное хранилище).
+- swift test --package-path ios/NexusKit; CI ios.yml (Debug и Release).
+- Ручная проверка у владельца: RU/EN, AX5 на iPhone SE, VoiceOver A1, лист Sign in with Apple (ожидаемо ошибка без entitlement → account.error.apple).
+Зависит от: E6-STRINGS-FIX (общий Localizable.xcstrings); E5-5 (принят). Боевой клиент — E6-ACC-1b (после стенда и решения по зависимости), не входит.
+```
+
+```
+ПЕРЕДАЧА В QA E6-ACC-1
+Изменённые файлы: <пути>
+Что проверить: критерии приёмки 1–9 задания E6-ACC-1; особо п.3 (нет сети и SPM-зависимостей), п.4 (фейк не виден в Release), п.5 (нейтральные ошибки), п.6 (выход не трогает сопряжения); затем security-auditor по AccountService.swift, AccountModel.swift, SignInView.swift, SecurityView.swift (privacySensitive, утечки в логах)
+Запущено: swift test --package-path ios/NexusKit — <результат>; сборка Debug и Release — <ссылка на CI>
+Не запускалось: ручная проверка RU/EN, AX5, VoiceOver, лист Apple — у владельца; боевой вход — нет сервера (E6-ACC-1b)
+```
+
+НУЖНО РЕШЕНИЕ (владелец; не блокирует ACC-1):
+1. Барьер аккаунта при первом запуске (navigation.md:126 vs офлайн/уже сопряжённые/нет сервера/App Review 5.1.1). Рек.: в ACC-1 нет; в E6-NAV — только чистая установка без сопряжений и только при боевом AccountService; при сопряжённом ПК — без барьера; офлайн — onboarding.account.offline с «Повторить».
+2. Клиент GoTrue для E6-ACC-1b. Рек.: свой тонкий REST-клиент на URLSession (~300–500 строк), без supabase-swift; сессия в Keychain.
+3. Sign in with Apple — подключать вместе с Apple Developer Program (последний этап); тогда же oauth Apple со свежестью 300 с в delete-account.
