@@ -1,5 +1,6 @@
 // POST /functions/v1/pc-login-describe (docs/API.md «pc-login-describe»).
-// Signed-in user, step 1: PC name and request time for a typed userCode.
+// Signed-in user, step 1: PC name, request time and rebind flag for a typed
+// userCode. rebind, userCode, its hash and displayName are never logged.
 // Order: config -> method -> JWT -> body -> IP limit -> SQL (as the user).
 // A malformed code answers code.invalid (format not revealed) after the IP hit.
 
@@ -27,8 +28,12 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
     const r = firstRow(await db.rpc("pc_login_describe",
       { p_user_code_hash: bytea(await hmac(cfg.codePepper, code)) }, { userJwt: jwt }));
     if (r?.status === "ok") {
-      if (typeof r.display_name !== "string") throw new Error("bad describe row");
-      return jsonResponse(200, { displayName: r.display_name, requestedAt: rfc3339(r.requested_at) });
+      // rebind must be a real bool (BE-2): no silent default to false.
+      if (typeof r.display_name !== "string" || typeof r.rebind !== "boolean") {
+        throw new Error("bad describe row");
+      }
+      return jsonResponse(200,
+        { displayName: r.display_name, requestedAt: rfc3339(r.requested_at), rebind: r.rebind });
     }
     return sqlStatus(r?.status, ["code.invalid", "rate.limited"], { "rate.limited": 600 });
   }, deps.log);

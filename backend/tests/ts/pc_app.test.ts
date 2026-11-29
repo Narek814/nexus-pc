@@ -27,11 +27,11 @@ function describeDb(row: Record<string, unknown>) {
 
 test("describe ok: {displayName, requestedAt RFC 3339}, user JWT to SQL, only HMAC of normalized code", async () => {
   const env = testEnv();
-  const db = describeDb({ status: "ok", display_name: "Gaming PC", requested_at: "2026-11-23T10:00:00.123456+00:00" });
+  const db = describeDb({ status: "ok", display_name: "Gaming PC", requested_at: "2026-11-23T10:00:00.123456+00:00", rebind: false });
   const d = deps(db, env);
   const res = await describeHandler(d)(post({ userCode: " abcd-2345 " }, AUTH));
   assert.equal(res.status, 200);
-  assert.equal(await res.text(), '{"displayName":"Gaming PC","requestedAt":"2026-11-23T10:00:00Z"}');
+  assert.equal(await res.text(), '{"displayName":"Gaming PC","requestedAt":"2026-11-23T10:00:00Z","rebind":false}');
   assert.deepEqual(db.names(), ["rate_limit_hit", "pc_login_describe"]);
   const [ip, call] = db.calls;
   assert.deepEqual([ip.args.p_bucket, ip.args.p_limit, ip.args.p_window_sec], ["edge_ip_approve", 30, 600]);
@@ -43,11 +43,21 @@ test("describe ok: {displayName, requestedAt RFC 3339}, user JWT to SQL, only HM
   for (const s of [CODE, "abcd", "198.51.100.7"]) assert.ok(!all.includes(s), s);
 });
 
+test("describe ok rebind true: field passed as bool; rebind/name/code not in log; no ids in body", async () => {
+  const d = deps(describeDb({ status: "ok", display_name: "Gaming PC", requested_at: "2026-11-23T10:00:00Z",
+    rebind: true, pc_id: PC, user_id: USER_A }));
+  const res = await describeHandler(d)(post({ userCode: "abcd-2345" }, AUTH));
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), '{"displayName":"Gaming PC","requestedAt":"2026-11-23T10:00:00Z","rebind":true}');
+  const logs = d.lines.join("\n");
+  for (const s of ["rebind", "Gaming PC", CODE, "abcd"]) assert.ok(!logs.includes(s), s);
+});
+
 test("describe: unknown, foreign, expired, approved code -> byte-identical code.invalid", async () => {
   // SQL gives the same status for all of them; Edge must not add anything.
   const bodies: string[] = [];
   for (const row of [{ status: "code.invalid", display_name: null, requested_at: null },
-    { status: "code.invalid", display_name: null, requested_at: null }]) {
+    { status: "code.invalid", display_name: null, requested_at: null, rebind: null }]) {
     for (const uc of ["ABCD2345", "ZZZZ9999", "abcd 2345"]) {
       const res = await describeHandler(deps(describeDb(row)))(post({ userCode: uc }, AUTH));
       assert.equal(res.status, 400);
@@ -56,7 +66,7 @@ test("describe: unknown, foreign, expired, approved code -> byte-identical code.
   }
   // Malformed codes (wrong length, letters outside the alphabet) look the same.
   for (const uc of ["ABC", "ABCD23450", "ABCD234O", "ABCD2341", "", "ÄBCD2345"]) {
-    const db = describeDb({ status: "ok", display_name: "x", requested_at: "2026-11-23T10:00:00Z" });
+    const db = describeDb({ status: "ok", display_name: "x", requested_at: "2026-11-23T10:00:00Z", rebind: true });
     const res = await describeHandler(deps(db))(post({ userCode: uc }, AUTH));
     bodies.push(res.status + JSON.stringify([...res.headers]) + (await res.text()));
     assert.deepEqual(db.names(), ["rate_limit_hit"], uc); // counted by IP, no SQL
@@ -85,8 +95,13 @@ test("describe: rate.limited from SQL -> 429 retryAfter 600; bad row -> 500", as
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("retry-after"), "600");
   assert.deepEqual(await res.json(), { error: "rate.limited", retryAfter: 600 });
-  for (const row of [{ status: "ok", display_name: "x", requested_at: "nope" }, { status: "ok", display_name: null },
-    { status: "pending" }]) {
+  for (const row of [{ status: "ok", display_name: "x", requested_at: "nope", rebind: false },
+    { status: "ok", display_name: null, rebind: false }, { status: "pending" },
+    // BE-2: rebind must be a real bool, never defaulted.
+    { status: "ok", display_name: "x", requested_at: "2026-11-23T10:00:00Z" },
+    { status: "ok", display_name: "x", requested_at: "2026-11-23T10:00:00Z", rebind: null },
+    { status: "ok", display_name: "x", requested_at: "2026-11-23T10:00:00Z", rebind: "false" },
+    { status: "ok", display_name: "x", requested_at: "2026-11-23T10:00:00Z", rebind: 0 }]) {
     res = await describeHandler(deps(describeDb(row)))(post({ userCode: CODE }, AUTH));
     assert.equal(res.status, 500);
     assert.equal(await res.text(), '{"error":"internal"}');
@@ -216,7 +231,7 @@ test("PostgrestDb: user JWT goes as Bearer (apikey = anon key); rejected JWT -> 
 test("default logger: console.* gets only fn/status/ms for all three", async () => {
   const cases: [string, H, unknown, FakeDb, number][] = [
     ["pc-login-describe", describeHandler, { userCode: "abcd-2345" },
-      describeDb({ status: "ok", display_name: "Gaming PC", requested_at: "2026-11-23T10:00:00Z" }), 200],
+      describeDb({ status: "ok", display_name: "Gaming PC", requested_at: "2026-11-23T10:00:00Z", rebind: true }), 200],
     ["pc-login-approve", approveHandler, { userCode: "abcd-2345" }, new FakeDb({ pc_login_approve: () => "ok" }), 200],
     ["pc-unlink", unlinkHandler, { pcId: PC }, new FakeDb({ pc_release: () => "pc.not_found" }), 404],
   ];

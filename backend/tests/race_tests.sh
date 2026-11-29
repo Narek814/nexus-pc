@@ -369,6 +369,87 @@ live2="$(psql_run -c "select count(*) from public.pc_refresh_tokens where pc_id 
   || { echo "FAIL race_retry_vs_rotate got='$o' live1=$live1 live2=$live2 barrier_fails=$fails" >&2; exit 1; }
 race_passed=$((race_passed + 1))
 
+# 8. BE-2: approve || insert of a PC for an account with 19 PCs. Both take the
+#    per-user advisory lock hashtextextended(uid, 20261123) (approve: 000011,
+#    trigger my_pcs_enforce_limit: 000002). The first holder keeps its
+#    transaction open; the second is forced to wait on the lock (checked via
+#    pg_stat_activity), then runs. Approve only reserves nothing, so in both
+#    orders exactly one PC reaches 20: insert first -> approve 'pcs.limit';
+#    approve first -> insert ok, the approved code's consume -> 'pcs.limit'.
+av_setup() {  # $1 = user suffix, $2 = key byte, $3 = tag
+  psql_run >/dev/null <<SQL
+insert into auth.users values ('00000000-0000-0000-0000-0000000ace$1', 'race$1@example.test');
+insert into public.my_pcs (pc_id, user_id, display_name, platform)
+  select ('31000000-0000-0000-0000-0000$1' || lpad(g::text, 6, '0'))::uuid,
+         '00000000-0000-0000-0000-0000000ace$1', 'A' || g, 'windows' from generate_series(1, 19) g;
+select public.pc_login_start('$(pcid "$2")', $(kx "$2"), 'AV', $(h "$3-d"), $(h "$3-U"),
+  $(kx "$2"), uuid_send(gen_random_uuid()), now());
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000ace$1","role":"authenticated"}', false);
+set role authenticated;
+select status from public.pc_login_describe($(h "$3-U"));
+SQL
+}
+av_approve() {  # $1 = user suffix, $2 = tag, $3 = app name, $4 = hold seconds
+  psql_run >"$race_dir/ap$1" 2>&1 <<SQL &
+set application_name = '$3';
+begin;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000ace$1","role":"authenticated"}', true) \g /dev/null
+set local role authenticated;
+select 'approve:' || public.pc_login_approve($(h "$2-U"));
+select pg_sleep($4) \g /dev/null
+commit;
+SQL
+}
+av_insert() {  # $1 = user suffix, $2 = app name, $3 = hold seconds
+  psql_run >"$race_dir/in$1" 2>&1 <<SQL &
+set application_name = '$2';
+begin;
+insert into public.my_pcs (pc_id, user_id, display_name, platform)
+  values ('31000000-0000-0000-0000-0000$1999999', '00000000-0000-0000-0000-0000000ace$1', 'Ins', 'windows');
+select 'insert:ok';
+select pg_sleep($3) \g /dev/null
+commit;
+SQL
+}
+# Wait until the holder (application_name race_h) has taken the advisory lock.
+wait_holder() {
+  local i=0
+  while [ "$(psql_run -c "select count(*) from pg_locks l join pg_stat_activity a using (pid)
+      where a.application_name = 'race_h' and l.locktype = 'advisory' and l.granted")" -lt 1 ] \
+      && [ $i -lt 200 ]; do sleep 0.05; i=$((i + 1)); done
+  [ $i -lt 200 ]
+}
+fails=0
+av_setup a1 e5 av1
+av_insert a1 race_h 1.5
+wait_holder || fails=$((fails + 1))
+av_approve a1 av1 race_w 0
+wait_waiters 1 || fails=$((fails + 1))
+wait
+o1="$(cat "$race_dir/ina1") $(cat "$race_dir/apa1")"
+n1="$(psql_run -c "select count(*) from public.my_pcs where user_id = '00000000-0000-0000-0000-0000000acea1'")"
+a1="$(psql_run -c "select count(*) from public.pc_login_codes where device_code_hash = $(h av1-d) and approved_by is null and expires_at > now()")"
+[ "$o1" = "insert:ok approve:pcs.limit" ] && [ "$n1" = 20 ] && [ "$a1" = 1 ] && [ "$fails" = 0 ] \
+  || { echo "FAIL race_insert_then_approve got='$o1' pcs=$n1 live_unapproved=$a1 fails=$fails" >&2; exit 1; }
+race_passed=$((race_passed + 1))
+
+av_setup a2 e6 av2
+av_approve a2 av2 race_h 1.5
+wait_holder || fails=$((fails + 1))
+av_insert a2 race_w 0
+wait_waiters 1 || fails=$((fails + 1))
+wait
+o2="$(cat "$race_dir/apa2") $(cat "$race_dir/ina2")"
+c2="$(psql_run <<SQL
+set role service_role;
+select status from public.pc_login_consume($(h av2-d), sha256(uuid_send(gen_random_uuid())), $(kx e6), uuid_send(gen_random_uuid()), now());
+SQL
+)"
+n2="$(psql_run -c "select count(*) from public.my_pcs where user_id = '00000000-0000-0000-0000-0000000acea2'")"
+[ "$o2" = "approve:ok insert:ok" ] && [ "$c2" = "pcs.limit" ] && [ "$n2" = 20 ] && [ "$fails" = 0 ] \
+  || { echo "FAIL race_approve_then_insert got='$o2' consume=$c2 pcs=$n2 fails=$fails" >&2; exit 1; }
+race_passed=$((race_passed + 1))
+
 # Restore the real pc_lock from its saved definition and check it.
 printf '%s;\n' "$pc_lock_orig" | psql_run >/dev/null
 psql_run >/dev/null <<'SQL'

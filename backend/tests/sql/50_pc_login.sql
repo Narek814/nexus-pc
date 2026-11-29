@@ -217,7 +217,7 @@ end $$;
 reset role;
 do $$ begin
   if (select proallargtypes::regtype[]::text from pg_proc where proname = 'pc_login_describe')
-     <> '{bytea,text,text,"timestamp with time zone"}' then
+     <> '{bytea,text,text,"timestamp with time zone",boolean}' then
     raise exception 'FAIL describe_returns_no_ids';
   end if;
   insert into _results values ('describe_returns_no_ids');
@@ -760,7 +760,7 @@ set role authenticated;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000005b1') \g /dev/null
 do $$ declare r text; begin
   select x::text into r from public.pc_login_describe(pg_temp.h('GL-U')) x;
-  if r <> '(code.invalid,,)' then raise exception 'FAIL describe_no_takeover (%)', r; end if;
+  if r <> '(code.invalid,,,)' then raise exception 'FAIL describe_no_takeover (%)', r; end if;
   if public.pc_login_approve(pg_temp.h('GL-U')) <> 'code.invalid' then
     raise exception 'FAIL approve_after_foreign_describe';
   end if;
@@ -815,7 +815,7 @@ do $$ declare r text[]; begin
   select array_agg(x::text) into r from (
     select public.pc_login_describe(pg_temp.h(c)) x
       from unnest(array['never-issued', 'USER-3', 'RL-OTHER', 'USER-1']) c) s;
-  if r <> array_fill('(code.invalid,,)'::text, array[4]) then
+  if r <> array_fill('(code.invalid,,,)'::text, array[4]) then
     raise exception 'FAIL describe_no_existence_oracle (%)', r;
   end if;
   insert into _results values ('describe_no_existence_oracle');
