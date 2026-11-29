@@ -75,3 +75,18 @@ Sideloadly подписывает приложение вашим Apple ID и с
 **Live Activity:** при выключении/перезагрузке с задержкой на экране блокировки и в Dynamic Island появляется обратный отсчёт с кнопкой «Cancel». Он обновляется сам, без интернета. Включено по умолчанию; отключается в Settings → Nexus PC → Live Activities.
 
 **Ссылка сопряжения** `nexuspc://pair?…`, открытая из камеры или сообщения, запускает приложение и **спрашивает**, подключаться ли.
+
+## Аккаунт (E5-3)
+
+Адрес сервера аккаунтов в репозитории **пустой**. Его задают две build settings (попадают в Info.plist как `NexusAccountURL` и `NexusAccountAnonKey`):
+
+| Build setting | Значение |
+|---------------|----------|
+| `NEXUS_ACCOUNT_URL` | `https://<project>.supabase.co` — только https, без пути, query и `#` |
+| `NEXUS_ACCOUNT_ANON_KEY` | публичный anon-ключ проекта (не service_role) |
+
+Пример: `xcodebuild … NEXUS_ACCOUNT_URL=https://<project>.supabase.co NEXUS_ACCOUNT_ANON_KEY=<anon>`. В `.xcconfig` `//` начинает комментарий — там пишите `https:/$()/<project>.supabase.co`.
+
+- Значений нет или они некорректны: в Release строки «Аккаунт» нет; в Debug работает фейковый сервер (меню сценариев).
+- Значения есть: и Debug, и Release работают с настоящим сервером, меню сценариев скрыто.
+- В Supabase → Authentication → URL Configuration добавьте Redirect URLs `nexuspc://auth/confirm` и `nexuspc://auth/reset`. Ссылки из писем нужно открывать **на этом iPhone**: ключ PKCE хранится только на нём и живёт 1 час.

@@ -538,3 +538,10 @@ Security: блокирующих нет. Хвосты (E5-3-SEC, ios-developer, 
 - M2 сброс пароля при 2FA → insufficient_aal показывается как «ссылка истекла» — НУЖНО РЕШЕНИЕ (код TOTP после ссылки / «обратитесь в поддержку»);
 - L1 срок pendingSession/recovery в памяти; L2 Apple+2FA — logout aal1 перед throw; I3 redacted description у TotpEnrollment; I2 — проверить resend+PKCE на стенде.
 docs/IOS.md (+15 строк от исполнителя, вне зоны) — патч в scratchpad, ждёт решения владельца.
+
+### Решения владельца 2026-11-29 (E6-NAV-2 и хвосты E5-3)
+1. nexuspc://pair на шагах 1–2 онбординга — игнорировать; на 3–4 принимать.
+2. «Повторить» на шаге 2 офлайн — повтор последнего действия формы, иначе refresh.
+3. M2: сброс пароля при 2FA — после ссылки запросить TOTP-код (aal2), затем PUT /user (в E5-3-SEC; тексты — ui-ux-designer). Apple+2FA — пока отказ + logout aal1 (L2), полноценно — на этапе Apple Developer Program.
+4. docs/IOS.md (+15 строк) принят; DOWNLOAD_URL = https://github.com/Narek814/nexus-pc/releases; шаг strings Release на FakeAccountService в ios.yml — release-manager (отдельно).
+Порядок: E6-NAV-2 → QA → E5-3-SEC (общий AccountModel.swift, последовательно) → E6-ACC-2.
