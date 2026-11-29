@@ -467,3 +467,10 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 ```
 
 ### E6-STRINGS-FIX — ПРИНЯТО QA (a8c72c0, CI 84/84). Security: S3-1..S3-3 закрыты; Info: prefix(200) от Set — недетерминирован (при желании sorted() до обрезки). Следующее: E6-ACC-1.
+
+### Решения владельца 2026-11-29 (все по рекомендациям)
+1. Барьер аккаунта: в ACC-1 нет; в E6-NAV — только чистая установка без сопряжений и только при боевом AccountService; при сопряжённом ПК — без барьера; офлайн — onboarding.account.offline с «Повторить», без «Пропустить».
+2. E6-ACC-1b: свой тонкий REST-клиент GoTrue на URLSession, без supabase-swift; сессия в Keychain (аудит security-auditor).
+3. Sign in with Apple — вместе с Apple Developer Program (последний этап); тогда же oauth Apple со свежестью 300 с в delete-account.
+4. files.send.hint — текст исполнителя принят («Фото и видео iPhone преобразуются в форматы, которые открываются в Windows»).
+5. Info prefix(200) от Set — не исправлять отдельно; при случае добавить sorted() в следующую iOS-задачу.

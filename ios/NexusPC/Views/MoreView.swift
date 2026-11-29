@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// More tab root. Only rows that work today: "This PC" when a PC is paired, otherwise "Connect PC";
-/// Settings; Help & Support (with Diagnostics). Account comes with E6-ACC — no placeholders here.
+/// More tab root: Account first (only while `AccountFeature.isAvailable` — Debug with the fake server;
+/// hidden in Release until the real client, E6-ACC-1b); "This PC" when a PC is paired, otherwise
+/// "Connect PC"; Settings; Help & Support (with Diagnostics).
 struct MoreView: View {
     let controller: PCController
     let onConnect: () -> Void
+    @State private var account = AccountModel.makeDefault()
 
     init(controller: PCController, onConnect: @escaping () -> Void) {
         self.controller = controller
@@ -16,6 +18,14 @@ struct MoreView: View {
             Theme.background.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: Theme.Space.m) {
+                    if AccountFeature.isAvailable, let account {
+                        NavigationLink {
+                            AccountView(model: account)
+                        } label: {
+                            NavRow(title: "account.title", systemImage: "person.crop.circle")
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
                     if controller.pc != nil {
                         NavigationLink {
                             ThisPCView(controller: controller, onUpdateAddress: onConnect)

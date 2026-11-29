@@ -87,6 +87,30 @@ private struct StatesGallery: View {
     }
 }
 
+private struct FormsGallery: View {
+    @State private var email = ""
+    @State private var password = "secret"
+    @State private var code = "123"
+    @State private var pcCode = "ABCD23"
+
+    var body: some View {
+        PreviewCanvas {
+            FormField("account.email", text: $email, kind: .email)
+            FormField("account.password", text: $password, kind: .password(isNew: true), hint: "account.password.hint")
+            FormField("account.password", text: $password, kind: .password(isNew: false), error: "account.error.weakPassword")
+            FormField("account.email", text: $email, kind: .email).disabled(true)
+            CodeField("account.totp.title", code: $code)
+            CodeField("account.totp.title", code: $code, error: "account.error.totpInvalid")
+            CodeField("account.totp.title", code: $code, isLoading: true)
+            CodeField("account.totp.title", code: $pcCode, length: 8, groupSize: 4, isOneTimeCode: false)
+            WarningBlock("account.signOut.confirm")
+        }
+    }
+}
+
+#Preview("Forms") { FormsGallery() }
+#Preview("Forms · AX5") { FormsGallery().environment(\.dynamicTypeSize, .accessibility5) }
+#Preview("Forms · RU") { FormsGallery().environment(\.locale, Locale(identifier: "ru")) }
 #Preview("Buttons") { ButtonsGallery() }
 #Preview("Buttons · AX5") { ButtonsGallery().environment(\.dynamicTypeSize, .accessibility5) }
 #Preview("Buttons · Reduce Motion") { ButtonsGallery().designAccessibility(reduceMotion: true) }
