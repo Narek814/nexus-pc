@@ -510,3 +510,14 @@ SQL 312/312 (52_describe_rebind 20, race 10), TS 84/84. Хвосты:
 ### BE-3 (SEC-CODES-REVOKE, вариант a) — ПРИНЯТО QA (2026-11-29)
 Миграция 000013: при ok прочие живые коды ПК гасятся expires_at='-infinity' (now() давал гонку двух consume — исправлено в BE-3-FIX). SQL 326 ×10 прогонов, TS 84/84. docs/API.md (pc-login-poll) обновлён главной сессией.
 Хвосты: (необяз.) усилить code_ttl_5_min — нефинитные только '-infinity'; новый код/аналитика по pc_login_codes.expires_at должны учитывать '-infinity'. Миграции 000012-000013 в облако — с деплоем Edge describe (владелец).
+
+### W-REBIND-WARN — план (code-architect, 2026-11-29)
+Вывод: ПК локально не знает о серверной привязке (локальное «Отвязать» не освобождает ПК на сервере), поэтому Tray берёт флаг из ответа pc-login-start. Протокол v1 не меняется.
+Порядок: BE-4 → QA → security-auditor → W-REBIND-WARN → QA; позже iOS-показ событий (после экрана ui-ux-designer).
+- BE-4 (backend-developer): новая миграция — pc_login_start возвращает rebind = (prev_key_spki is not null); таблица account_events(user_id, kind='pc.rebound', pc_display_name, created_at), RLS select только своих, запись только из pc_login_consume в ветке old_user <> approved_by (прежнее display_name, без данных нового владельца); очистка >90 дней в cleanup; каскад при удалении аккаунта. pc-login-start/index.ts: поле rebind, не bool → 500 `bad start row`. Не логировать rebind/userCode/display_name. Тесты в backend/tests/ts/pc_login.test.ts.
+- W-REBIND-WARN (windows-developer): AccountClient читает необязательный rebind (нет/не bool → false); AccountLoginModel.Rebind; AccountForm в Pending показывает TrayText.AccountRebindWarning (EN/RU), без модального окна. Тесты AccountClient/AccountLoginModel/TrayText.
+- docs/API.md: rebind в ответе start и account_events — главная сессия.
+Ограничение: rebind в start = «ПК привязан к какому-то аккаунту» (возможно к тому же); точное «к другому» видит только телефон через describe.rebind.
+НУЖНО РЕШЕНИЕ владельца:
+1. Способ уведомления: A — account_events + показ в iOS (рек.); B — email (SMTP/сервис, новая зависимость); C — push (после Apple Developer Program); D — не уведомлять.
+2. iOS сейчас не показывает describe.rebind — включить в E6-ACC-2 (рек.) или отдельным заданием.
