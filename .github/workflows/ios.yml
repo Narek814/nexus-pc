@@ -59,10 +59,21 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-debug \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Build unsigned app
+        env:
+          # Account server (E5-3), read by ios/project.yml. Missing secrets (forks) give empty values:
+          # no account server, Release hides Account. Passed via env, not inlined into the script.
+          NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+          NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
         run: |
           xcodebuild -project ios/NexusPC.xcodeproj -scheme NexusPC -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            NEXUS_ACCOUNT_URL="$NEXUS_ACCOUNT_URL" NEXUS_ACCOUNT_ANON_KEY="$NEXUS_ACCOUNT_ANON_KEY" build
+          # Build settings treat "//" as a comment start: make sure the URL was not cut to "https:".
+          if [ -n "$NEXUS_ACCOUNT_URL" ]; then
+            got=$(/usr/libexec/PlistBuddy -c 'Print :NexusAccountURL' build/Build/Products/Release-iphoneos/NexusPC.app/Info.plist)
+            [ "$got" = "$NEXUS_ACCOUNT_URL" ] || { echo "NexusAccountURL in Info.plist differs from the secret (length ${#got})"; exit 1; }
+          fi
       - name: Check Release has no test-only account service
         run: |
           app=build/Build/Products/Release-iphoneos/NexusPC.app
