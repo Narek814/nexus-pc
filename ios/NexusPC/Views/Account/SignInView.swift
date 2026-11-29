@@ -1,14 +1,21 @@
 import AuthenticationServices
+import NexusKit
 import SwiftUI
 
 /// A1 Sign in / create account (docs/design/ios-account.md 2.2). Presented as a sheet from Account;
 /// A2–A4 are pushed in its own stack. No "Skip" button: the first launch is not part of E6-ACC-1.
 struct SignInView: View {
+    /// `.sheet`: from More → Account (with Cancel). `.onboarding`: step 2 of the first launch
+    /// (docs/design/navigation.md §4): no Cancel, `type.display` title.
+    enum Context { case sheet, onboarding }
+
     @Bindable var model: AccountModel
+    let context: Context
     @Environment(\.dismiss) private var dismiss
 
-    init(model: AccountModel) {
+    init(model: AccountModel, context: Context = .sheet) {
         self.model = model
+        self.context = context
     }
 
     var body: some View {
@@ -20,8 +27,10 @@ struct SignInView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("common.cancel") { dismiss() }
+                if context == .sheet {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("common.cancel") { dismiss() }
+                    }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -43,7 +52,7 @@ struct SignInView: View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             // Focus order (section 5): title → explanation → Apple → email → password → show → main → mode → forgot → links.
             (isSignUp ? Text("onboarding.account.title") : Text("account.signIn"))
-                .font(Theme.Typography.title)
+                .font(context == .onboarding ? Theme.Typography.display : Theme.Typography.title)
                 .foregroundStyle(Theme.Palette.textPrimary)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
@@ -91,7 +100,15 @@ struct SignInView: View {
 
             if model.isFormOffline {
                 ErrorCard(message: String(localized: "onboarding.account.offline")) {
-                    Task { await model.retryAfterOffline() }
+                    Task {
+                        // Owner's decision (2026-11-29): repeat the form action when the fields are filled,
+                        // otherwise just clear the offline state and check the account again.
+                        let filled = AccountForms.isFilled(model.email, model.password)
+                        await model.retryAfterOffline()
+                        if context == .onboarding, !filled {
+                            await model.refresh()
+                        }
+                    }
                 }
             } else if let error = model.signInError {
                 ErrorCard(message: String(localized: error))

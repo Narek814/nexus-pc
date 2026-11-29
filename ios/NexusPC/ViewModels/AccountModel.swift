@@ -162,6 +162,15 @@ final class AccountModel {
 
     var isAppleUser: Bool { snapshot?.signInMethod == .apple }
 
+    /// Account state for the first-launch barrier (`OnboardingGate`, E6-NAV-2).
+    var presence: AccountPresence {
+        if snapshot != nil { return .signedIn }
+        if !hasLoaded || isLoadingAccount { return .loading }
+        if isOffline { return .unknownOffline }
+        if accountError != nil { return .unknownError }
+        return .signedOut
+    }
+
     // MARK: - A5
 
     func refresh() async {

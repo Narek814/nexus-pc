@@ -15,14 +15,92 @@ struct RootTabView: View {
     @State private var confirmPower: HomeView.PowerAction?
     /// Same instance as More → Account (`AccountModel.shared`); `nil` when there is no account feature.
     @State private var account = AccountModel.makeDefault()
+    /// First launch (E6-NAV-2): the current step once the flow has started; `nil` outside it.
+    /// Leaving it happens only when the flow ends, not when the gate changes (after sign-in steps 3–4 remain).
+    @State private var onboardingStep: OnboardingStep?
+    /// The flow ended in this session. Session only: nothing is stored.
+    @State private var onboardingDone = false
     @Environment(\.scenePhase) private var scenePhase
     private var a11y = DesignAccessibility()
 
     init() {}
 
+    private var presence: AccountPresence { account?.presence ?? .signedOut }
+
+    private var gate: Bool {
+        OnboardingGate.needsOnboarding(isLive: AccountFeature.isLive, hasPairedPC: controller.pc != nil,
+                                       account: presence)
+    }
+
+    /// The onboarding is on screen (started, or about to start).
+    private var isOnboarding: Bool {
+        !onboardingDone && (onboardingStep != nil || gate)
+    }
+
+    /// Account state not known yet: neither tabs nor onboarding flash.
+    private var isWaitingForAccount: Bool {
+        !onboardingDone && onboardingStep == nil && AccountFeature.isLive && controller.pc == nil
+            && presence == .loading
+    }
+
     var body: some View {
         // Read here so the sheet follows the model (Observation tracks reads made in `body`).
         let linkSheetShown = account?.isLinkSheetPresented ?? false
+        Group {
+            if isWaitingForAccount {
+                ZStack {
+                    Theme.background.ignoresSafeArea()
+                    ProgressView().tint(Theme.Palette.accentPrimary)
+                }
+            } else if isOnboarding, let account {
+                OnboardingFlow(
+                    controller: controller, account: account,
+                    step: Binding(get: { onboardingStep ?? .intro }, set: { onboardingStep = $0 }),
+                    onScan: { openPairing() },
+                    onFinish: { finishOnboarding() })
+                .onAppear {
+                    if onboardingStep == nil { onboardingStep = .intro }
+                }
+            } else {
+                tabs
+            }
+        }
+        .sheet(isPresented: $showingPairing, onDismiss: { pairingLink = nil }) {
+            PairingFlowView(initialLink: pairingLink) { pc in
+                controller.paired(pc)
+                if onboardingStep != nil, !onboardingDone {
+                    finishOnboarding()
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { linkSheetShown && !isOnboarding }, set: { account?.isLinkSheetPresented = $0 })) {
+            if let account {
+                SignInView(model: account)
+            }
+        }
+        .onOpenURL { handle($0) }
+        .task { await controller.refresh() }
+        .task {
+            if AccountFeature.isLive {
+                await account?.refresh()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await controller.refresh() }
+            }
+        }
+    }
+
+    private func finishOnboarding() {
+        onboardingDone = true
+        onboardingStep = nil
+        // A link sheet held back during the flow is not shown afterwards.
+        account?.isLinkSheetPresented = false
+        selection = .home
+    }
+
+    private var tabs: some View {
         TabView(selection: $selection) {
             NavigationStack {
                 HomeView(controller: controller, confirmPower: $confirmPower, onConnect: { openPairing() })
@@ -63,21 +141,6 @@ struct RootTabView: View {
             }
         }
         .animation(Theme.Motion.standard(reduceMotion: a11y.reduceMotion), value: controller.banner)
-        .sheet(isPresented: $showingPairing, onDismiss: { pairingLink = nil }) {
-            PairingFlowView(initialLink: pairingLink) { controller.paired($0) }
-        }
-        .sheet(isPresented: Binding(get: { linkSheetShown }, set: { account?.isLinkSheetPresented = $0 })) {
-            if let account {
-                SignInView(model: account)
-            }
-        }
-        .onOpenURL { handle($0) }
-        .task { await controller.refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await controller.refresh() }
-            }
-        }
     }
 
     /// Opens the pairing sheet; `link == nil` starts with the QR scanner (also used to update the PC address).
@@ -95,12 +158,19 @@ struct RootTabView: View {
         if url.host == "auth" {
             // Account email links (E5-3). The URL carries a one-time code: never logged.
             if let account, let link = AuthLink(url: url) {
-                selection = .more
+                // During the first launch the result is shown in step 2; the tab does not change.
+                if !isOnboarding {
+                    selection = .more
+                }
                 Task { await account.open(link) }
             }
             return
         }
         if url.host == "pair" {
+            // Owner's decision (2026-11-29): ignored on onboarding steps 1–2, accepted on 3–4.
+            if isOnboarding, onboardingStep != .install, onboardingStep != .pair {
+                return
+            }
             if let link = PairingLink(url.absoluteString) {
                 openPairing(link: link)
             }
