@@ -88,6 +88,27 @@ final class DiagnosticsReportTests: XCTestCase {
         XCTAssertFalse(text.contains(#"C:\x"#))
     }
 
+    // E6-STRINGS-FIX-2: real feature ids (PlanPolicy) are printed by name.
+    func testRealFeatureIdsArePrintedByName() {
+        let ids = ["automations", "files", "files.unlimited", "monitoring.extended", "profiles", "rgb.sync", "screen.video"]
+        for id in ids {
+            let entry = DiagnosticsEntry(date: now, section: "files", code: "plan.required",
+                                         details: ServerErrorDetails(feature: id))
+            let text = report(entries: [entry])
+            XCTAssertTrue(text.contains("feature=\(id)"), text)
+        }
+    }
+
+    // E6-STRINGS-FIX-2: every entitlementState from docs/API.md is printed by name.
+    func testRealEntitlementStatesArePrintedByName() {
+        for state in ["none", "active", "grace", "expired", "revoked"] {
+            let entry = DiagnosticsEntry(date: now, section: "files", code: "plan.required",
+                                         details: ServerErrorDetails(state: state))
+            let text = report(entries: [entry])
+            XCTAssertTrue(text.contains("state=\(state)"), text)
+        }
+    }
+
     func testEmptyLogIsValidText() {
         let text = report(entries: [], plan: nil, state: nil, connection: "notPaired")
         XCTAssertTrue(text.hasPrefix("Nexus PC diagnostics\n"))

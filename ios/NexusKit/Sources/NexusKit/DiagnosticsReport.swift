@@ -86,11 +86,12 @@ public enum DiagnosticsReport {
         "entitlements.v1",
     ]
 
-    /// `details.feature` values ErrorPresentation has texts for (`pro.feature.<feature>.body`).
-    static let knownFeatures: Set<String> = ["automations", "files", "monitoring", "profiles", "rgb", "screen"]
+    /// Real `details.feature` ids sent by the agent (PlanPolicy.cs).
+    static let knownFeatures: Set<String> = ["automations", "files", "files.unlimited", "monitoring.extended",
+                                             "profiles", "rgb.sync", "screen.video"]
 
-    /// `details.state` values ErrorPresentation tells apart (`plan.required`).
-    static let knownStates: Set<String> = ["expired", "revoked"]
+    /// `entitlementState` values from docs/API.md.
+    static let knownStates: Set<String> = ["none", "active", "grace", "expired", "revoked"]
 
     /// Known names sorted, then `other=N` if the PC sent names outside the catalogue.
     static func capabilityList(_ capabilities: Set<String>) -> String {
