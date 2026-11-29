@@ -26,17 +26,22 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     private let store: any AccountSessionStore
     private let now: @Sendable () -> Date
 
-    /// `aal1` session waiting for the TOTP code (never stored).
+    /// `aal1` session waiting for the TOTP code (never stored); memory only, 15 minutes at most.
     private var pendingSession: AccountSession?
     private var pendingFactorId: String?
+    private var pendingSavedAt: Date?
     /// For `checkEmailConfirmed` only; memory only, 15 minutes at most.
     private var credentials: (email: String, password: String, savedAt: Date)?
-    /// Session from a reset link, kept in memory so a retry after "weak password" does not need a new link.
-    private var recovery: (code: String, session: AccountSession)?
+    /// Session from a reset link, kept in memory so a retry after "weak password" or a TOTP code does not need
+    /// a new link; 15 minutes at most. The new password is never kept here: it comes with every call.
+    private var recovery: (code: String, session: AccountSession, factorId: String?, savedAt: Date)?
     /// TOTP factor created by `beginTotpEnrollment` and not yet verified.
     private var enrollingFactorId: String?
     /// One refresh at a time.
     private var refreshTask: Task<AccountSession, Error>?
+    /// Bumped by every local wipe (sign-out, sign-out everywhere, refused refresh). A request that started
+    /// before a wipe must not write its session back afterwards (M1).
+    private var generation: UInt64 = 0
 
     public init(config: AccountConfig, store: any AccountSessionStore,
                 urlSession: URLSession = URLSession(configuration: GoTrueAccountService.sessionConfiguration()),
@@ -67,6 +72,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     public func signUp(email: String, password: String) async throws {
         expireMemory()
         let verifier = try newVerifier(for: .confirm)
+        let started = generation
         do {
             let (data, _) = try await send(.post, auth: "signup", query: [redirect(Self.confirmRedirect)], body: [
                 "email": email, "password": password,
@@ -75,7 +81,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             credentials = (email, password, now())
             // Auto-confirm projects answer with a session right away.
             if let token = try? decode(TokenResponse.self, data), let session = token.session(now: now()) {
-                _ = try await establish(session)
+                _ = try await establish(session, generation: started)
             }
         } catch let failure as HTTPFailure {
             let mapped = Self.accountError(for: failure, userCall: false)
@@ -91,6 +97,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     public func signIn(email: String, password: String) async throws -> SignInResult {
         expireMemory()
         let session: AccountSession
+        let started = generation
         do {
             session = try await passwordGrant(email: email, password: password)
         } catch let failure as HTTPFailure where failure.code == "email_not_confirmed" {
@@ -101,16 +108,18 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         } catch {
             throw Self.accountError(for: error, userCall: false)
         }
+        try ensureGeneration(started)
         credentials = nil
-        return try await establish(session)
+        return try await establish(session, generation: started)
     }
 
     public func verifyTotp(code: String) async throws {
+        expireMemory()
         guard let session = pendingSession, let factorId = pendingFactorId else { throw AccountError.authRequired }
+        let started = generation
         let verified = try await challengeAndVerify(factorId: factorId, code: code, token: session.accessToken)
-        try save(verified)
-        pendingSession = nil
-        pendingFactorId = nil
+        try save(verified, generation: started)
+        clearPending()
     }
 
     /// Sign in with Apple as it is (the entitlement comes with the Apple Developer Program).
@@ -118,6 +127,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         expireMemory()
         guard let idToken = String(data: identityToken, encoding: .utf8) else { throw AccountError.appleFailed }
         let session: AccountSession
+        let started = generation
         do {
             let (data, _) = try await send(.post, auth: "token", query: [URLQueryItem(name: "grant_type", value: "id_token")],
                                            body: ["provider": "apple", "id_token": idToken, "nonce": nonce])
@@ -130,12 +140,15 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             default: throw AccountError.appleFailed
             }
         }
+        try ensureGeneration(started)
         credentials = nil
         // With two-step verification on, the Apple session is aal1 too: A4 is not part of the Apple flow yet,
-        // so the user is not signed in rather than signed in without the second step.
-        if try await establish(session) == .needsTotp {
-            pendingSession = nil
-            pendingFactorId = nil
+        // so the user is not signed in rather than signed in without the second step. The aal1 session is
+        // also ended on the server (L2); failures are ignored, nothing was stored.
+        if try await establish(session, generation: started) == .needsTotp {
+            _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "local")],
+                                token: session.accessToken)
+            clearPending()
             throw AccountError.appleFailed
         }
     }
@@ -154,6 +167,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         expireMemory()
         if store.loadSession() != nil { return true }
         guard let credentials else { return false }
+        let started = generation
         let session: AccountSession
         do {
             session = try await passwordGrant(email: credentials.email, password: credentials.password)
@@ -166,8 +180,9 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         } catch {
             throw Self.accountError(for: error, userCall: false)
         }
+        try ensureGeneration(started)
         self.credentials = nil
-        return try await establish(session) == .signedIn
+        return try await establish(session, generation: started) == .signedIn
     }
 
     // MARK: - AccountLinkHandling
@@ -177,9 +192,11 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     }
 
     public func confirmEmail(code: String) async throws -> SignInResult {
+        let started = generation
         let session = try await exchange(code: code, kind: .confirm)
+        try ensureGeneration(started)
         credentials = nil
-        return try await establish(session)
+        return try await establish(session, generation: started)
     }
 
     // MARK: - Password reset (A3)
@@ -195,34 +212,71 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         }
     }
 
-    /// `token` is the PKCE code from `nexuspc://auth/reset?code=…`.
-    public func setNewPassword(token: String, password: String) async throws {
-        let session: AccountSession
+    /// `token` is the PKCE code from `nexuspc://auth/reset?code=…`. With two-step verification on, the
+    /// recovery session must reach `aal2` first (M2): without `totpCode` → `.totpRequired` and nothing goes to
+    /// `PUT /user`; a wrong code → `.totpInvalid`, the recovery session is kept for another try.
+    public func setNewPassword(token: String, password: String, totpCode: String?) async throws {
+        expireMemory()
+        let started = generation
+        var session: AccountSession
         if let recovery, recovery.code == token {
             session = recovery.session
         } else {
             session = try await exchange(code: token, kind: .reset)
-            recovery = (token, session)
+            try ensureGeneration(started)
+            recovery = (token, session, nil, now())
+        }
+        if session.assuranceLevel != "aal2" {
+            let factorId: String?
+            do {
+                factorId = try await fetchUser(token: session.accessToken).verifiedTotpId
+            } catch {
+                throw recoveryError(error)
+            }
+            try ensureGeneration(started)
+            if let factorId {
+                recovery?.factorId = factorId
+                guard let totpCode else { throw AccountError.totpRequired }
+                let verified: AccountSession
+                do {
+                    verified = try await challengeAndVerify(factorId: factorId, code: totpCode, token: session.accessToken)
+                } catch AccountError.totpInvalid {
+                    throw AccountError.totpInvalid // the recovery session stays for another try
+                } catch {
+                    throw recoveryError(error)
+                }
+                try ensureGeneration(started)
+                session = verified
+                recovery?.session = verified
+            }
         }
         do {
             _ = try await send(.put, auth: "user", body: ["password": password], token: session.accessToken)
         } catch let failure as HTTPFailure where failure.code == "same_password" {
             throw AccountError.weakPassword
+        } catch let failure as HTTPFailure where failure.code == "insufficient_aal" {
+            throw AccountError.totpRequired // a code is missing, the link itself is fine
         } catch {
-            let mapped = Self.accountError(for: error, userCall: true)
-            if mapped == .authRequired { recovery = nil }
-            throw mapped
+            throw recoveryError(error)
         }
         recovery = nil
         // Every other session ends (the A3 text says so). The new password is already saved: ignore failures here.
         _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "others")],
                             token: session.accessToken)
+        try ensureGeneration(started)
         credentials = nil
-        if try await establish(session) == .needsTotp {
-            // A reset link is not a second factor: sign in again with the new password and the code.
-            pendingSession = nil
-            pendingFactorId = nil
+        // The aal2 (or no-2FA) session is kept: no second sign-in. `.needsTotp` would mean a factor appeared
+        // meanwhile; that aal1 session is not kept.
+        if try await establish(session, generation: started) == .needsTotp {
+            clearPending()
         }
+    }
+
+    /// `setNewPassword` failures: a session the server refuses means the link can no longer be used.
+    private func recoveryError(_ error: Error) -> AccountError {
+        let mapped = Self.accountError(for: error, userCall: true)
+        if mapped == .authRequired { recovery = nil }
+        return mapped
     }
 
     // MARK: - Security (A6)
@@ -275,13 +329,15 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     public func confirmTotpEnrollment(code: String) async throws {
         guard let factorId = enrollingFactorId else { throw AccountError.internal }
         let session = try await validSession()
+        let started = generation
         let verified = try await challengeAndVerify(factorId: factorId, code: code, token: session.accessToken)
-        try save(verified)
+        try save(verified, generation: started)
         enrollingFactorId = nil
     }
 
     public func disableTotp(code: String) async throws {
         let session = try await validSession()
+        let started = generation
         let factorId: String
         do {
             guard let id = try await fetchUser(token: session.accessToken).verifiedTotpId else { return }
@@ -290,7 +346,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             throw userCallError(error)
         }
         let verified = try await challengeAndVerify(factorId: factorId, code: code, token: session.accessToken)
-        try save(verified)
+        try save(verified, generation: started)
         do {
             _ = try await send(.delete, auth: "factors/\(factorId)", token: verified.accessToken)
         } catch {
@@ -326,6 +382,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     public func currentAccount() async throws -> AccountSnapshot? {
         expireMemory()
         guard store.loadSession() != nil else { return nil }
+        let started = generation
         do {
             let session = try await validSession()
             let user = try await fetchUser(token: session.accessToken)
@@ -338,6 +395,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
                 email: user.email ?? "", signInMethod: user.appMetadata?.provider == "apple" ? .apple : .password,
                 plan: AccountPlanResolver.plan(for: rows, now: fetchedAt),
                 totpEnabled: user.verifiedTotpId != nil, fetchedAt: fetchedAt)
+            try ensureGeneration(started) // signed out meanwhile: nothing is written back
             try? store.saveSnapshot(CachedAccountSnapshot(snapshot))
             return snapshot
         } catch {
@@ -347,7 +405,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
                 if let cached = store.loadSnapshot() { return cached.snapshot }
                 throw mapped
             case .authRequired:
-                wipeLocal()
+                if generation == started { wipeLocal() } // already wiped: a newer session is not touched
                 throw mapped
             default:
                 throw mapped
@@ -415,22 +473,32 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     // MARK: - Sessions
 
     /// The stored session, refreshed first if it has less than 60 s left. One refresh at a time.
+    /// A sign-out during the refresh wins (M1): every waiter gets `.authRequired`, nothing is stored.
     func validSession() async throws -> AccountSession {
-        if let refreshTask { return try await refreshTask.value }
+        let started = generation
+        if let refreshTask {
+            let fresh = try await refreshTask.value
+            try ensureGeneration(started)
+            return fresh
+        }
         guard let session = store.loadSession() else { throw AccountError.authRequired }
         if session.expiresAt.timeIntervalSince(now()) >= Self.refreshMargin { return session }
-        let task = Task { try await self.refresh(session) }
+        let task = Task { try await self.refresh(session, generation: started) }
         refreshTask = task
-        defer { refreshTask = nil }
-        return try await task.value
+        defer { if refreshTask == task { refreshTask = nil } }
+        let fresh = try await task.value
+        try ensureGeneration(started)
+        return fresh
     }
 
-    private func refresh(_ session: AccountSession) async throws -> AccountSession {
+    private func refresh(_ session: AccountSession, generation started: UInt64) async throws -> AccountSession {
         do {
             let (data, _) = try await send(.post, auth: "token", query: [URLQueryItem(name: "grant_type", value: "refresh_token")],
                                            body: ["refresh_token": session.refreshToken])
+            // Signed out while the request was on the way: the fresh session is dropped, not stored.
+            try ensureGeneration(started)
             guard let fresh = try decode(TokenResponse.self, data).session(now: now()) else { throw AccountError.internal }
-            try save(fresh)
+            try save(fresh, generation: started)
             return fresh
         } catch {
             let mapped = Self.accountError(for: error, userCall: false)
@@ -438,32 +506,42 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             case .offline, .rateLimited:
                 throw mapped
             default:
-                wipeLocal()
+                // A wipe that already happened is not repeated (it could clear a newer session).
+                if generation == started { wipeLocal() }
                 throw AccountError.authRequired
             }
         }
     }
 
+    /// `.authRequired` when a local wipe happened after `started`.
+    private func ensureGeneration(_ started: UInt64) throws {
+        guard generation == started else { throw AccountError.authRequired }
+    }
+
     /// Stores a complete session, or keeps an aal1 one in memory while TOTP is pending.
-    private func establish(_ session: AccountSession) async throws -> SignInResult {
+    /// `started`: the generation taken before the calling operation's first request.
+    private func establish(_ session: AccountSession, generation started: UInt64) async throws -> SignInResult {
         let user: GoTrueUser
         do {
             user = try await fetchUser(token: session.accessToken)
         } catch {
             throw Self.accountError(for: error, userCall: true)
         }
+        try ensureGeneration(started)
         if let factorId = user.verifiedTotpId, session.assuranceLevel != "aal2" {
             pendingSession = session
             pendingFactorId = factorId
+            pendingSavedAt = now()
             return .needsTotp
         }
-        try save(session)
-        pendingSession = nil
-        pendingFactorId = nil
+        try save(session, generation: started)
+        clearPending()
         return .signedIn
     }
 
-    private func save(_ session: AccountSession) throws {
+    /// Stores `session` only if no local wipe happened since `started`; otherwise `.authRequired`.
+    private func save(_ session: AccountSession, generation started: UInt64) throws {
+        try ensureGeneration(started)
         do {
             try store.saveSession(session)
         } catch {
@@ -575,13 +653,28 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         if let credentials, now().timeIntervalSince(credentials.savedAt) >= Self.credentialLifetime {
             self.credentials = nil
         }
+        if let pendingSavedAt, now().timeIntervalSince(pendingSavedAt) >= Self.credentialLifetime {
+            clearPending()
+        }
+        if let recovery, now().timeIntervalSince(recovery.savedAt) >= Self.credentialLifetime {
+            // A new exchange is needed; the code was already used, so that ends as "the link has expired".
+            self.recovery = nil
+        }
+    }
+
+    private func clearPending() {
+        pendingSession = nil
+        pendingFactorId = nil
+        pendingSavedAt = nil
     }
 
     /// Account data on this iPhone only: session, snapshot, in-memory secrets. Nothing else in the Keychain.
+    /// Bumps `generation`, so requests started earlier cannot store their session afterwards.
     private func wipeLocal() {
+        generation &+= 1
+        refreshTask = nil
         store.clearSession()
-        pendingSession = nil
-        pendingFactorId = nil
+        clearPending()
         credentials = nil
         recovery = nil
         enrollingFactorId = nil

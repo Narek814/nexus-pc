@@ -15,6 +15,13 @@ public enum OnboardingGate {
         isLive && !hasPairedPC && account != .signedIn
     }
 
+    /// Start the flow again in the same run: only after a real sign-out (`.signedIn` → `.signedOut`) with a live
+    /// account server and no paired PC. Going offline, an error or loading never restarts it.
+    public static func shouldRestart(isLive: Bool, hasPairedPC: Bool, previous: AccountPresence,
+                                     current: AccountPresence) -> Bool {
+        isLive && !hasPairedPC && previous == .signedIn && current == .signedOut
+    }
+
     /// The step after `step`; `nil` means show the tabs.
     public static func next(after step: OnboardingStep, hasPairedPC: Bool) -> OnboardingStep? {
         switch step {

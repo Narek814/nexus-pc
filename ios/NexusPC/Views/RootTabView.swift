@@ -48,18 +48,25 @@ struct RootTabView: View {
         let linkSheetShown = account?.isLinkSheetPresented ?? false
         Group {
             if isWaitingForAccount {
-                ZStack {
-                    Theme.background.ignoresSafeArea()
-                    ProgressView().tint(Theme.Palette.accentPrimary)
-                }
-            } else if isOnboarding, let account {
-                OnboardingFlow(
-                    controller: controller, account: account,
-                    step: Binding(get: { onboardingStep ?? .intro }, set: { onboardingStep = $0 }),
-                    onScan: { openPairing() },
-                    onFinish: { finishOnboarding() })
-                .onAppear {
-                    if onboardingStep == nil { onboardingStep = .intro }
+                waitingView
+            } else if isOnboarding {
+                // Invariant: isLive ⇒ account != nil. If it ever breaks, wait instead of showing the tabs.
+                if let account {
+                    OnboardingFlow(
+                        controller: controller, account: account,
+                        step: Binding(get: { onboardingStep ?? .intro }, set: { onboardingStep = $0 }),
+                        onScan: { openPairing() },
+                        onFinish: { finishOnboarding() })
+                    .onAppear {
+                        if onboardingStep == nil { onboardingStep = .intro }
+                    }
+                } else {
+                    waitingView
+                        .onAppear {
+                            #if DEBUG
+                            assertionFailure("Onboarding without an account model")
+                            #endif
+                        }
                 }
             } else {
                 tabs
@@ -90,6 +97,28 @@ struct RootTabView: View {
                 Task { await controller.refresh() }
             }
         }
+        .onChange(of: presence) { previous, current in
+            if OnboardingGate.shouldRestart(isLive: AccountFeature.isLive, hasPairedPC: controller.pc != nil,
+                                            previous: previous, current: current) {
+                restartOnboarding()
+            }
+        }
+    }
+
+    private var waitingView: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            ProgressView().tint(Theme.Palette.accentPrimary)
+        }
+    }
+
+    /// Signed out with no paired PC: back to step 1 in the same run (no relaunch).
+    private func restartOnboarding() {
+        account?.isSignInPresented = false
+        account?.isLinkSheetPresented = false
+        onboardingDone = false
+        onboardingStep = .intro
+        selection = .home
     }
 
     private func finishOnboarding() {

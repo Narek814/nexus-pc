@@ -106,6 +106,8 @@ A1 ─ «Создать аккаунт» → форма → A2 (ждём пис�
 
 Шаг 1: поле email, `NeonButton` «Отправить ссылку». Ответ **всегда** одинаковый: «Если такой аккаунт есть, мы отправили письмо со ссылкой» (не раскрываем существование аккаунта). Шаг 2 (по ссылке из письма в приложении): «Новый пароль» + «Повторите пароль», `NeonButton` «Сохранить». Успех → вход выполнен, `Toast` `account.reset.done`, все прочие сессии завершаются (текст это говорит). Ссылка устарела → `account.reset.expired` + «Отправить снова».
 
+Шаг 2, если у пользователя включена двухэтапная проверка: после ввода нового пароля — состояние «Код подтверждения». Заголовок `account.reset.totp.title`, пояснение `account.reset.totp.body`, поле 6 цифр (тот же компонент, что в A4), ссылка `account.totp.lost` (как в A4), `NeonButton` `account.reset.totp.save`. Кнопка неактивна, пока не введены 6 цифр. Неверный код → `account.error.totpInvalid` под полем.
+
 Пользователь, у которого есть только Sign in with Apple, пароля не имеет: в A3 получает то же нейтральное письмо (содержание письма — E6/backend, не здесь).
 
 ### 2.5 A4 Код 2FA (TOTP, по желанию пользователя)
@@ -358,6 +360,9 @@ A1 ─ «Создать аккаунт» → форма → A2 (ждём пис�
 | `account.reset.save` | Save Password | Сохранить пароль | A3 |
 | `account.reset.done` | Password changed. You were signed out on other devices. | Пароль изменён. На других устройствах выполнен выход. | A3 |
 | `account.reset.expired` | This link has expired. Request a new one. | Ссылка устарела. Запросите новую. | A3 |
+| `account.reset.totp.title` | Verification code | Код подтверждения | A3, шаг 2 (2FA) |
+| `account.reset.totp.body` | Two-step verification is on. Enter the 6-digit code from your authenticator app to save the new password. | Включена двухэтапная проверка. Введите 6 цифр из приложения для кодов, чтобы сохранить новый пароль. | A3, шаг 2 (2FA) |
+| `account.reset.totp.save` | Confirm and Save | Подтвердить и сохранить | A3, шаг 2 (2FA) |
 | `account.totp.title` | Verification code | Код подтверждения | A4 |
 | `account.totp.body` | Enter the 6-digit code from your authenticator app. | Введите 6 цифр из приложения для кодов. | A4 |
 | `account.totp.confirm` | Confirm | Подтвердить | A4 |

@@ -96,6 +96,10 @@ final class AccountModel {
     private(set) var repeatPasswordError: LocalizedStringResource?
     private(set) var resetExpired = false
     private(set) var isResetting = false
+    /// The account has two-step verification on: the reset needs a TOTP code too (M2).
+    private(set) var resetNeedsTotp = false
+    var resetTotpCode = ""
+    private(set) var resetTotpError: LocalizedStringResource?
 
     // MARK: A4 TOTP
     var totpCode = ""
@@ -376,17 +380,33 @@ final class AccountModel {
             repeatPasswordError = "account.error.passwordMismatch"
             return
         }
+        var totpCode: String?
+        if resetNeedsTotp {
+            guard let code = AccountForms.normalizeTotp(resetTotpCode) else { return }
+            totpCode = code
+        }
+        resetTotpError = nil
         isResetting = true
         defer { isResetting = false }
         do {
-            try await service.setNewPassword(token: token, password: newPassword)
+            try await service.setNewPassword(token: token, password: newPassword, totpCode: totpCode)
             newPassword = ""
             repeatPassword = ""
             resetToken = nil
+            clearResetTotp()
             await finishSignIn()
             toast = "account.reset.done"
+        } catch AccountError.totpRequired {
+            // Not "the link has expired": ask for the code; the password fields stay filled.
+            resetNeedsTotp = true
+            resetTotpCode = ""
+        } catch AccountError.totpInvalid {
+            resetNeedsTotp = true
+            resetTotpCode = ""
+            resetTotpError = "account.error.totpInvalid"
         } catch AccountError.authRequired {
             resetExpired = true
+            clearResetTotp()
         } catch AccountError.weakPassword {
             newPasswordError = "account.error.weakPassword"
         } catch {
@@ -402,6 +422,19 @@ final class AccountModel {
         resetSent = false
         newPassword = ""
         repeatPassword = ""
+        clearResetTotp()
+    }
+
+    /// Code field on A3 step 2: keeps digits only (same filter as A4).
+    func resetTotpChanged() {
+        let digits = AccountForms.totpDigits(resetTotpCode)
+        if digits != resetTotpCode { resetTotpCode = digits }
+    }
+
+    private func clearResetTotp() {
+        resetNeedsTotp = false
+        resetTotpCode = ""
+        resetTotpError = nil
     }
 
     // MARK: - Email links (nexuspc://auth/...)
@@ -451,6 +484,7 @@ final class AccountModel {
             repeatPasswordError = nil
             newPassword = ""
             repeatPassword = ""
+            clearResetTotp()
             resetSent = false
             resetToken = link.code ?? ""
             resetExpired = !usable
@@ -635,6 +669,7 @@ final class AccountModel {
         case .signUpFailed: return "account.error.signUpFailed"
         case .weakPassword: return "account.error.weakPassword"
         case .totpInvalid: return "account.error.totpInvalid"
+        case .totpRequired: return "account.reset.totp.body"
         case .emailNotConfirmed: return "account.verify.notYet"
         case .offline: return offline
         case .rateLimited: return "error.rateLimited"
@@ -718,5 +753,6 @@ final class AccountModel {
         currentPassword = ""
         changedPassword = ""
         changedPasswordRepeat = ""
+        clearResetTotp()
     }
 }

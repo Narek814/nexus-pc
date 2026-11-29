@@ -103,6 +103,23 @@ final class FakeAccountServiceTests: XCTestCase {
         }
     }
 
+    func testResetWithTotpNeedsCode() async throws {
+        let service = fake(.resetNeedsTotp)
+        await assertThrows(.totpRequired) { try await service.setNewPassword(token: "code-1", password: self.password) }
+        await assertThrows(.totpInvalid) {
+            try await service.setNewPassword(token: "code-1", password: self.password, totpCode: "12")
+        }
+        let before = try await service.currentAccount()
+        XCTAssertNil(before)
+        try await service.setNewPassword(token: "code-1", password: password, totpCode: "123456")
+        let after = try await service.currentAccount()
+        XCTAssertEqual(after?.totpEnabled, true)
+        await assertThrows(.authRequired) {
+            try await service.setNewPassword(token: FakeAccountService.expiredResetToken, password: self.password,
+                                             totpCode: "123456")
+        }
+    }
+
     func testTotpEnrollmentAndDisable() async throws {
         let service = fake(.success, signedIn: signedInSnapshot)
         let enrollment = try await service.beginTotpEnrollment()

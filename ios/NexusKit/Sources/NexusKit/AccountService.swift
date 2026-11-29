@@ -55,7 +55,8 @@ public struct AccountSnapshot: Equatable, Sendable {
 }
 
 /// Data to add the account to an authenticator app.
-public struct TotpEnrollment: Equatable, Sendable {
+/// `description` and `debugDescription` never contain the key or the URI (I3): safe in logs and `print`.
+public struct TotpEnrollment: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let otpauthURI: String
     public let secret: String
 
@@ -63,6 +64,9 @@ public struct TotpEnrollment: Equatable, Sendable {
         self.otpauthURI = otpauthURI
         self.secret = secret
     }
+
+    public var description: String { "TotpEnrollment(<redacted>)" }
+    public var debugDescription: String { description }
 }
 
 /// Errors the screens show. Deliberately neutral: none of them tells whether an account exists.
@@ -73,6 +77,8 @@ public enum AccountError: Error, Equatable, Sendable {
     case signUpFailed
     case weakPassword
     case totpInvalid
+    /// Сброс по ссылке: нужен код TOTP (aal2) до смены пароля.
+    case totpRequired
     case emailNotConfirmed
     case offline
     /// `rate.limited`; `retryAfter` in seconds when the server sends it.
@@ -96,7 +102,8 @@ public protocol AccountService: Sendable {
     func checkEmailConfirmed() async throws -> Bool
     /// Always succeeds the same way whether or not the account exists.
     func requestPasswordReset(email: String) async throws
-    func setNewPassword(token: String, password: String) async throws
+    /// With two-step verification on: `.totpRequired` until `totpCode` is given, `.totpInvalid` for a wrong one.
+    func setNewPassword(token: String, password: String, totpCode: String?) async throws
     func changePassword(current: String, new: String) async throws
     func beginTotpEnrollment() async throws -> TotpEnrollment
     func confirmTotpEnrollment(code: String) async throws
@@ -107,4 +114,11 @@ public protocol AccountService: Sendable {
     func signOutEverywhere() async throws
     /// `nil` when signed out.
     func currentAccount() async throws -> AccountSnapshot?
+}
+
+public extension AccountService {
+    /// Reset without a TOTP code (first try).
+    func setNewPassword(token: String, password: String) async throws {
+        try await setNewPassword(token: token, password: password, totpCode: nil)
+    }
 }

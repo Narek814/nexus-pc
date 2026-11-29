@@ -374,6 +374,191 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertNil(store.loadSession())
     }
 
+    // MARK: Reset with two-step verification (M2)
+
+    private func resetStub(user: [String: Any], aal1: [String: Any], aal2: [String: Any],
+                           put: StubURLProtocol.Reply? = nil) {
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/recover"): return .json(200, [String: Any]())
+            case ("POST", "/auth/v1/token"): return .json(200, aal1)
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            case ("POST", "/auth/v1/factors/factor-1/challenge"): return .json(200, ["id": "c1"])
+            case ("POST", "/auth/v1/factors/factor-1/verify"):
+                return request.json?["code"] as? String == "123456" ? .json(200, aal2) : self.error(422, "mfa_verification_failed")
+            case ("PUT", "/auth/v1/user"): return put ?? .json(200, user)
+            case ("POST", "/auth/v1/logout"): return .json(204, [String: Any]())
+            default: return .json(404, [String: Any]())
+            }
+        }
+    }
+
+    private var pkceExchanges: Int {
+        StubURLProtocol.requests.filter { $0.path == "/auth/v1/token" && $0.query["grant_type"] == "pkce" }.count
+    }
+
+    func testResetWithTotpRequiresCodeThenSavesAal2() async throws {
+        let store = MemoryAccountSessionStore(items: paired)
+        let aal1 = token(aal: "aal1")
+        let aal2 = token(aal: "aal2")
+        resetStub(user: user(totp: "verified"), aal1: aal1, aal2: aal2)
+        let service = service(store)
+        try await service.requestPasswordReset(email: email)
+        await assertThrows(.totpRequired) { try await service.setNewPassword(token: "code-1", password: "new-password-1") }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.method == "PUT" })
+        XCTAssertNil(store.loadSession())
+
+        try await service.setNewPassword(token: "code-1", password: "new-password-1", totpCode: "123456")
+        let requests = StubURLProtocol.requests
+        XCTAssertEqual(pkceExchanges, 1)
+        let verify = try XCTUnwrap(requests.firstIndex { $0.path == "/auth/v1/factors/factor-1/verify" })
+        let put = try XCTUnwrap(requests.firstIndex { $0.method == "PUT" })
+        let logout = try XCTUnwrap(requests.firstIndex { $0.path == "/auth/v1/logout" })
+        XCTAssertTrue(verify < put && put < logout)
+        assertCommonHeaders(requests[verify], bearer: aal1["access_token"] as? String)
+        assertCommonHeaders(requests[put], bearer: aal2["access_token"] as? String)
+        XCTAssertEqual(requests[put].json?["password"] as? String, "new-password-1")
+        XCTAssertEqual(requests[logout].query["scope"], "others")
+        assertCommonHeaders(requests[logout], bearer: aal2["access_token"] as? String)
+        XCTAssertEqual(store.loadSession()?.assuranceLevel, "aal2")
+        XCTAssertEqual(store.loadSession()?.accessToken, aal2["access_token"] as? String)
+    }
+
+    func testResetWrongTotpKeepsRecovery() async throws {
+        let store = MemoryAccountSessionStore()
+        resetStub(user: user(totp: "verified"), aal1: token(aal: "aal1"), aal2: token(aal: "aal2"))
+        let service = service(store)
+        try await service.requestPasswordReset(email: email)
+        await assertThrows(.totpInvalid) {
+            try await service.setNewPassword(token: "code-1", password: "new-password-1", totpCode: "000000")
+        }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.method == "PUT" })
+        try await service.setNewPassword(token: "code-1", password: "new-password-1", totpCode: "123456")
+        XCTAssertEqual(pkceExchanges, 1)
+        XCTAssertEqual(StubURLProtocol.requests.filter { $0.method == "PUT" }.count, 1)
+        XCTAssertEqual(store.loadSession()?.assuranceLevel, "aal2")
+    }
+
+    func testResetInsufficientAalMapsToTotpRequired() async throws {
+        let store = MemoryAccountSessionStore()
+        resetStub(user: user(), aal1: token(aal: "aal1"), aal2: token(aal: "aal2"), put: error(403, "insufficient_aal"))
+        let service = service(store)
+        try await service.requestPasswordReset(email: email)
+        await assertThrows(.totpRequired) { try await service.setNewPassword(token: "code-1", password: "new-password-1") }
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testPendingAndRecoveryExpireAfter15Minutes() async throws {
+        let clock = LockedDate(now)
+        let store = MemoryAccountSessionStore()
+        resetStub(user: user(totp: "verified"), aal1: token(aal: "aal1"), aal2: token(aal: "aal2"))
+        let service = GoTrueAccountService(config: config, store: store, urlSession: StubURLProtocol.makeSession(),
+                                           now: { clock.value })
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .needsTotp)
+        clock.value = now.addingTimeInterval(15 * 60)
+        var count = StubURLProtocol.requests.count
+        await assertThrows(.authRequired) { try await service.verifyTotp(code: "123456") }
+        XCTAssertEqual(StubURLProtocol.requests.count, count)
+
+        try await service.requestPasswordReset(email: email)
+        await assertThrows(.totpRequired) { try await service.setNewPassword(token: "code-1", password: "new-password-1") }
+        clock.value = now.addingTimeInterval(30 * 60)
+        count = StubURLProtocol.requests.count
+        // The recovery session is gone; the code was used already, so the link counts as expired.
+        await assertThrows(.authRequired) {
+            try await service.setNewPassword(token: "code-1", password: "new-password-1", totpCode: "123456")
+        }
+        XCTAssertEqual(StubURLProtocol.requests.count, count)
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.method == "PUT" })
+        XCTAssertNil(store.loadSession())
+    }
+
+    // MARK: Sign-out during refresh (M1)
+
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<300 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("timed out", file: file, line: line)
+    }
+
+    func testSignOutDuringRefreshDoesNotRestoreSession() async throws {
+        let store = signedInStore(expiresIn: 10)
+        let fresh = token(aal: "aal1")
+        let user = self.user()
+        // The refresh answer is held until the sign-out has reached the server (at most 3 s).
+        let release = DispatchSemaphore(value: 0)
+        StubURLProtocol.install { request in
+            switch request.path {
+            case "/auth/v1/token":
+                _ = release.wait(timeout: .now() + 3)
+                return .json(200, fresh)
+            case "/auth/v1/logout":
+                release.signal()
+                return .json(204, [String: Any]())
+            case "/rest/v1/subscriptions": return .json(200, [] as [Any])
+            default: return .json(200, user)
+            }
+        }
+        let service = service(store)
+        let first = Task { try await service.currentAccount() }
+        try await waitUntil { StubURLProtocol.requests.contains { $0.path == "/auth/v1/token" } }
+        let joined = Task { try await service.validSession() }
+        try await Task.sleep(for: .milliseconds(50))
+        try await service.signOut()
+
+        await assertThrows(.authRequired) { _ = try await first.value }
+        await assertThrows(.authRequired) { _ = try await joined.value }
+        XCTAssertNil(store.loadSession())
+        XCTAssertNil(store.loadSnapshot())
+        XCTAssertEqual(store.sessionWrites, 1) // only the session the test started with
+        let after = try await service.currentAccount()
+        XCTAssertNil(after)
+        XCTAssertEqual(store.snapshotItems(), paired)
+    }
+
+    // MARK: Apple with two-step verification (L2)
+
+    func testAppleWithTotpLogsOutAal1() async throws {
+        let store = MemoryAccountSessionStore()
+        let aal1 = token(aal: "aal1")
+        let user = self.user(totp: "verified", provider: "apple")
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/token"): return .json(200, aal1)
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            case ("POST", "/auth/v1/logout"): return .json(204, [String: Any]())
+            default: return .json(404, [String: Any]())
+            }
+        }
+        let service = service(store)
+        await assertThrows(.appleFailed) {
+            try await service.signInWithApple(identityToken: Data("apple-id-token".utf8), nonce: "nonce-1")
+        }
+        let logout = try XCTUnwrap(StubURLProtocol.requests.first { $0.path == "/auth/v1/logout" })
+        XCTAssertEqual(logout.query["scope"], "local")
+        assertCommonHeaders(logout, bearer: aal1["access_token"] as? String)
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.sessionWrites, 0)
+        await assertThrows(.authRequired) { try await service.verifyTotp(code: "123456") }
+    }
+
+    // MARK: I3
+
+    func testTotpEnrollmentDescriptionRedacted() {
+        let enrollment = TotpEnrollment(otpauthURI: "otpauth://totp/NexusPC:a?secret=SECRETKEY42&issuer=NexusPC",
+                                        secret: "SECRETKEY42")
+        for text in [String(describing: enrollment), enrollment.debugDescription, String(reflecting: enrollment),
+                     "\(enrollment)", enrollment.description] {
+            XCTAssertFalse(text.contains("SECRETKEY42"), text)
+            XCTAssertFalse(text.contains("otpauth"), text)
+            XCTAssertEqual(text, "TotpEnrollment(<redacted>)")
+        }
+        XCTAssertEqual(enrollment, TotpEnrollment(otpauthURI: enrollment.otpauthURI, secret: enrollment.secret))
+    }
+
     // MARK: Security (A6)
 
     func testChangePasswordChecksCurrentFirst() async throws {

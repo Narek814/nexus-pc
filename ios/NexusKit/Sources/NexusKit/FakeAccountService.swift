@@ -17,6 +17,8 @@ public actor FakeAccountService: AccountService {
         case rateLimited
         case appleCancelled
         case appleFailed
+        /// Reset link with two-step verification on: `setNewPassword` needs a TOTP code.
+        case resetNeedsTotp
         case `internal`
     }
 
@@ -102,11 +104,16 @@ public actor FakeAccountService: AccountService {
         try await common()
     }
 
-    public func setNewPassword(token: String, password: String) async throws {
+    public func setNewPassword(token: String, password: String, totpCode: String?) async throws {
         try await common()
         if token == Self.expiredResetToken { throw AccountError.authRequired }
+        if scenario == .resetNeedsTotp {
+            guard let totpCode else { throw AccountError.totpRequired }
+            if AccountForms.normalizeTotp(totpCode) == nil { throw AccountError.totpInvalid }
+        }
         if scenario == .weakPassword || AccountForms.passwordProblem(password) != nil { throw AccountError.weakPassword }
-        signInNow(email: pendingEmail ?? Self.sampleEmail, method: .password, totp: account?.totpEnabled ?? false)
+        let totp = scenario == .resetNeedsTotp || (account?.totpEnabled ?? false)
+        signInNow(email: pendingEmail ?? Self.sampleEmail, method: .password, totp: totp)
     }
 
     public func changePassword(current: String, new: String) async throws {
