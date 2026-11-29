@@ -1,7 +1,8 @@
+#if DEBUG
 import Foundation
 
-/// Deterministic `AccountService` for previews, tests and Debug builds until the real client (E6-ACC-1b).
-/// Never contacts a server. The app shows it only in Debug (`AccountFeature.isAvailable`).
+/// Deterministic `AccountService` for previews, tests and Debug builds without an account server
+/// configuration. Never contacts a server. Compiled only in Debug: Release binaries do not contain it.
 public actor FakeAccountService: AccountService {
     /// What the next calls do. Each scenario changes only the calls it is named after; the rest succeed.
     public enum Scenario: String, CaseIterable, Sendable {
@@ -181,3 +182,4 @@ public actor FakeAccountService: AccountService {
                         totpEnabled: totp, fetchedAt: date)
     }
 }
+#endif

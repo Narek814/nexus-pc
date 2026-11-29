@@ -197,6 +197,7 @@ struct CodeField: View {
                     .textInputAutocapitalization(isOneTimeCode ? .never : .characters)
                     .autocorrectionDisabled()
                     .speechSpellsOutCharacters()
+                    .privacySensitive()
                     .accessibilityLabel(Text(label))
                     .accessibilityValue(errorText.map { Text(verbatim: $0) } ?? Text(verbatim: code))
                 if isLoading {

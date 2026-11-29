@@ -13,12 +13,16 @@ struct RootTabView: View {
     @State private var showingPairing = false
     @State private var pairingLink: PairingLink?
     @State private var confirmPower: HomeView.PowerAction?
+    /// Same instance as More → Account (`AccountModel.shared`); `nil` when there is no account feature.
+    @State private var account = AccountModel.makeDefault()
     @Environment(\.scenePhase) private var scenePhase
     private var a11y = DesignAccessibility()
 
     init() {}
 
     var body: some View {
+        // Read here so the sheet follows the model (Observation tracks reads made in `body`).
+        let linkSheetShown = account?.isLinkSheetPresented ?? false
         TabView(selection: $selection) {
             NavigationStack {
                 HomeView(controller: controller, confirmPower: $confirmPower, onConnect: { openPairing() })
@@ -62,6 +66,11 @@ struct RootTabView: View {
         .sheet(isPresented: $showingPairing, onDismiss: { pairingLink = nil }) {
             PairingFlowView(initialLink: pairingLink) { controller.paired($0) }
         }
+        .sheet(isPresented: Binding(get: { linkSheetShown }, set: { account?.isLinkSheetPresented = $0 })) {
+            if let account {
+                SignInView(model: account)
+            }
+        }
         .onOpenURL { handle($0) }
         .task { await controller.refresh() }
         .onChange(of: scenePhase) { _, phase in
@@ -81,6 +90,14 @@ struct RootTabView: View {
 
     private func handle(_ url: URL) {
         guard url.scheme == "nexuspc" else {
+            return
+        }
+        if url.host == "auth" {
+            // Account email links (E5-3). The URL carries a one-time code: never logged.
+            if let account, let link = AuthLink(url: url) {
+                selection = .more
+                Task { await account.open(link) }
+            }
             return
         }
         if url.host == "pair" {

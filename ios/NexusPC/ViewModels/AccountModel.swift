@@ -3,13 +3,20 @@ import Foundation
 import NexusKit
 import Observation
 
-/// Whether More shows the Account row. There is no real `AccountService` yet (E6-ACC-1b), so Release
-/// builds hide it: the fake must never reach users. Debug shows it with `FakeAccountService`.
+/// Whether More shows the Account row (E5-3). The account server comes from Info.plist
+/// (`NexusAccountURL`, `NexusAccountAnonKey`; empty in the repository).
+/// - Release: shown only with a configuration (real server).
+/// - Debug without a configuration: `FakeAccountService`; with one: the real server, no scenario switch.
 enum AccountFeature {
+    static let config = AccountConfig(infoDictionary: Bundle.main.infoDictionary)
+
+    /// The real account server is configured (for the first-launch barrier, E6-NAV-2).
+    static var isLive: Bool { config != nil }
+
     #if DEBUG
-    static let isAvailable = true
+    static var isAvailable: Bool { true }
     #else
-    static let isAvailable = false
+    static var isAvailable: Bool { isLive }
     #endif
 }
 
@@ -51,6 +58,8 @@ final class AccountModel {
     private(set) var accountError: LocalizedStringResource?
     private(set) var isSigningOut = false
     var isSignInPresented = false
+    /// A1 sheet opened by an email link from outside the Account screen (shown by `RootTabView`).
+    var isLinkSheetPresented = false
     var toast: LocalizedStringResource?
 
     // MARK: A1 Sign in / sign up
@@ -78,7 +87,7 @@ final class AccountModel {
     // MARK: A3 Reset password
     var resetEmail = ""
     private(set) var resetSent = false
-    /// Token from the reset link. Set when link handling exists (E6-ACC-1b); nil → step 1.
+    /// Code from the reset link (`nexuspc://auth/reset`); nil → step 1.
     var resetToken: String?
     var newPassword = ""
     var repeatPassword = ""
@@ -117,13 +126,21 @@ final class AccountModel {
         #endif
     }
 
-    /// The app's account model, or `nil` while there is no real service (Release until E6-ACC-1b).
-    static func makeDefault() -> AccountModel? {
+    /// The one app-wide model: More → Account and email links (`RootTabView`) use the same instance.
+    static let shared: AccountModel? = {
+        if let config = AccountFeature.config {
+            return AccountModel(service: GoTrueAccountService(config: config, store: KeychainAccountSessionStore()))
+        }
         #if DEBUG
-        return AccountFeature.isAvailable ? .debug() : nil
+        return .debug()
         #else
-        return nil
+        return nil // Release without an account server: no Account row
         #endif
+    }()
+
+    /// The app's account model, or `nil` when there is no account server (Release without configuration).
+    static func makeDefault() -> AccountModel? {
+        shared
     }
 
     #if DEBUG
@@ -378,6 +395,68 @@ final class AccountModel {
         repeatPassword = ""
     }
 
+    // MARK: - Email links (nexuspc://auth/...)
+
+    /// A link from an account email. Confirm → PKCE exchange → signed in (A2 closes).
+    /// Reset → A3 step 2 with the code. A link that cannot be used here (no verifier on this iPhone,
+    /// server error in the link) never signs in: confirm shows `account.verify.notYet`, reset `account.reset.expired`.
+    func open(_ link: AuthLink) async {
+        let handler = service as? AccountLinkHandling
+        switch link.kind {
+        case .confirm:
+            guard let code = link.code, let handler, await handler.hasPendingVerifier(for: .confirm) else {
+                presentForLink()
+                toast = "account.verify.notYet"
+                return
+            }
+            do {
+                switch try await handler.confirmEmail(code: code) {
+                case .signedIn:
+                    await finishSignIn()
+                case .needsTotp:
+                    presentForLink()
+                    totpCode = ""
+                    totpError = nil
+                    path = [.totp]
+                case .needsEmailConfirmation:
+                    presentForLink()
+                    toast = "account.verify.notYet"
+                }
+            } catch AccountError.authRequired {
+                presentForLink()
+                toast = "account.verify.notYet"
+            } catch {
+                presentForLink()
+                toast = Self.message(for: error, offline: "onboarding.account.offline")
+            }
+        case .reset:
+            let usable: Bool
+            if link.code != nil, let handler {
+                usable = await handler.hasPendingVerifier(for: .reset)
+            } else {
+                usable = false
+            }
+            presentForLink()
+            resetError = nil
+            newPasswordError = nil
+            repeatPasswordError = nil
+            newPassword = ""
+            repeatPassword = ""
+            resetSent = false
+            resetToken = link.code ?? ""
+            resetExpired = !usable
+            path = [.reset]
+        }
+    }
+
+    /// Shows A1 if no account sheet is open; an open one (e.g. waiting on A2) is reused.
+    private func presentForLink() {
+        guard !isSignInPresented, !isLinkSheetPresented else { return }
+        resetForm(keepEmail: true)
+        mode = .signIn
+        isLinkSheetPresented = true
+    }
+
     // MARK: - A4
 
     /// Called on every change of the code field: submits by itself at 6 digits.
@@ -617,6 +696,7 @@ final class AccountModel {
         resetForm(keepEmail: false)
         pendingEmail = ""
         isSignInPresented = false
+        isLinkSheetPresented = false
         await refresh()
     }
 

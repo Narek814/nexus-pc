@@ -144,25 +144,18 @@ struct SignInView: View {
 }
 
 /// "Terms of Use · Privacy Policy": each part is a link only when its URL is configured (Info.plist).
-/// The catalog keeps both names in one string (`account.legal`), split at " · ".
+/// Each name is its own catalog key (`account.legal.terms`, `account.legal.privacy`).
 struct LegalLinks: View {
     var body: some View {
-        let parts = String(localized: "account.legal").components(separatedBy: " \u{00B7} ")
-        let terms = AccountLinks.terms
-        let privacy = AccountLinks.privacy
         VStack(alignment: .leading, spacing: 0) {
-            if parts.count == 2 {
-                if let terms { link(parts[0], terms) }
-                if let privacy { link(parts[1], privacy) }
-            } else if let terms {
-                link(parts.joined(separator: " "), terms)
-            }
+            if let terms = AccountLinks.terms { link("account.legal.terms", terms) }
+            if let privacy = AccountLinks.privacy { link("account.legal.privacy", privacy) }
         }
     }
 
-    private func link(_ title: String, _ url: URL) -> some View {
+    private func link(_ title: LocalizedStringResource, _ url: URL) -> some View {
         Link(destination: url) {
-            Text(verbatim: title)
+            Text(title)
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Palette.accentPrimary)
                 .lineLimit(nil)

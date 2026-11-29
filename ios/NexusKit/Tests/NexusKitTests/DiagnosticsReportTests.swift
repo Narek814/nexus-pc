@@ -140,4 +140,16 @@ final class DiagnosticsReportTests: XCTestCase {
         XCTAssertTrue(text.contains("plan: free"))
         XCTAssertTrue(text.contains("capabilities: entitlements.v1, files.list, system.hello"))
     }
+
+    // E5-3: the 200 names looked at are the same every time (sorted before the cut), whatever the Set order.
+    func testCappedCapabilityListIsDeterministic() {
+        let known = DiagnosticsReport.knownCapabilities.sorted()
+        let noise = (0..<1000).map { "zz\($0)" }
+        let first = DiagnosticsReport.capabilityList(Set(known + noise))
+        for _ in 0..<5 {
+            XCTAssertEqual(DiagnosticsReport.capabilityList(Set(noise + known)), first)
+        }
+        // Known names sort before "zz…", so all of them are within the first 200.
+        XCTAssertTrue(first.contains("system.hello"), first)
+    }
 }

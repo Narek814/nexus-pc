@@ -95,7 +95,7 @@ public enum DiagnosticsReport {
 
     /// Known names sorted, then `other=N` if the PC sent names outside the catalogue.
     static func capabilityList(_ capabilities: Set<String>) -> String {
-        let considered = capabilities.prefix(capabilityInputLimit)
+        let considered = capabilities.sorted().prefix(capabilityInputLimit)
         var names = considered.filter { knownCapabilities.contains($0) }.sorted()
         let other = considered.count - names.count
         if other > 0 {
