@@ -496,5 +496,7 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 
 ### BE-2 — ПРИНЯТО QA (2026-11-29)
 SQL 312/312 (52_describe_rebind 20, race 10), TS 84/84. Хвосты:
-- docs/API.md: поле rebind не описано (охранник не пустил backend-developer). Текст готов в отчёте BE-2: «Ответ {displayName, requestedAt, rebind} … rebind — снимок на момент start, consume перепроверяет; только в ok; pcId, ключей и user_id нет». Закрыть до E6-ACC-2.
+- [ЗАКРЫТО, главная сессия] docs/API.md: поле rebind не описано (охранник не пустил backend-developer). Текст готов в отчёте BE-2: «Ответ {displayName, requestedAt, rebind} … rebind — снимок на момент start, consume перепроверяет; только в ok; pcId, ключей и user_id нет». Закрыть до E6-ACC-2.
 - НУЖНО РЕШЕНИЕ: при consume перепривязки другие живые коды того же ПК остаются действующими (второй одобренный код может перепривязать ПК к своему аккаунту). Аннулировать их при consume? — отдельная задача, security-auditor + владелец.
+Решение владельца 2026-11-29: docs/API.md внесён главной сессией. Аннулирование кодов — отдельная задача:
+- SEC-CODES-REVOKE (анализ security-auditor → блок code-architect → backend-developer → QA): при успешном consume аннулировать остальные живые коды того же ПК (pc_login_codes), чтобы второй одобренный код не мог перепривязать ПК. Учесть гонку двух consume, неразличимость code.invalid, тесты в 50/52 и race_tests.
