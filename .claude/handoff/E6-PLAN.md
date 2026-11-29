@@ -485,3 +485,9 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 - ACC-3: строка pro.grace на A5 (нужен validUntil в AccountSnapshot).
 - Вычитка ui-ux-designer: account.plan.free/pro, account.security.password.done, account.totp.disable.action, account.totp.setup.continue/qr/copied, common.warning.
 - Info.plist NexusTermsURL/NexusPrivacyURL/NexusSupportURL — когда будут URL (владелец/release-manager).
+
+### SEC-REBIND — ВЕРДИКТ (security-auditor, 2026-11-29)
+РАЗРЕШЕНО С УСЛОВИЯМИ, рекомендован вариант A: `rebind: bool` только в ответе ok describe.
+Условия для BE-2: (1) rebind = (prev_key_spki is not null) в том же UPDATE…RETURNING, без join с my_pcs/pc_keys; (2) code.invalid/rate.limited не меняются побайтно; (3) нет bool в Edge → 500 `bad describe row`; (4) docs/API.md: поле + «снимок на момент start, consume перепроверяет»; (5) не логировать rebind, userCode/хэш, displayName.
+Тесты BE-2: первая привязка → false; перепривязка → true; после pc_release → code.invalid; описан true → release/consume другого → consume = code.invalid; чужой/просроченный/одобренный → code.invalid без rebind, тело побайтно; нет pcId/user_id в ответе. Плюс: approve‖insert ПК параллельно (19 ПК → ровно одна до 20, вторая pcs.limit; advisory-lock hashtextextended(uid,20261123)); approve чужого ПК при 20 → pcs.limit, код остаётся действующим; свой ПК при 20 → ok.
+НУЖНО РЕШЕНИЕ владельца: (1) A или B (B: `self` по my_pcs, может устареть); (2) отдельная задача: предупреждение на ПК перед перепривязкой и уведомление старого владельца (Windows+Edge).
