@@ -55,6 +55,9 @@ internal sealed class FakeAccountServer : HttpMessageHandler
     public List<(string Function, JsonObject Body)> Requests { get; } = [];
     /// <summary>Polls answered pending before ok.</summary>
     public int PendingPolls { get; set; } = 1;
+    public JsonNode? StartRebind { get; set; }
+    /// <summary>Sends "rebind": null (a JsonNode cannot hold a JSON null itself).</summary>
+    public bool StartRebindNull { get; set; }
     /// <summary>Refresh tokens the server still accepts: old → new.</summary>
     public Dictionary<string, string> Rotations { get; } = new(StringComparer.Ordinal);
     public string? CurrentRefresh { get; private set; }
@@ -116,7 +119,16 @@ internal sealed class FakeAccountServer : HttpMessageHandler
         switch (function)
         {
             case "pc-login-start":
-                return Answer(HttpStatusCode.OK, new JsonObject { ["deviceCode"] = DeviceCode, ["userCode"] = UserCode, ["expiresIn"] = 300, ["interval"] = 5 });
+                var started = new JsonObject { ["deviceCode"] = DeviceCode, ["userCode"] = UserCode, ["expiresIn"] = 300, ["interval"] = 5 };
+                if (StartRebind is not null)
+                {
+                    started["rebind"] = StartRebind.DeepClone();
+                }
+                else if (StartRebindNull)
+                {
+                    started["rebind"] = null;
+                }
+                return Answer(HttpStatusCode.OK, started);
             case "pc-login-poll":
                 Assert.Equal(DeviceCode, body["deviceCode"]!.GetValue<string>());
                 if (PollError is { } pollError)
@@ -187,7 +199,7 @@ internal sealed class FakeAccountServer : HttpMessageHandler
 }
 
 /// <summary>E4-4: the service's client of the account server, with a fake HTTP server.</summary>
-public sealed class AccountClientTests : IDisposable
+public sealed partial class AccountClientTests : IDisposable
 {
     private static readonly AccountServerConfig Server = AccountServerConfig.ForTests(new Uri("https://accounts.test/"), FakeAccountServer.AnonKey);
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "nexus-account-" + Guid.NewGuid().ToString("N"));
@@ -740,5 +752,61 @@ public sealed class AccountAgentTests
             await host.DisposeAsync();
             AgentTestHost.DeleteDirectory(host.DataDirectory);
         }
+    }
+}
+
+/// <summary>W-REBIND-WARN: optional "rebind" in pc-login-start.</summary>
+public sealed partial class AccountClientTests
+{
+    [Fact]
+    public async Task Start_with_rebind_true_reports_rebind_in_start_and_status()
+    {
+        var (client, fake) = Create();
+        fake.StartRebind = true;
+        var started = await client.StartLoginAsync(CancellationToken.None);
+        Assert.True(started.Ok);
+        Assert.True(started.Data!["rebind"]!.GetValue<bool>());
+        var status = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.Equal("pending", status["state"]!.GetValue<string>());
+        Assert.True(status["rebind"]!.GetValue<bool>());
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.True((await client.LoginStatusAsync(CancellationToken.None)).Data!["rebind"]!.GetValue<bool>()); // after a 202 poll
+        Assert.DoesNotContain(_log.Lines, l => l.Contains("rebind", StringComparison.OrdinalIgnoreCase) || l.Contains(fake.UserCode, StringComparison.Ordinal));
+        Assert.DoesNotContain(_audit, a => a.Contains("rebind", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static TheoryData<string?> NotABoolRebind => new() { null, "null", "\"true\"", "1", "false" };
+
+    [Theory]
+    [MemberData(nameof(NotABoolRebind))]
+    public async Task Start_without_bool_rebind_is_false_and_not_an_error(string? json)
+    {
+        var (client, fake) = Create();
+        // null: the field is not sent; "null": a JSON null is sent.
+        fake.StartRebindNull = json == "null";
+        fake.StartRebind = json is null or "null" ? null : JsonNode.Parse(json);
+        var started = await client.StartLoginAsync(CancellationToken.None);
+        Assert.True(started.Ok);
+        Assert.Equal("pending", started.Data!["state"]!.GetValue<string>());
+        Assert.False(started.Data["rebind"]!.GetValue<bool>());
+        var status = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.Equal("pending", status["state"]!.GetValue<string>());
+        Assert.False(status["rebind"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Rebind_is_absent_after_the_attempt_ends()
+    {
+        var (client, fake) = Create();
+        fake.StartRebind = true;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("pending", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
+        _time.Now = _time.Now.AddSeconds(5);
+        var done = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.Equal("ok", done["state"]!.GetValue<string>());
+        Assert.False(done.ContainsKey("rebind"));
+        var later = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.False(later.ContainsKey("rebind"));
     }
 }

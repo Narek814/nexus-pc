@@ -118,8 +118,10 @@ internal sealed partial class AccountClient : IDisposable
                 Record("account.login.start", false, "internal");
                 return AccountReply.Fail("internal");
             }
+            // Optional "already linked to an account" (maybe the same one): anything but a JSON bool is false, never an error.
+            var rebind = body["rebind"] is JsonValue rebindValue && rebindValue.TryGetValue<bool>(out var rebindFlag) && rebindFlag;
             var now = _time.GetUtcNow();
-            _login = new LoginAttempt(deviceCode, userCode, now.AddSeconds(expiresIn), TimeSpan.FromSeconds(interval)) { NextPollAt = now.AddSeconds(interval) };
+            _login = new LoginAttempt(deviceCode, userCode, now.AddSeconds(expiresIn), TimeSpan.FromSeconds(interval), rebind) { NextPollAt = now.AddSeconds(interval) };
             Record("account.login.start", true, null);
             return AccountReply.Success(LoginView("pending", _login));
         }
@@ -405,6 +407,7 @@ internal sealed partial class AccountClient : IDisposable
         ["state"] = state,
         ["userCode"] = login.UserCode,
         ["expiresAt"] = login.ExpiresAt.ToString("O", CultureInfo.InvariantCulture),
+        ["rebind"] = login.Rebind,
     });
 
     /// <summary>The PC never learns the account's email (docs/API.md): "linked" and the plan only.</summary>
@@ -457,8 +460,9 @@ internal sealed partial class AccountClient : IDisposable
         _gate.Dispose();
     }
 
-    private sealed class LoginAttempt(string deviceCode, string userCode, DateTimeOffset expiresAt, TimeSpan interval)
+    private sealed class LoginAttempt(string deviceCode, string userCode, DateTimeOffset expiresAt, TimeSpan interval, bool rebind)
     {
+        public bool Rebind { get; } = rebind;
         public string DeviceCode { get; } = deviceCode;
         public string UserCode { get; } = userCode;
         public DateTimeOffset ExpiresAt { get; } = expiresAt;

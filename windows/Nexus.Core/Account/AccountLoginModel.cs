@@ -73,6 +73,9 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
     /// <summary>8 characters as the service gave them; null when no code is shown.</summary>
     public string? UserCode { get; private set; }
 
+    /// <summary>The PC is already linked to an account (maybe the same one): the Pending window shows a warning.</summary>
+    public bool Rebind { get; private set; }
+
     public DateTimeOffset? ExpiresAt { get; private set; }
 
     public bool Linked { get; private set; }
@@ -138,6 +141,7 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
             Problem = AccountProblem.None;
             UserCode = code;
             ExpiresAt = ParseTime(Str(reply.Result, "expiresAt"));
+            Rebind = RebindOf(reply.Result);
             marker.Write(_time.GetUtcNow());
             return;
         }
@@ -181,6 +185,7 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
                 Problem = AccountProblem.None;
                 UserCode = Str(reply.Result, "userCode") ?? UserCode;
                 ExpiresAt = ParseTime(Str(reply.Result, "expiresAt")) ?? ExpiresAt;
+                Rebind = RebindOf(reply.Result);
                 if (alive is null)
                 {
                     marker.Write(_time.GetUtcNow());
@@ -345,7 +350,11 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
     {
         UserCode = null;
         ExpiresAt = null;
+        Rebind = false;
     }
+
+    private static bool RebindOf(JsonObject? result) =>
+        result?["rebind"] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
 
     private void ReadAccount(JsonObject? result)
     {

@@ -42,6 +42,9 @@
   <data name="AccountStarting" xml:space="preserve">
     <value>Getting a code…</value>
   </data>
+  <data name="AccountRebindWarning" xml:space="preserve">
+    <value>This PC is already linked to an account. If you sign in with a different one, the previous owner will be notified.</value>
+  </data>
   <data name="AccountCodeHint" xml:space="preserve">
     <value>In the Nexus PC app on your iPhone, choose to add a PC to your account and enter this code:</value>
   </data>

@@ -295,6 +295,10 @@ internal sealed class AccountForm : Form
                 _detail.Text = TrayText.AccountExpiresIn.Replace("{0}", model.RemainingText, StringComparison.Ordinal);
                 _primary.Visible = false;
                 _secondary.Text = TrayText.AccountCancel;
+                if (model.Rebind)
+                {
+                    _problem.Text = TrayText.AccountRebindWarning;
+                }
                 break;
             case AccountPhase.SignedIn:
                 _text.Text = TrayText.AccountLinked;

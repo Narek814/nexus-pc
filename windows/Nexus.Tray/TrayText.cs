@@ -68,6 +68,7 @@ internal static partial class TrayText
     public static string AccountSignIn => Get(nameof(AccountSignIn));
     public static string AccountStarting => Get(nameof(AccountStarting));
     public static string AccountCodeHint => Get(nameof(AccountCodeHint));
+    public static string AccountRebindWarning => Get(nameof(AccountRebindWarning));
     public static string AccountExpiresIn => Get(nameof(AccountExpiresIn));
     public static string AccountCancel => Get(nameof(AccountCancel));
     public static string AccountClose => Get(nameof(AccountClose));

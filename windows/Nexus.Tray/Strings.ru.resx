@@ -42,6 +42,9 @@
   <data name="AccountStarting" xml:space="preserve">
     <value>Получаем код…</value>
   </data>
+  <data name="AccountRebindWarning" xml:space="preserve">
+    <value>Этот ПК уже привязан к аккаунту. Если войти в другой аккаунт, прежний владелец получит уведомление.</value>
+  </data>
   <data name="AccountCodeHint" xml:space="preserve">
     <value>В приложении Nexus PC на iPhone выберите добавление ПК в аккаунт и введите этот код:</value>
   </data>

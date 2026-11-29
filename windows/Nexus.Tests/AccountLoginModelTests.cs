@@ -352,6 +352,67 @@ public sealed class AccountLoginModelTests : IDisposable
         Assert.Equal(LoginNotice.None, NewModel().OnStatusReply(Status("none", false), atStartup: true));
     }
 
+    // ---- W-REBIND-WARN ----
+
+    private RpcResult PendingRebind(bool rebind)
+    {
+        var reply = Pending();
+        reply.Result!["rebind"] = rebind;
+        return reply;
+    }
+
+    [Fact]
+    public void StartReplyWithRebindSetsFlagAndCancelClearsIt()
+    {
+        var model = NewModel();
+        model.BeginStart();
+        model.OnStartReply(PendingRebind(true));
+        Assert.Equal(AccountPhase.Pending, model.Phase);
+        Assert.True(model.Rebind);
+        Assert.DoesNotContain("rebind", File.ReadAllText(_marker.FilePath), StringComparison.OrdinalIgnoreCase);
+        model.Cancel();
+        Assert.False(model.Rebind);
+    }
+
+    [Fact]
+    public void StatusPendingReadsRebindAndMissingFieldResetsIt()
+    {
+        var model = NewModel();
+        model.OnStartReply(Pending());
+        Assert.False(model.Rebind);
+        model.OnStatusReply(PendingRebind(true));
+        Assert.True(model.Rebind);
+        model.OnStatusReply(Pending());
+        Assert.False(model.Rebind);
+        var odd = Pending();
+        odd.Result!["rebind"] = "true";
+        model.OnStatusReply(odd);
+        Assert.False(model.Rebind);
+    }
+
+    [Fact]
+    public void RebindIsClearedWhenCodeExpiresOrLoginFinishes()
+    {
+        var model = NewModel();
+        model.OnStartReply(PendingRebind(true));
+        _time.Advance(TimeSpan.FromMinutes(5));
+        model.Tick();
+        Assert.False(model.Rebind);
+
+        foreach (var end in new[] { "ok", "expired", "failed", "none" })
+        {
+            var again = NewModel();
+            again.OnStartReply(PendingRebind(true));
+            again.OnStatusReply(Status(end, end == "ok"));
+            Assert.False(again.Rebind);
+        }
+
+        var unlinked = NewModel();
+        unlinked.OnStartReply(PendingRebind(true));
+        unlinked.OnUnlinkReply(Status("none", false));
+        Assert.False(unlinked.Rebind);
+    }
+
     [Fact]
     public void FormatUserCode()
     {
