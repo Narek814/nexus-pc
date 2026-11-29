@@ -28,6 +28,13 @@
 - W-PROTO принято QA (1327/1327, фикстуры 29/29); docs/API.md внесла главная сессия. Дальше BE-1.
 - BE-1 принято QA (SQL 290, TS 83/83); миграция 20261128000011 не применена на стенде. Вне списка файлов: _shared/db.ts:159 (PRO_FEATURES) — QA: нужна; ждёт подтверждения владельца. Пробелы: параллельный тест approve‖insert; approve чужого ПК при 20. Дальше E6-DS.
 
+## Старт новой сессии (точка остановки 2026-11-29, ночь-2)
+Рабочая ветка: claude/trusting-cerf-6ilw2d (продолжение claude/stoic-babbage-rvubpd).
+Сделано и ПРИНЯТО: E5-3 + FIX (74e8f42, a10f3e8; QA + security), E6-NAV-2 (af26e7f; QA), BE-DEPLOY-PREP (fc45b87; QA). Подробно — E6-PLAN.md, разделы «E5-3 — ПРИНЯТО», «E6-NAV-2 — ПРИНЯТО», «BE-DEPLOY-PREP — ПРИНЯТО».
+Облако: Supabase «Nexus PC», ref uiaqkoqpubbudjnuhkvk, eu-west-1, пусто. Redirect URL nexuspc://auth/* добавлен; Confirm email / TOTP / пароль ≥8 — уточнить у владельца.
+Дальше: E5-3-SEC (M1, M2 через TOTP-код, L1, L2, I3 + RootTabView.swift:55 + возврат онбординга после выхода без ПК) → QA → деплой backend по шагам (каждый с «да» владельца) → E6-ACC-2 (describe.rebind) → QA. Позже: release-manager — ci.yml backend-sql на PG17; strings Release без FakeAccountService в ios.yml; секреты CI NEXUS_ACCOUNT_URL/ANON_KEY.
+Правила владельца: коммит — после приёмки QA; деплой/изменения облака — только с отдельного «да».
+
 ## Старт новой сессии (точка остановки 2026-11-29, вечер-2)
 Рабочая ветка: claude/stoic-babbage-rvubpd (продолжение claude/great-hopper-dlax3b). Агенты backend-developer и web-developer теперь в main (78b63eb).
 Сделано и ПРИНЯТО: BE-4 (cf53966; QA + security, замечаний нет), W-REBIND-WARN (9043fdf; QA), docs/API.md (rebind в start, account_events).
