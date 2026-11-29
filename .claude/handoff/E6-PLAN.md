@@ -523,3 +523,10 @@ SQL 312/312 (52_describe_rebind 20, race 10), TS 84/84. Хвосты:
 2. iOS сейчас не показывает describe.rebind — включить в E6-ACC-2 (рек.) или отдельным заданием.
 Решение владельца 2026-11-29: (1) вариант A — account_events + показ в iOS (Tray-текст с «владелец получит уведомление»); (2) describe.rebind на телефоне — в E6-ACC-2.
 Следующее: BE-4 (блок выше, у code-architect) → QA → security-auditor → W-REBIND-WARN → QA → docs/API.md (главная сессия). iOS-показ account_events — позже, после экрана ui-ux-designer.
+
+### E5-3 — решения владельца 2026-11-29
+1. Ссылки из писем: nexuspc://auth/confirm|reset + PKCE (до домена/ADP). Владелец в облаке: redirect URL nexuspc://auth/*, MFA TOTP, подтверждение почты.
+2. Тариф на iPhone: чтение subscriptions по RLS + локальный AccountPlanResolver.
+3. «Я подтвердил(а)»: пароль в памяти actor ≤ 15 мин (не Keychain).
+4. URL/anon-ключ — build settings NEXUS_ACCOUNT_URL / NEXUS_ACCOUNT_ANON_KEY (пусто в репо; секреты CI — release-manager позже). pro.grace/validUntil → E6-ACC-3.
+E5-3 запущен (ios-developer).
