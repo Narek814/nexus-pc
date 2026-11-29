@@ -346,3 +346,12 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 1. Тексты help.*.body и diag.title отсутствуют в docs/design. Рек. architect: короткая задача ui-ux-designer до E6-SCREENS-3; альтернатива — Help временно только с «Диагностикой».
 2. message с ПК: на экране показывать, в экспорт не выгружать (рек.).
 3. ios-screens.md:180-184 — переключатель языка противоречит решению; привести документ в UX-VERIFY.
+
+### E6-SCREENS-3 — итог (2026-11-29)
+Код fa80d52. QA: ПРИНЯТО (10/10, CI зелёный: swift test 79/79, Debug+Release). Security: не блокирует.
+Отложено в задание E6-SCREENS-3-FIX (ios-developer, мелкое):
+- S3-1 (Low): PCController.forget() — очищать diagnostics.
+- S3-2 (Low): DiagnosticsReport — capabilities по каталогу известных команд, прочие → other=N, лимит 200; feature/state по белому списку из ErrorPresentation.
+- S3-3 (Info): DiagnosticsView — prefix(500) для message и имени ПК.
+- QA: тесты bannerText(.pro) и clearLimitNotice при появлении тестовой цели приложения.
+Для UX-VERIFY: help.connect/permissions/offline/pro(.body), diag.title, more.settings, more.help, settings.language.note (переписать без переключателя), вычитка новых EN-ключей (state.*, banner.*, wake.*, screen.*, touchpad.*, automations.*, history.*, diag.*), ios-screens.md:180-184 и :262-267.
