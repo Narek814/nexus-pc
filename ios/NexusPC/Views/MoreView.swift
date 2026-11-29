@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// More tab root. Only rows that work today: "This PC" when a PC is paired, otherwise "Connect PC".
-/// Account, Settings and Help come with their own tasks (E6-ACC and later) — no placeholders here.
+/// More tab root. Only rows that work today: "This PC" when a PC is paired, otherwise "Connect PC";
+/// Settings; Help & Support (with Diagnostics). Account comes with E6-ACC — no placeholders here.
 struct MoreView: View {
     let controller: PCController
     let onConnect: () -> Void
@@ -29,6 +29,18 @@ struct MoreView: View {
                         }
                         .buttonStyle(PressableButtonStyle())
                     }
+                    NavigationLink {
+                        SettingsView()
+                    } label: {
+                        NavRow(title: "more.settings", systemImage: "gearshape")
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    NavigationLink {
+                        HelpView(controller: controller)
+                    } label: {
+                        NavRow(title: "more.help", systemImage: "questionmark.circle")
+                    }
+                    .buttonStyle(PressableButtonStyle())
                 }
                 .padding(Theme.Space.xl)
             }

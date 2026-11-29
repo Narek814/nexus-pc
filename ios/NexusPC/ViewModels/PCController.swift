@@ -72,6 +72,8 @@ final class PCController {
     static let diagnosticsCapacity = 50
     /// After `rate.limited` with `retryAfter`: "Try Again" stays disabled until this moment.
     private(set) var retryDisabledUntil: Date?
+    /// The screen fell back to JPEG frames (`screen.videoUnavailable` or `plan.required`); shown in Diagnostics.
+    private(set) var screenJpegFallback = false
     var banner: String?
 
     private var connection: NexusConnection?
@@ -79,7 +81,7 @@ final class PCController {
 
     init() {
         pc = PairingStore.load().first
-        state = pc == nil ? .notPaired : .offline("Подключение…")
+        state = pc == nil ? .notPaired : .offline(String(localized: "state.connecting"))
         deviceKeyFingerprint = Self.keyFingerprint(for: pc)
     }
 
@@ -105,6 +107,7 @@ final class PCController {
         capabilities = []
         lastError = nil
         retryDisabledUntil = nil
+        screenJpegFallback = false
         apps = []
         profiles = []
         state = .notPaired
@@ -138,14 +141,24 @@ final class PCController {
             switch command {
             case .shutdown, .restart:
                 let delay = result["delaySeconds"] as? Int ?? 0
-                let verb: String
+                let isRestart: Bool
                 if case .restart = command {
-                    verb = "Перезагрузка"
+                    isRestart = true
                 } else {
-                    verb = "Выключение"
+                    isRestart = false
                 }
-                self.pendingPower = delay > 0 ? "\(verb) через \(Self.duration(delay))" : nil
-                self.banner = delay > 0 ? "\(verb) запланировано: через \(Self.duration(delay))" : "\(verb)…"
+                let time = Self.duration(delay)
+                if delay > 0 {
+                    self.pendingPower = isRestart
+                        ? String(localized: "banner.restart.in \(time)")
+                        : String(localized: "banner.shutdown.in \(time)")
+                    self.banner = isRestart
+                        ? String(localized: "banner.restart.scheduled \(time)")
+                        : String(localized: "banner.shutdown.scheduled \(time)")
+                } else {
+                    self.pendingPower = nil
+                    self.banner = isRestart ? String(localized: "banner.restart.now") : String(localized: "banner.shutdown.now")
+                }
                 if delay > 0 {
                     let action: String
                     if case .restart = command {
@@ -156,13 +169,13 @@ final class PCController {
                     LiveActivities.startCountdown(pcName: self.status?.name ?? self.pc?.name ?? "PC", action: action, endsAt: Date().addingTimeInterval(TimeInterval(delay)))
                 }
             case .sleep:
-                self.banner = "ПК уходит в сон"
-                self.state = .offline("ПК спит")
+                self.banner = String(localized: "banner.sleep")
+                self.state = .offline(String(localized: "state.asleep"))
             case .lock:
-                self.banner = "ПК заблокирован"
+                self.banner = String(localized: "banner.locked")
             case .cancel:
                 self.pendingPower = nil
-                self.banner = "Выключение отменено"
+                self.banner = String(localized: "banner.shutdownCanceled")
                 Task { await LiveActivities.endAll() }
             }
         }
@@ -170,7 +183,7 @@ final class PCController {
 
     func launch(_ app: RemoteApp) async {
         await run("apps.launch", payload: ["appId": app.id]) { [weak self] _ in
-            self?.banner = "Запущено: \(app.name)"
+            self?.banner = String(localized: "banner.launched \(app.name)")
         }
     }
 
@@ -182,7 +195,7 @@ final class PCController {
         if let profile = profiles.first(where: { $0.id == id }) {
             await runProfile(profile)
         } else {
-            banner = "Профиль «\(id)» не найден на ПК"
+            banner = String(localized: "banner.profileNotFound \(id)")
         }
     }
 
@@ -190,17 +203,20 @@ final class PCController {
         await run("profiles.run", payload: ["profileId": profile.id]) { [weak self] result in
             let started = result["started"] as? Int ?? 0
             let lighting = switch result["lighting"] as? String {
-            case "applied": " · подсветка включена"
-            case "unavailable": " · подсветка: OpenRGB не запущен"
-            case "noDevices": " · подсветка: устройства не ответили"
+            case "applied": String(localized: "banner.profile.lighting.applied")
+            case "unavailable": String(localized: "banner.profile.lighting.unavailable")
+            case "noDevices": String(localized: "banner.profile.lighting.noDevices")
             default: ""
             }
-            self?.banner = "\(profile.name): запущено \(started) из \(profile.appCount)\(lighting)"
+            let summary = String(localized: "banner.profile.started \(profile.name) \(started) \(profile.appCount)")
+            self?.banner = lighting.isEmpty ? summary : summary + " · " + lighting
         }
     }
 
     /// Read-only request for other screens (Monitoring). Reconnects once if authentication expired.
-    func fetch(_ type: String, payload: [String: Any] = [:], confirmed: Bool = false, timeout: TimeInterval = 15) async throws -> [String: Any] {
+    /// `section` (e.g. `files`) goes to the Diagnostics log and clears that section's `plan.limit` notice on success.
+    func fetch(_ type: String, payload: [String: Any] = [:], confirmed: Bool = false, timeout: TimeInterval = 15,
+               section: String? = nil) async throws -> [String: Any] {
         do {
             var response = try await ensureConnection().request(type, payload: payload, confirmed: confirmed, timeout: timeout)
             if response.errorCode == "auth.required" {
@@ -208,10 +224,12 @@ final class PCController {
                 connection = nil
                 response = try await ensureConnection().request(type, payload: payload, confirmed: confirmed, timeout: timeout)
             }
-            return try response.unwrap()
+            let result = try response.unwrap()
+            clearLimitNotice(section: section)
+            return result
         } catch let error as NexusError {
             if case let .server(code, message, details) = error {
-                record(code: code, details: details, message: message, section: nil)
+                record(code: code, details: details, message: message, section: section)
                 throw error
             }
             drop(error)
@@ -244,7 +262,9 @@ final class PCController {
                 self.connection = nil
                 response = try await ensureConnection().request(type, payload: payload, confirmed: confirmed)
             }
-            onSuccess(try response.unwrap())
+            let result = try response.unwrap()
+            clearLimitNotice(section: section)
+            onSuccess(result)
         } catch let error as NexusError {
             if case let .server(code, message, details) = error {
                 record(code: code, details: details, message: message, section: section)
@@ -262,7 +282,7 @@ final class PCController {
             return connection
         }
         guard let pc else {
-            throw NexusError.connection("ПК не подключён.")
+            throw NexusError.connection(String(localized: "state.notConnected"))
         }
         state = .connecting
         let connection = try await PCSession.connect(pc)
@@ -274,9 +294,14 @@ final class PCController {
         let hello = AgentHello(result: try await connection.request("system.hello").unwrap())
         self.hello = hello
         capabilities = hello.capabilities
+        // A new hello: the screen picks its mode again, and an old plan.limit notice no longer applies.
+        screenJpegFallback = false
+        if lastError?.code == "plan.limit" {
+            lastError = nil
+        }
         let s = try await connection.request("pc.status").unwrap()
         status = PCStatus(
-            name: s["pcName"] as? String ?? pc?.name ?? "ПК",
+            name: s["pcName"] as? String ?? pc?.name ?? String(localized: "state.pcFallbackName"),
             os: s["os"] as? String ?? "",
             uptimeSeconds: s["uptimeSeconds"] as? Int ?? 0,
             userSessionAvailable: s["userSession"] as? String == "available")
@@ -348,23 +373,23 @@ final class PCController {
         }
         let sent = await WakeService.send(to: pc)
         guard sent > 0 else {
-            banner = "Не удалось отправить сигнал. iPhone в той же сети, что и ПК?"
+            banner = String(localized: "wake.sendFailed")
             return
         }
-        banner = "Сигнал включения отправлен"
-        state = .offline("Включаю… ПК обычно загружается 30–60 секунд.")
+        banner = String(localized: "wake.sent")
+        state = .offline(String(localized: "wake.waking"))
         for _ in 0..<12 {
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             await refresh()
             if state == .online {
-                banner = "\(status?.name ?? pc.name) в сети"
+                banner = String(localized: "wake.online \(status?.name ?? pc.name)")
                 return
             }
-            state = .offline("Включаю… ПК обычно загружается 30–60 секунд.")
+            state = .offline(String(localized: "wake.waking"))
         }
         state = .offline(wakeIsWireless
-            ? "ПК не включился. Он подключён по Wi-Fi — включение по сети обычно работает только по кабелю (docs/REMOTE.md)."
-            : "ПК не включился. Проверьте Wake-on-LAN в BIOS и настройках сетевой карты (docs/REMOTE.md).")
+            ? String(localized: "wake.failed.wireless")
+            : String(localized: "wake.failed.wired"))
     }
 
     private func drop(_ error: Error) {
@@ -389,6 +414,87 @@ final class PCController {
         }
     }
 
+    /// A successful command in the section of a `plan.limit` error hides its `LimitNotice`.
+    /// The Diagnostics log keeps the entry.
+    private func clearLimitNotice(section: String?) {
+        guard let section, let error = lastError, error.code == "plan.limit", error.section == section else {
+            return
+        }
+        lastError = nil
+    }
+
+    /// Set by the screen when it falls back to JPEG frames (`screen.videoUnavailable`, `plan.required`).
+    func setScreenJpegFallback(_ value: Bool) {
+        screenJpegFallback = value
+    }
+
+    // MARK: - Diagnostics
+
+    /// Connection state as a fixed word for the exported report (never the offline text).
+    var connectionStateCode: String {
+        switch state {
+        case .notPaired: "notPaired"
+        case .connecting: "connecting"
+        case .online: "online"
+        case .offline: "offline"
+        }
+    }
+
+    /// Commands that show a permission is on for this iPhone (the same commands the sections check).
+    static let permissionCommands: [(PermissionName, [String])] = [
+        (.input, ["input.move"]),
+        (.screen, ["screen.start"]),
+        (.files, ["files.list"]),
+        (.clipboard, ["clipboard.get"]),
+        (.automation, ["automations.list"]),
+        (.power, ["power.lock", "power.sleep", "power.shutdown", "power.restart"]),
+        (.apps, ["apps.list"]),
+        (.monitoring, ["metrics.snapshot"]),
+        (.rgb, ["rgb.status"]),
+    ]
+
+    /// Permissions this iPhone has on the PC, judged by the capabilities of the current connection.
+    var grantedPermissions: [PermissionName] {
+        let capabilities = capabilities
+        return Self.permissionCommands.filter { entry in entry.1.contains { capabilities.contains($0) } }.map(\.0)
+    }
+
+    /// Plan line in Diagnostics (`diag.plan.*`); `nil` for agents without the entitlements.v1 marker.
+    var diagnosticsPlanKey: String? {
+        guard let hello, hello.supportsEntitlements else {
+            return nil
+        }
+        switch hello.entitlementState {
+        case .expired, .revoked: return "diag.plan.ended"
+        case .grace: return "diag.plan.grace"
+        default: return hello.plan == "pro" ? "diag.plan.pro" : "diag.plan.free"
+        }
+    }
+
+    /// App version as "1.0 (42)".
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }
+
+    /// Text for "Export Log": white-listed fields only (`DiagnosticsReport`); no PC message, name, ids or addresses.
+    func diagnosticsReport() -> String {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let plans = hello?.supportsEntitlements == true
+        return DiagnosticsReport.text(
+            generatedAt: Date(),
+            appVersion: Self.appVersion,
+            osVersion: "iOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)",
+            connectionState: connectionStateCode,
+            plan: plans ? hello?.plan : nil,
+            entitlementState: plans ? hello?.entitlementState?.rawValue : nil,
+            capabilities: capabilities,
+            screenJpegMode: screenJpegFallback,
+            entries: diagnostics.map { DiagnosticsEntry(date: $0.date, section: $0.section, code: $0.code, details: $0.details) })
+    }
+
     /// Whether "Try Again" is allowed now (`rate.limited` with `retryAfter`).
     func canRetry(at date: Date = Date()) -> Bool {
         guard let until = retryDisabledUntil else {
@@ -404,11 +510,11 @@ final class PCController {
         case .silent:
             return nil
         case .pro:
-            // pro.feature.<feature>.body texts come with E6-SCREENS-2; until then the card title.
-            if presentation.key == "pro.expired.body" || presentation.key == "pro.revoked.body" {
-                return localized(presentation.key ?? "pro.card.title")
-            }
-            return localized("pro.card.title")
+            // pro.feature.<feature>.body, pro.expired.body or pro.revoked.body; a key missing from the
+            // catalog (Bundle returns the key itself) falls back to the card title.
+            let key = presentation.key ?? "pro.card.title"
+            let text = localized(key)
+            return text == key ? localized("pro.card.title") : text
         case .limit:
             if let limit = details?.limit {
                 let text = ByteCountFormatter.string(fromByteCount: limit, countStyle: .file)
@@ -428,7 +534,12 @@ final class PCController {
         Bundle.main.localizedString(forKey: key, value: nil, table: nil)
     }
 
+    /// "5 min" / "30 sec" in the app's language (whole minutes from 60 s, as before).
     static func duration(_ seconds: Int) -> String {
-        seconds >= 60 ? "\(seconds / 60) мин" : "\(seconds) с"
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .short
+        formatter.allowedUnits = seconds >= 60 ? [.minute] : [.second]
+        let value = seconds >= 60 ? TimeInterval(seconds / 60 * 60) : TimeInterval(seconds)
+        return formatter.string(from: value) ?? "\(seconds)"
     }
 }

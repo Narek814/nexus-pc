@@ -21,7 +21,7 @@ struct TouchpadView: View {
             Theme.background.ignoresSafeArea()
             VStack(spacing: 12) {
                 if let message = sender.message {
-                    Text(message)
+                    Text(verbatim: message)
                         .font(.footnote)
                         .foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -35,7 +35,7 @@ struct TouchpadView: View {
             }
             .padding(16)
         }
-        .navigationTitle("Тачпад")
+        .navigationTitle(Text("section.touchpad"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -45,7 +45,7 @@ struct TouchpadView: View {
                     Image(systemName: typing ? "keyboard.chevron.compact.down" : "keyboard")
                 }
                 .tint(Theme.cyan)
-                .accessibilityLabel(typing ? "Скрыть клавиатуру" : "Клавиатура")
+                .accessibilityLabel(typing ? Text("keyboard.hide") : Text("section.keyboard"))
             }
         }
     }
@@ -61,7 +61,7 @@ struct TouchpadView: View {
                 )
             VStack(spacing: 6) {
                 Image(systemName: "hand.point.up.left").font(.title2)
-                Text("Один палец — курсор, касание — клик\nДва пальца — прокрутка, касание двумя — правый клик\nУдержать и вести — перетаскивание")
+                Text("touchpad.hint")
                     .font(.caption2)
                     .multilineTextAlignment(.center)
             }
@@ -79,13 +79,13 @@ struct TouchpadView: View {
 
     private var clickButtons: some View {
         HStack(spacing: 10) {
-            padButton("Левая") { sender.send(.button("left", action: "click")) }
-            padButton("Правая") { sender.send(.button("right", action: "click")) }
+            padButton("touchpad.left") { sender.send(.button("left", action: "click")) }
+            padButton("touchpad.right") { sender.send(.button("right", action: "click")) }
         }
         .frame(height: 48)
     }
 
-    private func padButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func padButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             action()
@@ -140,17 +140,17 @@ struct TouchpadView: View {
 
     private var mediaRow: some View {
         HStack {
-            media("backward.fill", "previous", "Предыдущий трек")
-            media("playpause.fill", "playPause", "Пауза или воспроизведение")
-            media("forward.fill", "next", "Следующий трек")
+            media("backward.fill", "previous", "touchpad.media.previous")
+            media("playpause.fill", "playPause", "touchpad.media.playPause")
+            media("forward.fill", "next", "touchpad.media.next")
             Spacer()
-            media("speaker.minus.fill", "volumeDown", "Тише")
-            media("speaker.slash.fill", "mute", "Без звука")
-            media("speaker.plus.fill", "volumeUp", "Громче")
+            media("speaker.minus.fill", "volumeDown", "touchpad.media.volumeDown")
+            media("speaker.slash.fill", "mute", "touchpad.media.mute")
+            media("speaker.plus.fill", "volumeUp", "touchpad.media.volumeUp")
         }
     }
 
-    private func media(_ icon: String, _ action: String, _ label: String) -> some View {
+    private func media(_ icon: String, _ action: String, _ label: LocalizedStringKey) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             sender.send(.media(action))
@@ -162,7 +162,7 @@ struct TouchpadView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.cyan)
-        .accessibilityLabel(label)
+        .accessibilityLabel(Text(label))
     }
 
     private var settings: some View {
@@ -170,11 +170,11 @@ struct TouchpadView: View {
             Image(systemName: "tortoise").foregroundStyle(Theme.textMuted)
             Slider(value: $speed, in: 0.5...4).tint(Theme.violet)
             Image(systemName: "hare").foregroundStyle(Theme.textMuted)
-            Toggle("Естеств.", isOn: $naturalScroll)
+            Toggle("touchpad.naturalScroll.short", isOn: $naturalScroll)
                 .toggleStyle(.button)
                 .font(.caption)
                 .tint(Theme.violet)
-                .accessibilityLabel("Естественная прокрутка")
+                .accessibilityLabel(Text("touchpad.naturalScroll"))
         }
     }
 }
@@ -237,14 +237,14 @@ final class InputSender {
         switch (error as? NexusError)?.code {
         case "auth.permissionDenied":
             let id = controller.pc?.deviceId.uuidString.lowercased() ?? "<deviceId>"
-            return "Тачпад не разрешён для этого iPhone. На ПК в PowerShell от имени администратора:\n& \"C:\\Program Files\\NexusPC\\Agent\\Nexus.Agent.exe\" devices permissions \(id) power,apps,monitoring,rgb,input"
+            return String(localized: "touchpad.error.permission \(id)")
         case "session.unavailable":
-            return "На ПК не запущен Nexus PC в трее — тачпад работает через него."
+            return String(localized: "touchpad.error.trayMissing")
         case "input.blocked":
             if case let .server(_, text, _)? = error as? NexusError {
                 return text
             }
-            return "Windows не принимает ввод."
+            return String(localized: "touchpad.error.inputBlocked")
         default:
             return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

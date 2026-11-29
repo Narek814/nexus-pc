@@ -397,7 +397,7 @@ final class FileTransfers {
             let size = Int64((try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0)
             current = Progress(name: name, upload: true, done: 0, total: size, started: Date(), label: Self.stage(label, "files.stage.hashing"))
             let sha = try await Task.detached { try FileDigest.sha256Hex(of: url) }.value
-            let begin = try await controller.fetch("files.upload.begin", payload: ["name": name, "size": size, "sha256": sha])
+            let begin = try await controller.fetch("files.upload.begin", payload: ["name": name, "size": size, "sha256": sha], section: "files")
             guard let uploadId = begin["uploadId"] as? String else { throw NexusError.protocolViolation("uploadId") }
             var offset = Self.int64(begin["offset"])
             current = Progress(name: name, upload: true, done: offset, total: size, started: Date(), label: offset > 0 ? Self.stage(label, "files.stage.resuming") : label)
@@ -413,12 +413,12 @@ final class FileTransfers {
                 if chunk.isEmpty { throw NexusError.protocolViolation("file got shorter") }
                 let result = try await controller.fetch("files.upload.chunk", payload: [
                     "uploadId": uploadId, "offset": offset, "data": chunk.base64EncodedString(),
-                ], timeout: 60)
+                ], timeout: 60, section: "files")
                 offset = Self.int64(result["received"])
                 current?.done = offset
             }
             current?.label = Self.stage(label, "files.stage.verifying")
-            let finish = try await controller.fetch("files.upload.finish", payload: ["uploadId": uploadId], timeout: 300)
+            let finish = try await controller.fetch("files.upload.finish", payload: ["uploadId": uploadId], timeout: 300, section: "files")
             current = nil
             let sentName = finish["name"] as? String ?? name
             message = String(localized: "files.upload.done \(sentName)")
@@ -454,7 +454,7 @@ final class FileTransfers {
                 }
                 let result = try await controller.fetch("files.read", payload: [
                     "name": file.name, "offset": offset, "length": FileTransferLimits.chunkSize,
-                ], timeout: 60)
+                ], timeout: 60, section: "files")
                 guard let text = result["data"] as? String, let data = Data(base64Encoded: text) else {
                     throw NexusError.protocolViolation("data")
                 }
@@ -465,7 +465,7 @@ final class FileTransfers {
             }
             try handle.close()
             current?.label = String(localized: "files.stage.checking")
-            let remote = try await controller.fetch("files.hash", payload: ["name": file.name], timeout: 300)
+            let remote = try await controller.fetch("files.hash", payload: ["name": file.name], timeout: 300, section: "files")
             let local = try await Task.detached { try FileDigest.sha256Hex(of: target) }.value
             guard remote["sha256"] as? String == local else {
                 current = nil
