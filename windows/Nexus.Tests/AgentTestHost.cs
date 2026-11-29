@@ -91,7 +91,8 @@ internal sealed class AgentTestHost : IAsyncDisposable
             OpenRgbExecutable = null, // the real OpenRGB is never started by tests
             OpenRgbPort = openRgbPort ?? 1, // port 1: nothing listens, OpenRGB "not running" unless a test provides one
             OpenRgbOwners = openRgbOwners,
-            EntitlementTrust = entitlementTrust,
+            // Default: no pinned keys (the Release behaviour), so Debug builds with the deployed key behave the same.
+            EntitlementTrust = entitlementTrust ?? new Nexus.Core.Entitlements.EntitlementTrust([], [], Nexus.Core.Entitlements.PinnedEntitlementKeys.UnsetIssuer),
             EntitlementClock = entitlementClock,
             // E4-4: only when a test brings its fake account server; the refresh sealer is a test one on every OS.
             AccountServer = accountServer,

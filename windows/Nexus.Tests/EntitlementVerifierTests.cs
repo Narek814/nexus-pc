@@ -116,7 +116,11 @@ public class EntitlementVerifierTests
         Assert.NotEqual("nexus-test-issuer", PinnedEntitlementKeys.Issuer);
         var verifier = new EntitlementVerifier(PinnedEntitlementKeys.Trust);
         Assert.Equal(EntitlementReason.UnknownKid, verifier.Verify(Token(doc, "valid pro token"), PcId(doc), Now(doc)).Reason);
+#if DEBUG
+        Assert.True(PinnedEntitlementKeys.Trust.IsConfigured);
+#else
         Assert.False(PinnedEntitlementKeys.Trust.IsConfigured);
+#endif
     }
 
     [Fact]
@@ -133,7 +137,7 @@ public class EntitlementVerifierTests
             Assert.True(TestTrust(doc).IsConfigured);
         }
         Assert.False(new EntitlementTrust([], [], issuer).IsConfigured);
-        Assert.False(new EntitlementTrust([good], [], PinnedEntitlementKeys.Issuer).IsConfigured); // placeholder issuer
+        Assert.False(new EntitlementTrust([good], [], PinnedEntitlementKeys.UnsetIssuer).IsConfigured); // placeholder issuer
         Assert.False(new EntitlementTrust([good], ["k1"], issuer).IsConfigured); // only key revoked
         Assert.False(new EntitlementTrust([good with { Algorithm = EntitlementAlgorithm.Unsupported }], [], issuer).IsConfigured);
         Assert.False(new EntitlementTrust([good with { SubjectPublicKeyInfo = null }], [], issuer).IsConfigured);
@@ -146,8 +150,37 @@ public class EntitlementVerifierTests
     [Fact]
     public void Release_build_does_not_enforce_plans()
     {
+#if DEBUG
+        // Debug builds pin the deployed server key; Release behaviour is checked on an explicit unset trust.
+        var trust = new EntitlementTrust([], [], PinnedEntitlementKeys.UnsetIssuer);
+#else
+        var trust = PinnedEntitlementKeys.Trust;
+        Assert.Equal(PinnedEntitlementKeys.UnsetIssuer, PinnedEntitlementKeys.Issuer);
+        Assert.Empty(PinnedEntitlementKeys.Keys);
+#endif
+        Assert.False(trust.IsConfigured);
+        Assert.False(new EntitlementTracker(new EntitlementVerifier(trust), Guid.NewGuid(), new MemoryEntitlementStore(), new FakeEntitlementClock(1_800_000_000)).Enforced);
+    }
+
+    [Fact]
+    public void Pinned_trust_is_configured_only_in_debug_builds()
+    {
+#if DEBUG
+        Assert.True(PinnedEntitlementKeys.Trust.IsConfigured);
+        Assert.Equal("https://uiaqkoqpubbudjnuhkvk.supabase.co", PinnedEntitlementKeys.Trust.Issuer);
+        var key = Assert.Single(PinnedEntitlementKeys.Keys);
+        Assert.Equal("ent-2026-11", key.Kid);
+        Assert.Equal(EntitlementAlgorithm.Es256, key.Algorithm);
+        using var ec = ECDsa.Create();
+        ec.ImportSubjectPublicKeyInfo(key.SubjectPublicKeyInfo, out var read);
+        Assert.Equal(key.SubjectPublicKeyInfo!.Length, read);
+        Assert.Equal("1.2.840.10045.3.1.7", ec.ExportParameters(false).Curve.Oid.Value);
+        Assert.Same(key, PinnedEntitlementKeys.Trust.Keys["ent-2026-11"]);
+#else
         Assert.False(PinnedEntitlementKeys.Trust.IsConfigured);
-        Assert.False(new EntitlementTracker(new EntitlementVerifier(PinnedEntitlementKeys.Trust), Guid.NewGuid(), new MemoryEntitlementStore(), new FakeEntitlementClock(1_800_000_000)).Enforced);
+        Assert.Equal("nexus-issuer-unset", PinnedEntitlementKeys.Trust.Issuer);
+        Assert.Empty(PinnedEntitlementKeys.Trust.Keys);
+#endif
     }
 
     [Theory]

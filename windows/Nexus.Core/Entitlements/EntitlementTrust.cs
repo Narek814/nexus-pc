@@ -35,11 +35,11 @@ public sealed class EntitlementTrust
 
     /// <summary>
     /// True only when a token can actually be accepted: at least one ES256 key with a P-256 public key whose kid is
-    /// not revoked, and a real issuer (not the <see cref="PinnedEntitlementKeys.Issuer"/> placeholder). Otherwise the
+    /// not revoked, and a real issuer (not the <see cref="PinnedEntitlementKeys.UnsetIssuer"/> placeholder). Otherwise the
     /// agent keeps today's behaviour (no plan checks) instead of turning every Pro feature off; see the ENT-2 report.
     /// </summary>
     public bool IsConfigured =>
-        !string.Equals(Issuer, PinnedEntitlementKeys.Issuer, StringComparison.Ordinal)
+        !string.Equals(Issuer, PinnedEntitlementKeys.UnsetIssuer, StringComparison.Ordinal)
         && Keys.Values.Any(k => k.Algorithm == EntitlementAlgorithm.Es256 && !RevokedKids.Contains(k.Kid) && IsP256(k.SubjectPublicKeyInfo));
 
     private static bool IsP256(byte[]? spki)
@@ -63,17 +63,40 @@ public sealed class EntitlementTrust
 }
 
 /// <summary>
-/// Values built into the agent. Real server keys do not exist yet: the table is empty in every build and every
-/// token is refused as "unknownKid". At release it gets one working and two spare ES256 keys (SECURITY.md,
-/// «Аккаунты и права»). Never put fixture or test keys here: a test checks that no kid starts with "test-".
+/// Values built into the agent.
+/// <para>Release builds: the table is empty and the issuer is the <see cref="UnsetIssuer"/> placeholder, so every
+/// token is refused as "unknownKid" and plan checks stay off. This is release restriction ENT-2: plan checks must
+/// not be switched on before the iOS release that includes E6-SCREENS-2 item 10.</para>
+/// <para>Debug builds only (owner decision W-ENT-KEY): the ES256 key "ent-2026-11" and the issuer of the deployed
+/// account server, so a debug agent can be tested end to end. When the server moves to its own domain, the issuer
+/// changes too and ships only with a new agent build.</para>
+/// At release the table gets one working and two spare ES256 keys (SECURITY.md, «Аккаунты и права»).
+/// Never put fixture or test keys here: a test checks that no kid starts with "test-".
 /// </summary>
 public static class PinnedEntitlementKeys
 {
-    /// <summary>Placeholder issuer: the production value is not chosen yet (filled in at release together with the keys).</summary>
-    public const string Issuer = "nexus-issuer-unset";
+    /// <summary>Placeholder issuer meaning "not configured": a trust with this issuer never enforces plans.</summary>
+    public const string UnsetIssuer = "nexus-issuer-unset";
 
-    /// <summary>Working key, then two spares. Empty until the release keys exist.</summary>
+#if DEBUG
+    /// <summary>Issuer of the deployed account server (Debug builds only, see the class remarks).</summary>
+    public const string Issuer = "https://uiaqkoqpubbudjnuhkvk.supabase.co";
+
+    /// <summary>DER SubjectPublicKeyInfo (P-256) of kid "ent-2026-11".</summary>
+    private const string Ent202611Spki =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3n0RlJ9YbptSLR6c6DQcl9g1P9qEMtnlHIDHSoiI" +
+        "e5DYZXJPUGi5u78lQ67tNajkJc2xaSC6Xz8HStMqFP0aDA==";
+
+    /// <summary>Working key (Debug builds only).</summary>
+    public static readonly IReadOnlyList<EntitlementKey> Keys =
+        [new EntitlementKey("ent-2026-11", EntitlementAlgorithm.Es256, Convert.FromBase64String(Ent202611Spki))];
+#else
+    /// <summary>Placeholder issuer until release (ENT-2).</summary>
+    public const string Issuer = UnsetIssuer;
+
+    /// <summary>Working key, then two spares. Empty until release (ENT-2).</summary>
     public static readonly IReadOnlyList<EntitlementKey> Keys = [];
+#endif
 
     /// <summary>Kids revoked by an agent update (ordinal).</summary>
     public static readonly IReadOnlyList<string> RevokedKids = [];
