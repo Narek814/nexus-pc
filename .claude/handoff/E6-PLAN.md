@@ -444,3 +444,24 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 1. Барьер аккаунта при первом запуске (navigation.md:126 vs офлайн/уже сопряжённые/нет сервера/App Review 5.1.1). Рек.: в ACC-1 нет; в E6-NAV — только чистая установка без сопряжений и только при боевом AccountService; при сопряжённом ПК — без барьера; офлайн — onboarding.account.offline с «Повторить».
 2. Клиент GoTrue для E6-ACC-1b. Рек.: свой тонкий REST-клиент на URLSession (~300–500 строк), без supabase-swift; сессия в Keychain.
 3. Sign in with Apple — подключать вместе с Apple Developer Program (последний этап); тогда же oauth Apple со свежестью 300 с в delete-account.
+
+### E6-STRINGS-FIX — QA: НЕ ПРИНЯТО (8ce7b53), критерий 5. Остальное принято, CI зелёный (82 теста).
+
+```
+ЗАДАНИЕ E6-STRINGS-FIX-2: белый список feature/state в DiagnosticsReport по реальным идентификаторам
+Исполнитель: ios-developer
+Файлы:
+- изменить: ios/NexusKit/Sources/NexusKit/DiagnosticsReport.swift; ios/NexusKit/Tests/NexusKitTests/DiagnosticsReportTests.swift
+- только читать: docs/API.md:206-221; windows/Nexus.Core/Entitlements/PlanPolicy.cs:14-60; ios/NexusKit/Sources/NexusKit/ErrorPresentation.swift; ios/NexusPC/Siri/Localizable.xcstrings (ключи pro.feature.*.body)
+Сделать:
+1. knownFeatures = ["automations","files","files.unlimited","monitoring.extended","profiles","rgb.sync","screen.video"].
+2. knownStates = ["none","active","grace","expired","revoked"] (значения entitlementState из docs/API.md:219).
+3. Тест testRealFeatureIdsArePrintedByName: для каждого id из п.1 в отчёте есть "feature=<id>"; конструктор DiagnosticsEntry — как в соседних тестах файла.
+4. Тест: для каждого из пяти состояний п.2 в отчёте есть "state=<s>"; неизвестное → state=other (существующий тест сохранить).
+Не трогать: всё остальное; формат отчёта; прочие файлы.
+Критерии приёмки:
+1. Реальные feature id и состояния выводятся по имени; неизвестные → other.
+2. swift test --package-path ios/NexusKit зелёный; CI ios.yml зелёный.
+Тесты: DiagnosticsReportTests (п.3, п.4); CI ios.yml.
+Зависит от: E6-STRINGS-FIX (8ce7b53)
+```
