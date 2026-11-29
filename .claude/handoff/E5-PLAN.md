@@ -101,7 +101,7 @@ userCode показывает обычное окно «Аккаунт», пов
 | Решение | Рекомендация | Блокирует |
 |---|---|---|
 | Домен и iss | купить до E8; iss = https://api.<домен>; до того {DOMAIN} | реальный сервер, {ACCOUNT_URL}, E8, E9 |
-| Supabase | Free, ЕС (Франкфурт) | боевые тесты E6/E7 |
+| Supabase | Free, ЕС (Ирландия, eu-west-1) | боевые тесты E6/E7 |
 | anon-ключ | MSBuild NexusAccountAnonKey из CI-секрета, не в репозитории | сборку агента с аккаунтом |
 | TLS pinning | агент: 2–3 промежуточных CA с запасными; iOS — системный TLS | E9 |
 | Free/Pro | утвердить PROPOSED; screen.video → Pro; clipboard.*, history.list, delaySeconds → Free | E5-2 (оба варианта), E6 |

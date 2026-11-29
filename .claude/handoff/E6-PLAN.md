@@ -558,3 +558,10 @@ nexus-pc = ref rwpzdqxsjlswrjjjaqlz, регион ap-northeast-1 (остаётс
 ### E6-NAV-2 — ПРИНЯТО (af26e7f)
 QA: ПРИНЯТО, CI ios.yml зелёный (run 46296290147). Хвосты (в E5-3-SEC или отдельно, ios-developer): RootTabView.swift:55 — при isLive и account == nil барьер обходится (assert/гарантия). НУЖНО РЕШЕНИЕ владельца: онбординг после выхода из аккаунта без ПК — только после перезапуска; «Назад» с шага 2 на шаг 1. Ручная проверка на iPhone: офлайн шаг 2, AX5, VoiceOver, Reduce Motion, ShareLink, ссылка из письма на шаге 2.
 Примечание: af26e7f закоммичен и отправлен до QA не главной сессией (вероятно, автоматически при перезапуске контейнера).
+Решения владельца по E6-NAV-2 (2026-11-29): (1) после выхода из аккаунта без ПК онбординг возвращать сразу (без перезапуска) — в E5-3-SEC; (2) «Назад» с шага 2 на шаг 1 — не нужна.
+
+### BE-DEPLOY-PREP — ПРИНЯТО (QA)
+verify_jwt=false ×7, миграция 000015 (rls_auto_enable revoke + account_events FORCE RLS), major_version 17, тест 56 (358/358 на PG16). Legacy JWT-ключи НЕ отключать (функции шлют service_role как Bearer).
+Хвосты: (а) release-manager — ci.yml:55-76 backend-sql перевести на PostgreSQL 17 + комментарий :59 (НУЖНО РЕШЕНИЕ: только 17 или 16+17; рек. только 17); (б) backend-developer — в тест 56 проверка прав service_role на account_events.
+Регион в docs/COMMERCIAL_PLAN.md и E5-PLAN.md исправлен на Ирландию (решение владельца).
+Деплой — по шагам аудита, каждый шаг с «да» владельца: проверить legacy service_role не отключён → db push 000001–000015 → advisors/cron.job/has_function_privilege → секреты (вводит владелец) → 7 функций → пробный вход ПК → URL/ключ в клиенты.
