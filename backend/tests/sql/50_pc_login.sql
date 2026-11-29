@@ -464,7 +464,9 @@ select pg_temp.st(pg_temp.pc(10), pg_temp.k(10), 'Old', 'dev-3', 'USER-3', pg_te
 select pg_temp.st(pg_temp.pc(10), pg_temp.k(10), 'Old', 'dev-4', 'USER-4', pg_temp.k(10)) \g /dev/null
 reset role;
 do $$ begin
-  if (select max(expires_at - created_at) from public.pc_login_codes) <> interval '5 minutes'
+  -- Codes voided by consume (expires_at = '-infinity', 000013) have no TTL.
+  if (select max(expires_at - created_at) from public.pc_login_codes
+       where isfinite(expires_at)) <> interval '5 minutes'
      or (select min(expires_at - created_at) from public.pc_login_codes where consumed_at is null
          and display_name = 'Old') <> interval '5 minutes' then
     raise exception 'FAIL code_ttl_5_min';
@@ -911,6 +913,158 @@ do $$ begin
   insert into _results values ('consume_after_freeing_slot'), ('pc_keys_cascade');
 end $$;
 reset role;
+
+-- BE-3: a successful consume voids the other live codes of the same pc_id.
+-- PC 41 is bound to A; three rebind codes with the same key: RV-A approved by B,
+-- RV-B approved by A, RV-C only described by A. A live code of PC 43 is untouched.
+truncate public.rate_limits;
+set role service_role;
+select pg_temp.st(pg_temp.pc(41), pg_temp.k(41), 'Rv', 'rv-0', 'RV-0', pg_temp.k(41)) \g /dev/null
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005a1') \g /dev/null
+do $$ begin
+  if pg_temp.ok('RV-0') <> 'ok' then raise exception 'FAIL rv0_approve'; end if;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+  if (select status from pg_temp.co('rv-0', pg_temp.k(41))) <> 'ok' then raise exception 'FAIL rv0_consume'; end if;
+end $$;
+select pg_temp.st(pg_temp.pc(41), pg_temp.k(41), 'Rv', 'rv-a', 'RV-A', pg_temp.k(41)) \g /dev/null
+select pg_temp.st(pg_temp.pc(41), pg_temp.k(41), 'Rv', 'rv-b', 'RV-B', pg_temp.k(41)) \g /dev/null
+select pg_temp.st(pg_temp.pc(41), pg_temp.k(41), 'Rv', 'rv-c', 'RV-C', pg_temp.k(41)) \g /dev/null
+select pg_temp.st(pg_temp.pc(43), pg_temp.k(43), 'Other', 'rv-o', 'RV-O', pg_temp.k(43)) \g /dev/null
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005b1') \g /dev/null
+do $$ begin
+  if pg_temp.ok('RV-A') <> 'ok' then raise exception 'FAIL rva_approve'; end if;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005a1') \g /dev/null
+do $$ begin
+  if pg_temp.ok('RV-B') <> 'ok' then raise exception 'FAIL rvb_approve'; end if;
+  if (select status from public.pc_login_describe(pg_temp.h('RV-C'))) <> 'ok' then
+    raise exception 'FAIL rvc_describe';
+  end if;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+  if (select status from pg_temp.co('rv-a', pg_temp.k(41))) <> 'ok' then
+    raise exception 'FAIL consume_revoke_first_ok';
+  end if;
+  if (select status from pg_temp.co('rv-b', pg_temp.k(41))) <> 'code.invalid' then
+    raise exception 'FAIL consume_revoke_other_consume_invalid';
+  end if;
+  insert into _results values ('consume_revoke_first_ok'), ('consume_revoke_other_consume_invalid');
+end $$;
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005a1') \g /dev/null
+do $$ begin
+  if (select status from public.pc_login_describe(pg_temp.h('RV-B'))) <> 'code.invalid'
+     or (select status from public.pc_login_describe(pg_temp.h('RV-C'))) <> 'code.invalid' then
+    raise exception 'FAIL consume_revoke_other_describe_invalid';
+  end if;
+  if public.pc_login_approve(pg_temp.h('RV-C')) <> 'code.invalid' then
+    raise exception 'FAIL consume_revoke_other_approve_invalid';
+  end if;
+  insert into _results values ('consume_revoke_other_describe_invalid'), ('consume_revoke_other_approve_invalid');
+end $$;
+reset role;
+do $$ begin
+  if (select user_id from public.my_pcs where pc_id = pg_temp.pc(41)) <> '00000000-0000-0000-0000-0000000005b1'
+     or (select count(*) from public.my_pcs where pc_id = pg_temp.pc(41)) <> 1 then
+    raise exception 'FAIL consume_revoke_pc_stays_with_first';
+  end if;
+  if (select count(distinct family_id) from public.pc_refresh_tokens
+       where pc_id = pg_temp.pc(41) and revoked_at is null) <> 1 then
+    raise exception 'FAIL consume_revoke_refresh_alive';
+  end if;
+  if exists (select 1 from public.pc_login_codes where pc_id = pg_temp.pc(41)
+               and consumed_at is null and expires_at > now()) then
+    raise exception 'FAIL consume_revoke_no_live_codes';
+  end if;
+  if not exists (select 1 from public.pc_login_codes where device_code_hash = pg_temp.h('rv-o')
+                   and consumed_at is null and expires_at > now()) then
+    raise exception 'FAIL consume_revoke_other_pc_untouched';
+  end if;
+  -- Voided codes carry '-infinity' (not now()), see migration 000013.
+  if (select count(*) from public.pc_login_codes
+       where device_code_hash in (pg_temp.h('rv-b'), pg_temp.h('rv-c'))
+         and expires_at = '-infinity'::timestamptz and consumed_at is null) <> 2 then
+    raise exception 'FAIL consume_revoke_voided_minus_infinity';
+  end if;
+  insert into _results values ('consume_revoke_pc_stays_with_first'), ('consume_revoke_refresh_alive'),
+    ('consume_revoke_no_live_codes'), ('consume_revoke_other_pc_untouched'),
+    ('consume_revoke_voided_minus_infinity');
+end $$;
+-- pcs.limit on code A does not void code B of the same PC (PC 42, bound to A).
+-- Approver L approves at 19 PCs, then gets a 20th before consume.
+insert into auth.users values ('00000000-0000-0000-0000-0000000005f1', 'rvl@example.test');
+insert into public.my_pcs (pc_id, user_id, display_name, platform)
+  select ('42000000-0000-0000-0000-0000000f' || lpad(g::text, 4, '0'))::uuid,
+         '00000000-0000-0000-0000-0000000005f1', 'L' || g, 'windows' from generate_series(1, 19) g;
+truncate public.rate_limits;
+set role service_role;
+select pg_temp.st(pg_temp.pc(42), pg_temp.k(42), 'Rl', 'rl-0', 'RL-0', pg_temp.k(42)) \g /dev/null
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005a1') \g /dev/null
+do $$ begin
+  if pg_temp.ok('RL-0') <> 'ok' then raise exception 'FAIL rl0_approve'; end if;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+  if (select status from pg_temp.co('rl-0', pg_temp.k(42))) <> 'ok' then raise exception 'FAIL rl0_consume'; end if;
+end $$;
+select pg_temp.st(pg_temp.pc(42), pg_temp.k(42), 'Rl', 'rl-a', 'RL-A', pg_temp.k(42)) \g /dev/null
+select pg_temp.st(pg_temp.pc(42), pg_temp.k(42), 'Rl', 'rl-b', 'RL-B', pg_temp.k(42)) \g /dev/null
+-- pending and slow_down on RL-B do not void RL-A.
+do $$ begin
+  if (select status from pg_temp.co('rl-b', pg_temp.k(42))) <> 'pending'
+     or (select status from public.pc_login_consume(pg_temp.h('rl-b'), pg_temp.rh(), pg_temp.k(42),
+           pg_temp.nn(), now())) <> 'slow_down' then
+    raise exception 'FAIL consume_revoke_pending_setup';
+  end if;
+  if not exists (select 1 from public.pc_login_codes where device_code_hash = pg_temp.h('rl-a')
+                   and consumed_at is null and expires_at > now()) then
+    raise exception 'FAIL consume_revoke_not_on_pending';
+  end if;
+  insert into _results values ('consume_revoke_not_on_pending');
+end $$;
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005f1') \g /dev/null
+do $$ begin
+  if pg_temp.ok('RL-A') <> 'ok' then raise exception 'FAIL rla_approve'; end if;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000005b1') \g /dev/null
+do $$ begin
+  if pg_temp.ok('RL-B') <> 'ok' then raise exception 'FAIL rlb_approve'; end if;
+end $$;
+reset role;
+insert into public.my_pcs (pc_id, user_id, display_name, platform)
+  values ('42000000-0000-0000-0000-0000000f0020', '00000000-0000-0000-0000-0000000005f1', 'L20', 'windows');
+set role service_role;
+do $$ declare s text; begin
+  if (select status from pg_temp.co('rl-a', pg_temp.k(42))) <> 'pcs.limit' then
+    raise exception 'FAIL consume_revoke_limit_setup';
+  end if;
+  if not exists (select 1 from public.pc_login_codes where device_code_hash = pg_temp.h('rl-b')
+                   and consumed_at is null and expires_at > now()) then
+    raise exception 'FAIL consume_revoke_not_on_pcs_limit';
+  end if;
+  s := (select status from pg_temp.co('rl-b', pg_temp.k(42)));
+  if s <> 'ok' or (select user_id from public.my_pcs where pc_id = pg_temp.pc(42)) <> '00000000-0000-0000-0000-0000000005b1' then
+    raise exception 'FAIL consume_revoke_other_ok_after_limit (%)', s;
+  end if;
+  insert into _results values ('consume_revoke_not_on_pcs_limit'), ('consume_revoke_other_ok_after_limit');
+end $$;
+reset role;
+delete from public.my_pcs where user_id = '00000000-0000-0000-0000-0000000005f1';
 
 -- cleanup(): removes expired/consumed codes, old nonces and rate rows, keeps live ones.
 insert into public.rate_limits values ('x', 'old', now() - interval '2 days', 1);

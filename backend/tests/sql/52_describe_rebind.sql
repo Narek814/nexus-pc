@@ -277,4 +277,54 @@ do $$ begin
   insert into _results values ('approve_and_trigger_same_lock'), ('describe_no_join'), ('describe_grants_restored');
 end $$;
 
+-- 8. BE-3: a code voided by a successful consume of another code of the same
+-- PC describes exactly like an expired or never issued code.
+truncate public.rate_limits;
+set role service_role;
+select pg_temp.st(6, 'rv0-d', 'RV0-U') \g /dev/null
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000052a1') \g /dev/null
+do $$ begin
+  if pg_temp.d('RV0-U')->>'status' <> 'ok' or public.pc_login_approve(pg_temp.h('RV0-U')) <> 'ok' then
+    raise exception 'FAIL rv0_setup';
+  end if;
+end $$;
+reset role;
+set role service_role;
+select pg_temp.co('rv0-d', 6) \g /dev/null
+select pg_temp.st(6, 'rv1-d', 'RV1-U') \g /dev/null
+select pg_temp.st(6, 'rv2-d', 'RV2-U') \g /dev/null
+select pg_temp.st(6, 'rv3-d', 'RV3-U') \g /dev/null
+reset role;
+update public.pc_login_codes set expires_at = now() - interval '1 second'
+ where device_code_hash = pg_temp.h('rv3-d');
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000052b1') \g /dev/null
+do $$ begin
+  if pg_temp.d('RV2-U')->'rebind' <> 'true'::jsonb then raise exception 'FAIL rv2_setup'; end if;
+end $$;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000052a1') \g /dev/null
+do $$ begin
+  if pg_temp.d('RV1-U')->>'status' <> 'ok' or public.pc_login_approve(pg_temp.h('RV1-U')) <> 'ok' then
+    raise exception 'FAIL rv1_setup';
+  end if;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+  if pg_temp.co('rv1-d', 6) <> 'ok' then raise exception 'FAIL rv1_consume'; end if;
+end $$;
+reset role;
+set role authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000052b1') \g /dev/null
+do $$ begin
+  if pg_temp.d('RV2-U') <> pg_temp.d('RV3-U') or pg_temp.d('RV2-U') <> pg_temp.d('RB-NEVER')
+     or pg_temp.d('RV2-U') <> '{"status":"code.invalid","rebind":null,"display_name":null,"requested_at":null}'::jsonb then
+    raise exception 'FAIL voided_by_consume_describe_like_expired (%)', pg_temp.d('RV2-U');
+  end if;
+  insert into _results values ('voided_by_consume_describe_like_expired');
+end $$;
+reset role;
+
 select 'PASSED ' || count(*) from _results;

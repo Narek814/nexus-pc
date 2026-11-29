@@ -279,6 +279,7 @@ Wake-on-LAN — не команда агента (ПК выключен); его
 **`pc-login-poll`** — опрос после показа кода. Тело `{pcId, deviceCode, nonce, ts, sig}`, подпись новым ключом из start.
 Ответ `{refreshToken, entitlement, entitlementState}`: `refreshToken` — b64u, 256 бит, 90 дней скользящий, служба хранит под DPAPI с ACL; `entitlement` — токен прав (см. «Токен прав»); `entitlementState` — `active` или `revoked`.
 Ошибки: `pending` (ждать `interval`), `slow_down` (+`retryAfter`), `code.invalid` (код истёк, аннулирован или использован — заново start), `pcs.limit`, `pc.key_required`, `request.stale`, `nonce.replay`, `rate.limited`, `bad.request`.
+При успешном ответе сервер аннулирует все прочие ещё живые коды входа этого ПК (BE-3): последующие poll, describe и approve по ним возвращают `code.invalid` — тот же ответ, что у истёкшего кода. При `pending`, `slow_down`, `pcs.limit`, `code.invalid` прочие коды не затрагиваются. Новых статусов нет.
 
 **`pc-token`** — ротация refresh и новый токен прав (так служба выполняет `account.refresh`). Тело `{pcId, refreshToken, nonce, ts, sig}`, подпись ключом ПК.
 Ответ `{refreshToken, entitlement, entitlementState}`; новый refresh заменяет старый. Повтор после потерянного ответа — тот же старый `refreshToken` с новыми `nonce`/`ts`/`sig` не позже 60 с: сервер вернёт тот же новый refresh.

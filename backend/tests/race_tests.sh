@@ -106,6 +106,49 @@ rows="$(psql_run -c "select count(*) from public.my_pcs where pc_id = '$PC3'")"
   || { echo "FAIL race_two_codes_one_pc ok=$ok rejected=$rej other=$other errors=$err rows=$rows" >&2; cat "$race_dir"/t* >&2; exit 1; }
 race_passed=$((race_passed + 1))
 
+# 3b. race_two_codes (BE-3): rebind of a bound PC with the same key, codes A
+#     and B approved by two other accounts, 3 parallel consumes of each:
+#     exactly one 'ok', no other code of the PC left live, one my_pcs row,
+#     one live refresh family.
+PC3B="$(pcid a7)"
+psql_run >/dev/null <<SQL
+insert into auth.users values ('00000000-0000-0000-0000-00000000acf1', 'race-f1@example.test'),
+  ('00000000-0000-0000-0000-00000000acf2', 'race-f2@example.test'),
+  ('00000000-0000-0000-0000-00000000acf3', 'race-f3@example.test');
+insert into public.my_pcs (pc_id, user_id, display_name, platform)
+  values ('$PC3B', '00000000-0000-0000-0000-00000000acf1', 'Rb', 'windows');
+insert into public.pc_keys (pc_id, public_key_spki) values ('$PC3B', $(kx a7));
+select public.pc_login_start('$PC3B', $(kx a7),
+  'Rb', $(h rb2-a), $(h RB2-A), $(kx a7), uuid_send(gen_random_uuid()), now());
+select public.pc_login_start('$PC3B', $(kx a7),
+  'Rb', $(h rb2-b), $(h RB2-B), $(kx a7), uuid_send(gen_random_uuid()), now());
+update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000acf2', approved_at = now()
+ where device_code_hash = $(h rb2-a);
+update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000acf3', approved_at = now()
+ where device_code_hash = $(h rb2-b);
+SQL
+for s in a1:rb2-a a2:rb2-a a3:rb2-a b1:rb2-b b2:rb2-b b3:rb2-b; do
+  IFS=: read -r tag dev <<<"$s"
+  psql_run >"$race_dir/w$tag" 2>&1 <<SQL &
+begin;
+set local role service_role;
+select pg_sleep(0.2) \g /dev/null
+select status from public.pc_login_consume($(h "$dev"), sha256(uuid_send(gen_random_uuid())), $(kx a7), uuid_send(gen_random_uuid()), now());
+select pg_sleep(0.3) \g /dev/null
+commit;
+SQL
+done
+wait
+ok="$(cat "$race_dir"/w* | grep -c '^ok$' || true)"
+rej="$(cat "$race_dir"/w* | grep -cE '^(code\.invalid|slow_down|pending)$' || true)"
+other="$(cat "$race_dir"/w* | grep -vcE '^(ok|code\.invalid|slow_down|pending)$' || true)"
+rows="$(psql_run -c "select count(*) from public.my_pcs where pc_id = '$PC3B' and user_id in ('00000000-0000-0000-0000-00000000acf2', '00000000-0000-0000-0000-00000000acf3')")"
+fams="$(psql_run -c "select count(distinct family_id) from public.pc_refresh_tokens where pc_id = '$PC3B' and revoked_at is null")"
+live="$(psql_run -c "select count(*) from public.pc_login_codes where pc_id = '$PC3B' and consumed_at is null and expires_at > now()")"
+[ "$ok" = 1 ] && [ "$rej" = 5 ] && [ "$other" = 0 ] && [ "$rows" = 1 ] && [ "$fams" = 1 ] && [ "$live" = 0 ] \
+  || { echo "FAIL race_two_codes ok=$ok rejected=$rej other=$other rows=$rows families=$fams live=$live" >&2; cat "$race_dir"/w* >&2; exit 1; }
+race_passed=$((race_passed + 1))
+
 # 4. One nonce used by 4 parallel starts: exactly one 'ok', no exception.
 PC4="$(pcid a5)"
 for i in 1 2 3 4; do
