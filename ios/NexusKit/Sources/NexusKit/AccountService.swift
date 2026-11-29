@@ -1,0 +1,110 @@
+import Foundation
+
+// Account server interface for the iPhone (docs/design/ios-account.md, A1–A6). No networking here:
+// the real client comes with E6-ACC-1b. Tokens and sessions never cross this interface.
+
+/// Result of an email + password sign-in.
+public enum SignInResult: Equatable, Sendable {
+    case signedIn
+    /// Two-step verification is on: call `verifyTotp`.
+    case needsTotp
+    /// The email is not confirmed yet: show A2.
+    case needsEmailConfirmation
+}
+
+public enum SignInMethod: String, Equatable, Sendable {
+    case password
+    case apple
+}
+
+/// Plan shown on Account (ios-screens.md, section 3): active/grace → Pro; expired/revoked/none → Free.
+public enum AccountPlan: String, Equatable, Sendable {
+    case free
+    case pro
+
+    /// Maps the server's `entitlementState`; unknown values are treated as Free.
+    public init(entitlementState: String) {
+        switch entitlementState {
+        case "active", "grace": self = .pro
+        default: self = .free
+        }
+    }
+}
+
+/// What the app knows about the signed-in account. Email is shown only on the Account screen.
+public struct AccountSnapshot: Equatable, Sendable {
+    public let email: String
+    public let signInMethod: SignInMethod
+    public let plan: AccountPlan
+    public let totpEnabled: Bool
+    /// When this snapshot came from the server (shown as `account.cachedAt` while offline).
+    public let fetchedAt: Date
+
+    public init(email: String, signInMethod: SignInMethod, plan: AccountPlan, totpEnabled: Bool, fetchedAt: Date) {
+        self.email = email
+        self.signInMethod = signInMethod
+        self.plan = plan
+        self.totpEnabled = totpEnabled
+        self.fetchedAt = fetchedAt
+    }
+
+    public init(email: String, signInMethod: SignInMethod, entitlementState: String, totpEnabled: Bool, fetchedAt: Date) {
+        self.init(email: email, signInMethod: signInMethod, plan: AccountPlan(entitlementState: entitlementState),
+                  totpEnabled: totpEnabled, fetchedAt: fetchedAt)
+    }
+}
+
+/// Data to add the account to an authenticator app.
+public struct TotpEnrollment: Equatable, Sendable {
+    public let otpauthURI: String
+    public let secret: String
+
+    public init(otpauthURI: String, secret: String) {
+        self.otpauthURI = otpauthURI
+        self.secret = secret
+    }
+}
+
+/// Errors the screens show. Deliberately neutral: none of them tells whether an account exists.
+public enum AccountError: Error, Equatable, Sendable {
+    /// Wrong email or password (one text for both).
+    case credentials
+    /// Sign-up failed, including "email already taken" (not revealed).
+    case signUpFailed
+    case weakPassword
+    case totpInvalid
+    case emailNotConfirmed
+    case offline
+    /// `rate.limited`; `retryAfter` in seconds when the server sends it.
+    case rateLimited(retryAfter: Int?)
+    case appleFailed
+    /// The user closed the Apple sheet: nothing is shown.
+    case appleCancelled
+    /// `auth.required`: the account session ended; for `setNewPassword` — the link is no longer valid.
+    case authRequired
+    case `internal`
+}
+
+/// Account operations. Every call may throw `AccountError`.
+public protocol AccountService: Sendable {
+    func signUp(email: String, password: String) async throws
+    func signIn(email: String, password: String) async throws -> SignInResult
+    func verifyTotp(code: String) async throws
+    func signInWithApple(identityToken: Data, nonce: String) async throws
+    func resendConfirmation(email: String) async throws
+    /// `true` once the email is confirmed (then the user is signed in).
+    func checkEmailConfirmed() async throws -> Bool
+    /// Always succeeds the same way whether or not the account exists.
+    func requestPasswordReset(email: String) async throws
+    func setNewPassword(token: String, password: String) async throws
+    func changePassword(current: String, new: String) async throws
+    func beginTotpEnrollment() async throws -> TotpEnrollment
+    func confirmTotpEnrollment(code: String) async throws
+    func disableTotp(code: String) async throws
+    /// Local sign-out of this iPhone. Does not touch paired PCs.
+    func signOut() async throws
+    /// Ends every session of the account (other iPhones, website). PCs stay linked.
+    func signOutEverywhere() async throws
+    /// `nil` when signed out.
+    func currentAccount() async throws -> AccountSnapshot?
+}

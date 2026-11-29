@@ -1,0 +1,204 @@
+import AuthenticationServices
+import SwiftUI
+
+/// A1 Sign in / create account (docs/design/ios-account.md 2.2). Presented as a sheet from Account;
+/// A2–A4 are pushed in its own stack. No "Skip" button: the first launch is not part of E6-ACC-1.
+struct SignInView: View {
+    @Bindable var model: AccountModel
+    @Environment(\.dismiss) private var dismiss
+
+    init(model: AccountModel) {
+        self.model = model
+    }
+
+    var body: some View {
+        NavigationStack(path: $model.path) {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ScrollView {
+                    form.padding(Theme.Space.xl)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("common.cancel") { dismiss() }
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: AccountModel.Route.self) { route in
+                switch route {
+                case .verifyEmail: VerifyEmailView(model: model)
+                case .totp: TotpView(model: model)
+                case .reset: ResetPasswordView(model: model)
+                }
+            }
+        }
+        .overlay(alignment: .top) { AccountToastHost(model: model) }
+    }
+
+    private var isSignUp: Bool { model.mode == .signUp }
+    private var isBusy: Bool { model.isSubmitting }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            // Focus order (section 5): title → explanation → Apple → email → password → show → main → mode → forgot → links.
+            (isSignUp ? Text("onboarding.account.title") : Text("account.signIn"))
+                .font(Theme.Typography.title)
+                .foregroundStyle(Theme.Palette.textPrimary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilitySortPriority(10)
+            Text("onboarding.account.why")
+                .font(Theme.Typography.body)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilitySortPriority(9)
+
+            SignInWithAppleButton(isSignUp ? .signUp : .signIn) { request in
+                model.prepareAppleRequest(request)
+            } onCompletion: { result in
+                Task { await model.completeApple(result) }
+            }
+            .signInWithAppleButtonStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.hit)
+            .frame(height: 50)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            .disabled(isBusy || model.isFormOffline)
+            .opacity(isBusy || model.isFormOffline ? Theme.Size.disabledOpacity : 1)
+            .accessibilitySortPriority(8)
+
+            HStack(spacing: Theme.Space.m) {
+                divider
+                Text("account.or")
+                    .font(Theme.Typography.callout)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                divider
+            }
+            .accessibilityHidden(true)
+
+            Group {
+                FormField("account.email", text: $model.email, kind: .email)
+                FormField("account.password", text: $model.password, kind: .password(isNew: isSignUp),
+                          hint: isSignUp ? "account.password.hint" : nil,
+                          error: model.passwordError) {
+                    Task { await model.submit() }
+                }
+            }
+            .disabled(isBusy)
+            .accessibilitySortPriority(7)
+
+            if model.isFormOffline {
+                ErrorCard(message: String(localized: "onboarding.account.offline")) {
+                    Task { await model.retryAfterOffline() }
+                }
+            } else if let error = model.signInError {
+                ErrorCard(message: String(localized: error))
+                if model.offerSignIn {
+                    linkButton("account.signIn") { model.switchToSignIn() }
+                }
+            }
+
+            NeonButton(title: isSignUp ? "account.signUp" : "account.signIn",
+                       systemImage: isSignUp ? "person.badge.plus" : "person.crop.circle",
+                       isLoading: isBusy) {
+                Task { await model.submit() }
+            }
+            .disabled(!model.canSubmit)
+            .accessibilitySortPriority(6)
+
+            VStack(alignment: .leading, spacing: 0) {
+                linkButton(isSignUp ? "account.haveAccount" : "account.noAccount") { model.toggleMode() }
+                if !isSignUp {
+                    linkButton("account.forgot") { model.openReset() }
+                }
+                LegalLinks()
+            }
+            .disabled(isBusy)
+            .accessibilitySortPriority(5)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Theme.Palette.borderSubtle)
+            .frame(height: 1)
+            .frame(maxWidth: .infinity)
+    }
+
+    private func linkButton(_ title: LocalizedStringResource, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.Typography.callout.weight(.semibold))
+                .foregroundStyle(Theme.Palette.accentPrimary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: Theme.Size.hit, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Terms of Use · Privacy Policy": each part is a link only when its URL is configured (Info.plist).
+/// The catalog keeps both names in one string (`account.legal`), split at " · ".
+struct LegalLinks: View {
+    var body: some View {
+        let parts = String(localized: "account.legal").components(separatedBy: " \u{00B7} ")
+        let terms = AccountLinks.terms
+        let privacy = AccountLinks.privacy
+        VStack(alignment: .leading, spacing: 0) {
+            if parts.count == 2 {
+                if let terms { link(parts[0], terms) }
+                if let privacy { link(parts[1], privacy) }
+            } else if let terms {
+                link(parts.joined(separator: " "), terms)
+            }
+        }
+    }
+
+    private func link(_ title: String, _ url: URL) -> some View {
+        Link(destination: url) {
+            Text(verbatim: title)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Palette.accentPrimary)
+                .lineLimit(nil)
+                .frame(minHeight: Theme.Size.hit, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// Toast shown above the account screens.
+struct AccountToastHost: View {
+    @Bindable var model: AccountModel
+    private var a11y = DesignAccessibility()
+
+    init(model: AccountModel) {
+        self.model = model
+    }
+
+    var body: some View {
+        ZStack {
+            if let toast = model.toast {
+                Toast(toast) { model.toast = nil }
+                    .transition(Toast.transition(reduceMotion: a11y.reduceMotion))
+                    .id(String(localized: toast))
+            }
+        }
+        .animation(Theme.Motion.standard(reduceMotion: a11y.reduceMotion), value: model.toast.map { String(localized: $0) })
+    }
+}
+
+#if DEBUG
+#Preview("A1 · sign up") { SignInView(model: .debug()) }
+#Preview("A1 · sign in · AX5") {
+    let model = AccountModel.debug()
+    model.mode = .signIn
+    return SignInView(model: model).environment(\.dynamicTypeSize, .accessibility5)
+}
+#Preview("A1 · RU") { SignInView(model: .debug()).environment(\.locale, Locale(identifier: "ru")) }
+#endif
