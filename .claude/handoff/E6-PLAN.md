@@ -465,3 +465,5 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 Тесты: DiagnosticsReportTests (п.3, п.4); CI ios.yml.
 Зависит от: E6-STRINGS-FIX (8ce7b53)
 ```
+
+### E6-STRINGS-FIX — ПРИНЯТО QA (a8c72c0, CI 84/84). Security: S3-1..S3-3 закрыты; Info: prefix(200) от Set — недетерминирован (при желании sorted() до обрезки). Следующее: E6-ACC-1.
