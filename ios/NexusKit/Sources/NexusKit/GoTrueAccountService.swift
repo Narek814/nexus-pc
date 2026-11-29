@@ -239,7 +239,8 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
                 guard let totpCode else { throw AccountError.totpRequired }
                 let verified: AccountSession
                 do {
-                    verified = try await challengeAndVerify(factorId: factorId, code: totpCode, token: session.accessToken)
+                    verified = try await challengeAndVerify(factorId: factorId, code: totpCode, token: session.accessToken,
+                                                       isRecovery: true)
                 } catch AccountError.totpInvalid {
                     throw AccountError.totpInvalid // the recovery session stays for another try
                 } catch {
@@ -556,7 +557,13 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         return session
     }
 
-    private func challengeAndVerify(factorId: String, code: String, token: String) async throws -> AccountSession {
+    /// `isRecovery`: the token is a reset-link session, not the stored one; a 401/403 then drops only `recovery`
+    /// and never wipes the session stored on this iPhone (it may belong to another account).
+    private func challengeAndVerify(factorId: String, code: String, token: String,
+                                    isRecovery: Bool = false) async throws -> AccountSession {
+        func sessionError(_ error: Error) -> AccountError {
+            isRecovery ? recoveryError(error) : userCallError(error)
+        }
         do {
             let (challengeData, _) = try await send(.post, auth: "factors/\(factorId)/challenge", body: [:], token: token)
             let challenge = try decode(Challenge.self, challengeData)
@@ -570,9 +577,9 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             if failure.status == 400 || failure.status == 422 || failure.code?.hasPrefix("mfa_") == true {
                 throw AccountError.totpInvalid // wrong or expired code
             }
-            throw userCallError(failure)
+            throw sessionError(failure)
         } catch {
-            throw userCallError(error)
+            throw sessionError(error)
         }
     }
 

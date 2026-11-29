@@ -54,6 +54,9 @@ final class OnboardingGateTests: XCTestCase {
 
     func testShouldRestartCases() {
         XCTAssertTrue(OnboardingGate.shouldRestart(isLive: true, hasPairedPC: false, previous: .signedIn, current: .signedOut))
+        // Session expiry (refresh refused / 401) looks the same: .signedIn → .signedOut without a PC → restart.
+        XCTAssertTrue(OnboardingGate.shouldRestart(isLive: true, hasPairedPC: false, previous: .signedIn, current: .signedOut),
+                      "session expiry")
         XCTAssertFalse(OnboardingGate.shouldRestart(isLive: true, hasPairedPC: true, previous: .signedIn, current: .signedOut))
         XCTAssertFalse(OnboardingGate.shouldRestart(isLive: false, hasPairedPC: false, previous: .signedIn, current: .signedOut))
         for current: AccountPresence in [.unknownOffline, .unknownError, .loading, .signedIn] {

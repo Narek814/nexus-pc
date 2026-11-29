@@ -439,6 +439,42 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertEqual(store.loadSession()?.assuranceLevel, "aal2")
     }
 
+    func testResetChallenge401KeepsStoredSession() async throws {
+        let store = signedInStore() // account A
+        let sessionA = try XCTUnwrap(store.loadSession())
+        let accessB = Self.jwt(aal: "aal1") + "B" // reset link of account B
+        var tokenB = token(aal: "aal1")
+        tokenB["access_token"] = accessB
+        let userA = user()
+        var userB = user(totp: "verified")
+        userB["email"] = "b@b.com"
+        StubURLProtocol.install { [tokenB, userB] request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/recover"): return .json(200, [String: Any]())
+            case ("POST", "/auth/v1/token"): return .json(200, tokenB)
+            case ("GET", "/auth/v1/user"):
+                return request.headers["Authorization"] == "Bearer \(accessB)" ? .json(200, userB) : .json(200, userA)
+            case ("POST", "/auth/v1/factors/factor-1/challenge"): return self.error(401, "bad_jwt")
+            case ("GET", "/rest/v1/subscriptions"): return .json(200, [] as [Any])
+            default: return .json(404, [String: Any]())
+            }
+        }
+        let service = service(store)
+        try await service.requestPasswordReset(email: "b@b.com")
+        await assertThrows(.authRequired) {
+            try await service.setNewPassword(token: "code-1", password: "new-password-1", totpCode: "123456")
+        }
+        XCTAssertEqual(store.loadSession(), sessionA)
+        let current = try await service.currentAccount()
+        XCTAssertEqual(current?.email, email)
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.method == "PUT" })
+        // recovery was dropped: the next try exchanges a code again.
+        try await service.requestPasswordReset(email: "b@b.com")
+        await assertThrows(.totpRequired) { try await service.setNewPassword(token: "code-1", password: "new-password-1") }
+        XCTAssertEqual(pkceExchanges, 2)
+        XCTAssertEqual(store.loadSession(), sessionA)
+    }
+
     func testResetInsufficientAalMapsToTotpRequired() async throws {
         let store = MemoryAccountSessionStore()
         resetStub(user: user(), aal1: token(aal: "aal1"), aal2: token(aal: "aal2"), put: error(403, "insufficient_aal"))
