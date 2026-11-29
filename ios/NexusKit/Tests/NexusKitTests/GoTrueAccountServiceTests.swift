@@ -1,0 +1,608 @@
+import CryptoKit
+import XCTest
+@testable import NexusKit
+
+/// GoTrueAccountService against StubURLProtocol (no network). Placeholder project and key, not real ones.
+final class GoTrueAccountServiceTests: XCTestCase {
+    private let config = AccountConfig(url: "https://project.example.test", anonKey: "anon-test-key")!
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let email = "a@b.com"
+    private let password = "password-1"
+    private let paired = ["pc.paired": Data("pc".utf8), "device.identity": Data("key".utf8)]
+
+    private func service(_ store: MemoryAccountSessionStore) -> GoTrueAccountService {
+        let fixed = now
+        return GoTrueAccountService(config: config, store: store, urlSession: StubURLProtocol.makeSession(), now: { fixed })
+    }
+
+    private static func jwt(aal: String) -> String {
+        let payload = Base64URL.encode(try! JSONSerialization.data(withJSONObject: ["aal": aal, "sub": "u"]))
+        return "eyJhbGciOiJIUzI1NiJ9.\(payload).sig"
+    }
+
+    private func token(aal: String = "aal1", expiresIn: TimeInterval = 3600) -> [String: Any] {
+        ["access_token": Self.jwt(aal: aal), "refresh_token": "refresh-\(aal)", "token_type": "bearer",
+         "expires_in": 3600, "expires_at": now.timeIntervalSince1970 + expiresIn]
+    }
+
+    private func user(totp: String? = nil, provider: String = "email") -> [String: Any] {
+        var factors: [[String: Any]] = []
+        if let totp { factors.append(["id": "factor-1", "factor_type": "totp", "status": totp]) }
+        return ["id": "u", "email": email, "app_metadata": ["provider": provider], "factors": factors]
+    }
+
+    private func signedInStore(expiresIn: TimeInterval = 3600, aal: String = "aal1") -> MemoryAccountSessionStore {
+        let store = MemoryAccountSessionStore(items: paired)
+        try! store.saveSession(AccountSession(accessToken: Self.jwt(aal: aal), refreshToken: "r0",
+                                              expiresAt: now.addingTimeInterval(expiresIn)))
+        return store
+    }
+
+    private func error(_ status: Int, _ code: String? = nil, headers: [String: String] = [:]) -> StubURLProtocol.Reply {
+        var body: [String: Any] = ["code": status, "msg": "server text that must not be shown"]
+        if let code { body["error_code"] = code }
+        return .json(status, body, headers: headers)
+    }
+
+    private func assertThrows(_ expected: AccountError, file: StaticString = #filePath, line: UInt = #line,
+                              _ body: () async throws -> Void) async {
+        do {
+            try await body()
+            XCTFail("expected \(expected)", file: file, line: line)
+        } catch let error as AccountError {
+            XCTAssertEqual(error, expected, file: file, line: line)
+        } catch {
+            XCTFail("unexpected \(error)", file: file, line: line)
+        }
+    }
+
+    private func assertCommonHeaders(_ request: StubURLProtocol.Recorded, bearer: String?,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(request.headers["apikey"], "anon-test-key", file: file, line: line)
+        XCTAssertEqual(request.headers["Authorization"], bearer.map { "Bearer \($0)" }, file: file, line: line)
+    }
+
+    // MARK: Config
+
+    func testConfigAcceptsOnlyHttpsHostWithKey() {
+        XCTAssertNotNil(AccountConfig(url: "https://x.example.test", anonKey: "k"))
+        XCTAssertNotNil(AccountConfig(url: "https://x.example.test/", anonKey: "k"))
+        XCTAssertNil(AccountConfig(url: "http://x.example.test", anonKey: "k"))
+        XCTAssertNil(AccountConfig(url: "https://x.example.test/auth", anonKey: "k"))
+        XCTAssertNil(AccountConfig(url: "https://x.example.test?a=1", anonKey: "k"))
+        XCTAssertNil(AccountConfig(url: "https://x.example.test#f", anonKey: "k"))
+        XCTAssertNil(AccountConfig(url: "https://x.example.test", anonKey: ""))
+        XCTAssertNil(AccountConfig(url: "", anonKey: "k"))
+        XCTAssertNil(AccountConfig(url: "$(NEXUS_ACCOUNT_URL)", anonKey: "$(NEXUS_ACCOUNT_ANON_KEY)"))
+        XCTAssertNil(AccountConfig(infoDictionary: nil))
+        XCTAssertNil(AccountConfig(infoDictionary: ["NexusAccountURL": "", "NexusAccountAnonKey": ""]))
+    }
+
+    // MARK: PKCE
+
+    func testPkceVerifierAndChallenge() {
+        let verifier = PKCE.makeVerifier()
+        XCTAssertTrue((43...128).contains(verifier.count))
+        XCTAssertTrue(verifier.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+        XCTAssertNotEqual(verifier, PKCE.makeVerifier())
+        let challenge = PKCE.challenge(for: verifier)
+        let expected = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        XCTAssertEqual(challenge, expected)
+        XCTAssertFalse(challenge.contains("="))
+        // RFC 7636 appendix B.
+        XCTAssertEqual(PKCE.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+                       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    // MARK: Sign-up
+
+    func testSignUpSendsPkceAndRedirectAndSucceedsWithoutSession() async throws {
+        let store = MemoryAccountSessionStore()
+        StubURLProtocol.install { _ in .json(200, ["id": "u", "email": "a@b.com"]) }
+        try await service(store).signUp(email: email, password: password)
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.path, "/auth/v1/signup")
+        XCTAssertEqual(request.query["redirect_to"], "nexuspc://auth/confirm")
+        assertCommonHeaders(request, bearer: nil)
+        let body = try XCTUnwrap(request.json)
+        XCTAssertEqual(body["email"] as? String, email)
+        XCTAssertEqual(body["password"] as? String, password)
+        XCTAssertEqual(body["code_challenge_method"] as? String, "s256")
+        let verifier = try XCTUnwrap(store.loadPKCE()?.confirm?.verifier)
+        XCTAssertEqual(body["code_challenge"] as? String, PKCE.challenge(for: verifier))
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testSignUpErrors() async {
+        for (reply, expected) in [(error(422, "user_already_exists"), AccountError.signUpFailed),
+                                  (error(400, "email_address_invalid"), .signUpFailed),
+                                  (error(500), .signUpFailed),
+                                  (error(422, "weak_password"), .weakPassword),
+                                  (error(429, "over_email_send_rate_limit", headers: ["Retry-After": "42"]),
+                                   .rateLimited(retryAfter: 42))] {
+            StubURLProtocol.install { _ in reply }
+            await assertThrows(expected) { try await self.service(MemoryAccountSessionStore()).signUp(email: self.email, password: self.password) }
+        }
+    }
+
+    // MARK: Sign-in
+
+    func testSignInPasswordGrantStoresSession() async throws {
+        let store = MemoryAccountSessionStore()
+        let token = self.token(aal: "aal1")
+        let user = self.user()
+        StubURLProtocol.install { request in request.path == "/auth/v1/token" ? .json(200, token) : .json(200, user) }
+        let result = try await service(store).signIn(email: email, password: password)
+        XCTAssertEqual(result, .signedIn)
+        let requests = StubURLProtocol.requests
+        XCTAssertEqual(requests[0].method, "POST")
+        XCTAssertEqual(requests[0].query["grant_type"], "password")
+        assertCommonHeaders(requests[0], bearer: nil)
+        XCTAssertEqual(requests[0].json?["email"] as? String, email)
+        XCTAssertEqual(requests[1].method, "GET")
+        XCTAssertEqual(requests[1].path, "/auth/v1/user")
+        assertCommonHeaders(requests[1], bearer: token["access_token"] as? String)
+        XCTAssertEqual(store.loadSession()?.accessToken, token["access_token"] as? String)
+    }
+
+    func testSignInNeedsTotpKeepsAal1OutOfStoreThenVerifySavesAal2() async throws {
+        let store = MemoryAccountSessionStore()
+        let aal1 = token(aal: "aal1")
+        let aal2 = token(aal: "aal2")
+        let user = self.user(totp: "verified")
+        StubURLProtocol.install { request in
+            switch request.path {
+            case "/auth/v1/token": return .json(200, aal1)
+            case "/auth/v1/user": return .json(200, user)
+            case "/auth/v1/factors/factor-1/challenge": return .json(200, ["id": "challenge-1", "type": "totp"])
+            case "/auth/v1/factors/factor-1/verify": return .json(200, aal2)
+            default: return .json(404, [String: Any]())
+            }
+        }
+        let service = service(store)
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .needsTotp)
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.sessionWrites, 0)
+
+        try await service.verifyTotp(code: "123456")
+        let verify = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(verify.method, "POST")
+        XCTAssertEqual(verify.json?["challenge_id"] as? String, "challenge-1")
+        XCTAssertEqual(verify.json?["code"] as? String, "123456")
+        assertCommonHeaders(verify, bearer: aal1["access_token"] as? String)
+        XCTAssertEqual(store.loadSession()?.assuranceLevel, "aal2")
+    }
+
+    func testVerifyTotpWrongCode() async throws {
+        let store = MemoryAccountSessionStore()
+        let aal1 = token(aal: "aal1")
+        let user = self.user(totp: "verified")
+        StubURLProtocol.install { request in
+            switch request.path {
+            case "/auth/v1/token": return .json(200, aal1)
+            case "/auth/v1/user": return .json(200, user)
+            case "/auth/v1/factors/factor-1/challenge": return .json(200, ["id": "challenge-1"])
+            default: return self.error(422, "mfa_verification_failed")
+            }
+        }
+        let service = service(store)
+        _ = try await service.signIn(email: email, password: password)
+        await assertThrows(.totpInvalid) { try await service.verifyTotp(code: "000000") }
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testUnverifiedFactorDoesNotAskForTotp() async throws {
+        let store = MemoryAccountSessionStore()
+        let token = self.token()
+        let user = self.user(totp: "unverified")
+        StubURLProtocol.install { request in request.path == "/auth/v1/token" ? .json(200, token) : .json(200, user) }
+        let result = try await service(store).signIn(email: email, password: password)
+        XCTAssertEqual(result, .signedIn)
+    }
+
+    func testSignInErrorsAreNeutral() async {
+        for reply in [error(400, "invalid_credentials"), .json(400, ["error": "invalid_grant"]), .json(400, [String: Any]())] {
+            StubURLProtocol.install { _ in reply }
+            await assertThrows(.credentials) {
+                _ = try await self.service(MemoryAccountSessionStore()).signIn(email: self.email, password: self.password)
+            }
+        }
+        StubURLProtocol.install { _ in self.error(500) }
+        await assertThrows(.internal) { _ = try await self.service(MemoryAccountSessionStore()).signIn(email: self.email, password: self.password) }
+        StubURLProtocol.install { _ in .failure(.notConnectedToInternet) }
+        await assertThrows(.offline) { _ = try await self.service(MemoryAccountSessionStore()).signIn(email: self.email, password: self.password) }
+        StubURLProtocol.install { _ in self.error(429, nil, headers: ["Retry-After": "7"]) }
+        await assertThrows(.rateLimited(retryAfter: 7)) {
+            _ = try await self.service(MemoryAccountSessionStore()).signIn(email: self.email, password: self.password)
+        }
+    }
+
+    func testEmailNotConfirmedThenCheckUsesRememberedCredentials() async throws {
+        let store = MemoryAccountSessionStore()
+        let token = self.token()
+        let user = self.user()
+        let confirmed = LockedFlag()
+        StubURLProtocol.install { request in
+            if request.path == "/auth/v1/token" {
+                return confirmed.value ? .json(200, token) : self.error(400, "email_not_confirmed")
+            }
+            return .json(200, user)
+        }
+        let service = service(store)
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .needsEmailConfirmation)
+        let notYet = try await service.checkEmailConfirmed()
+        XCTAssertFalse(notYet)
+        confirmed.value = true
+        let done = try await service.checkEmailConfirmed()
+        XCTAssertTrue(done)
+        XCTAssertEqual(StubURLProtocol.requests.last(where: { $0.path == "/auth/v1/token" })?.json?["password"] as? String,
+                       password)
+        XCTAssertNotNil(store.loadSession())
+    }
+
+    func testCheckEmailConfirmedWithoutCredentialsIsFalse() async throws {
+        StubURLProtocol.install { _ in .json(500, [String: Any]()) }
+        let result = try await service(MemoryAccountSessionStore()).checkEmailConfirmed()
+        XCTAssertFalse(result)
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testCredentialsExpireAfter15Minutes() async throws {
+        let clock = LockedDate(now)
+        let store = MemoryAccountSessionStore()
+        StubURLProtocol.install { _ in self.error(400, "email_not_confirmed") }
+        let service = GoTrueAccountService(config: config, store: store, urlSession: StubURLProtocol.makeSession(),
+                                           now: { clock.value })
+        _ = try await service.signIn(email: email, password: password)
+        clock.value = now.addingTimeInterval(15 * 60)
+        let count = StubURLProtocol.requests.count
+        let result = try await service.checkEmailConfirmed()
+        XCTAssertFalse(result)
+        XCTAssertEqual(StubURLProtocol.requests.count, count)
+    }
+
+    // MARK: Resend and recover: same answer whether or not the account exists
+
+    func testResendAndRecoverAnswerTheSame() async throws {
+        for reply in [StubURLProtocol.Reply.json(200, [String: Any]()), error(400, "user_not_found"), error(422, "validation_failed"), error(500)] {
+            StubURLProtocol.install { _ in reply }
+            let store = MemoryAccountSessionStore()
+            try await service(store).requestPasswordReset(email: email)
+            try await service(store).resendConfirmation(email: email)
+        }
+        let requests = StubURLProtocol.requests
+        let recover = try XCTUnwrap(requests.first { $0.path == "/auth/v1/recover" })
+        XCTAssertEqual(recover.method, "POST")
+        XCTAssertEqual(recover.query["redirect_to"], "nexuspc://auth/reset")
+        XCTAssertEqual(recover.json?["code_challenge_method"] as? String, "s256")
+        XCTAssertNotNil(recover.json?["code_challenge"] as? String)
+        assertCommonHeaders(recover, bearer: nil)
+        let resend = try XCTUnwrap(requests.first { $0.path == "/auth/v1/resend" })
+        XCTAssertEqual(resend.json?["type"] as? String, "signup")
+        XCTAssertEqual(resend.json?["email"] as? String, email)
+
+        StubURLProtocol.install { _ in .failure(.timedOut) }
+        await assertThrows(.offline) { try await self.service(MemoryAccountSessionStore()).requestPasswordReset(email: self.email) }
+        StubURLProtocol.install { _ in self.error(429, "over_email_send_rate_limit") }
+        await assertThrows(.rateLimited(retryAfter: nil)) { try await self.service(MemoryAccountSessionStore()).resendConfirmation(email: self.email) }
+    }
+
+    // MARK: Email links (PKCE)
+
+    func testConfirmLinkExchangesCodeWithVerifier() async throws {
+        let store = MemoryAccountSessionStore()
+        let token = self.token()
+        let user = self.user()
+        StubURLProtocol.install { request in
+            switch request.path {
+            case "/auth/v1/signup": return .json(200, ["id": "u"])
+            case "/auth/v1/token": return .json(200, token)
+            default: return .json(200, user)
+            }
+        }
+        let service = service(store)
+        try await service.signUp(email: email, password: password)
+        let verifier = try XCTUnwrap(store.loadPKCE()?.confirm?.verifier)
+        let ready = await service.hasPendingVerifier(for: .confirm)
+        XCTAssertTrue(ready)
+        let result = try await service.confirmEmail(code: "8f2c1e9a-0000-4000-8000-000000000001")
+        XCTAssertEqual(result, .signedIn)
+        let exchange = try XCTUnwrap(StubURLProtocol.requests.first { $0.path == "/auth/v1/token" })
+        XCTAssertEqual(exchange.query["grant_type"], "pkce")
+        XCTAssertEqual(exchange.json?["auth_code"] as? String, "8f2c1e9a-0000-4000-8000-000000000001")
+        XCTAssertEqual(exchange.json?["code_verifier"] as? String, verifier)
+        XCTAssertNil(store.loadPKCE()?.confirm)
+        XCTAssertNotNil(store.loadSession())
+    }
+
+    func testLinkWithoutVerifierNeverSignsIn() async {
+        let store = MemoryAccountSessionStore()
+        StubURLProtocol.install { _ in .json(200, self.token()) }
+        let service = service(store)
+        await assertThrows(.authRequired) { _ = try await service.confirmEmail(code: "abc") }
+        await assertThrows(.authRequired) { try await service.setNewPassword(token: "abc", password: "new-password-1") }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testVerifierExpiresAfterOneHour() async throws {
+        let store = MemoryAccountSessionStore()
+        try store.savePKCE(PendingPKCE(confirm: .init(verifier: PKCE.makeVerifier(), createdAt: now.addingTimeInterval(-3600))))
+        let ready = await service(store).hasPendingVerifier(for: .confirm)
+        XCTAssertFalse(ready)
+        XCTAssertNil(store.loadPKCE())
+    }
+
+    func testResetLinkExchangesSetsPasswordAndEndsOtherSessions() async throws {
+        let store = MemoryAccountSessionStore(items: paired)
+        let token = self.token()
+        let user = self.user()
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/recover"): return .json(200, [String: Any]())
+            case ("POST", "/auth/v1/token"): return .json(200, token)
+            case ("PUT", "/auth/v1/user"): return .json(200, user)
+            case ("POST", "/auth/v1/logout"): return .json(204, [String: Any]())
+            default: return .json(200, user)
+            }
+        }
+        let service = service(store)
+        try await service.requestPasswordReset(email: email)
+        try await service.setNewPassword(token: "code-1", password: "new-password-1")
+        let requests = StubURLProtocol.requests
+        XCTAssertEqual(requests.first { $0.path == "/auth/v1/token" }?.query["grant_type"], "pkce")
+        let put = try XCTUnwrap(requests.first { $0.method == "PUT" })
+        XCTAssertEqual(put.json?["password"] as? String, "new-password-1")
+        assertCommonHeaders(put, bearer: token["access_token"] as? String)
+        XCTAssertEqual(requests.first { $0.path == "/auth/v1/logout" }?.query["scope"], "others")
+        XCTAssertNotNil(store.loadSession())
+    }
+
+    func testResetLinkRefusedIsExpired() async throws {
+        let store = MemoryAccountSessionStore()
+        StubURLProtocol.install { request in
+            request.path == "/auth/v1/recover" ? .json(200, [String: Any]()) : self.error(400, "flow_state_not_found")
+        }
+        let service = service(store)
+        try await service.requestPasswordReset(email: email)
+        await assertThrows(.authRequired) { try await service.setNewPassword(token: "code-1", password: "new-password-1") }
+        XCTAssertNil(store.loadSession())
+    }
+
+    // MARK: Security (A6)
+
+    func testChangePasswordChecksCurrentFirst() async throws {
+        let store = signedInStore()
+        let user = self.user()
+        StubURLProtocol.install { request in
+            request.path == "/auth/v1/token" ? self.error(400, "invalid_credentials") : .json(200, user)
+        }
+        await assertThrows(.credentials) { try await self.service(store).changePassword(current: "wrong", new: "new-password-1") }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.method == "PUT" })
+
+        let token = self.token()
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/token"): return .json(200, token)
+            case ("PUT", _): return self.error(422, "weak_password")
+            default: return .json(200, user)
+            }
+        }
+        await assertThrows(.weakPassword) { try await self.service(store).changePassword(current: self.password, new: "123") }
+    }
+
+    func testTotpEnrollmentDeletesUnfinishedFactorAndConfirms() async throws {
+        let store = signedInStore()
+        let user = self.user(totp: "unverified")
+        let aal2 = token(aal: "aal2")
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            case ("DELETE", _): return .json(200, [String: Any]())
+            case ("POST", "/auth/v1/factors"):
+                return .json(200, ["id": "factor-2", "type": "totp",
+                                   "totp": ["uri": "otpauth://totp/x", "secret": "SECRET", "qr_code": "svg"]] as [String: Any])
+            case ("POST", "/auth/v1/factors/factor-2/challenge"): return .json(200, ["id": "c2"])
+            case ("POST", "/auth/v1/factors/factor-2/verify"): return .json(200, aal2)
+            default: return .json(404, [String: Any]())
+            }
+        }
+        let service = service(store)
+        let enrollment = try await service.beginTotpEnrollment()
+        XCTAssertEqual(enrollment, TotpEnrollment(otpauthURI: "otpauth://totp/x", secret: "SECRET"))
+        let requests = StubURLProtocol.requests
+        XCTAssertTrue(requests.contains { $0.method == "DELETE" && $0.path == "/auth/v1/factors/factor-1" })
+        let create = try XCTUnwrap(requests.first { $0.method == "POST" && $0.path == "/auth/v1/factors" })
+        XCTAssertEqual(create.json?["factor_type"] as? String, "totp")
+        assertCommonHeaders(create, bearer: store.loadSession()?.accessToken)
+        try await service.confirmTotpEnrollment(code: "123456")
+        XCTAssertEqual(store.loadSession()?.assuranceLevel, "aal2")
+    }
+
+    func testDisableTotpVerifiesThenDeletes() async throws {
+        let store = signedInStore(aal: "aal2")
+        let user = self.user(totp: "verified")
+        let aal2 = token(aal: "aal2")
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            case ("POST", "/auth/v1/factors/factor-1/challenge"): return .json(200, ["id": "c1"])
+            case ("POST", "/auth/v1/factors/factor-1/verify"): return .json(200, aal2)
+            case ("DELETE", "/auth/v1/factors/factor-1"): return .json(200, ["id": "factor-1"])
+            default: return .json(404, [String: Any]())
+            }
+        }
+        try await service(store).disableTotp(code: "123456")
+        let methods = StubURLProtocol.requests.map { "\($0.method) \($0.path)" }
+        XCTAssertEqual(methods.suffix(3), ["POST /auth/v1/factors/factor-1/challenge", "POST /auth/v1/factors/factor-1/verify",
+                                           "DELETE /auth/v1/factors/factor-1"])
+    }
+
+    // MARK: Sign-out: only account.* is cleared
+
+    func testSignOutOfflineStillClearsOnlyAccountItems() async throws {
+        let store = signedInStore()
+        try store.saveSnapshot(CachedAccountSnapshot(AccountSnapshot(email: email, signInMethod: .password, plan: .free,
+                                                                     totpEnabled: false, fetchedAt: now)))
+        StubURLProtocol.install { _ in .failure(.notConnectedToInternet) }
+        try await service(store).signOut()
+        XCTAssertNil(store.loadSession())
+        XCTAssertNil(store.loadSnapshot())
+        XCTAssertEqual(store.snapshotItems(), paired)
+        XCTAssertEqual(StubURLProtocol.requests.first?.query["scope"], "local")
+    }
+
+    func testSignOutEverywhereUsesGlobalScope() async throws {
+        let store = signedInStore()
+        let access = store.loadSession()?.accessToken
+        StubURLProtocol.install { _ in .json(204, [String: Any]()) }
+        try await service(store).signOutEverywhere()
+        let request = try XCTUnwrap(StubURLProtocol.requests.first)
+        XCTAssertEqual(request.path, "/auth/v1/logout")
+        XCTAssertEqual(request.query["scope"], "global")
+        assertCommonHeaders(request, bearer: access)
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems(), paired)
+    }
+
+    // MARK: Current account
+
+    func testCurrentAccountReadsUserAndSubscriptions() async throws {
+        let store = signedInStore()
+        let access = store.loadSession()?.accessToken
+        let user = self.user(totp: "verified", provider: "apple")
+        StubURLProtocol.install { request in
+            if request.path == "/rest/v1/subscriptions" {
+                return .json(200, [["id": "s1", "status": "active", "current_period_end": "2030-01-01T00:00:00.123456+00:00",
+                                    "updated_at": "2026-11-01T00:00:00+00:00"]])
+            }
+            return .json(200, user)
+        }
+        let snapshot = try await service(store).currentAccount()
+        XCTAssertEqual(snapshot, AccountSnapshot(email: email, signInMethod: .apple, plan: .pro, totpEnabled: true, fetchedAt: now))
+        let rest = try XCTUnwrap(StubURLProtocol.requests.first { $0.path == "/rest/v1/subscriptions" })
+        XCTAssertEqual(rest.method, "GET")
+        XCTAssertEqual(rest.query["select"], "status,current_period_end,updated_at,id")
+        assertCommonHeaders(rest, bearer: access)
+        XCTAssertEqual(store.loadSnapshot()?.snapshot, snapshot)
+    }
+
+    func testCurrentAccountSignedOutIsNil() async throws {
+        StubURLProtocol.install { _ in .json(500, [String: Any]()) }
+        let snapshot = try await service(MemoryAccountSessionStore()).currentAccount()
+        XCTAssertNil(snapshot)
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testCurrentAccountOfflineReturnsCache() async throws {
+        let store = signedInStore()
+        let old = AccountSnapshot(email: email, signInMethod: .password, plan: .pro, totpEnabled: false,
+                                  fetchedAt: now.addingTimeInterval(-86400))
+        try store.saveSnapshot(CachedAccountSnapshot(old))
+        StubURLProtocol.install { _ in .failure(.networkConnectionLost) }
+        let snapshot = try await service(store).currentAccount()
+        XCTAssertEqual(snapshot, old)
+    }
+
+    func testCurrentAccount401ClearsSession() async {
+        let store = signedInStore()
+        StubURLProtocol.install { _ in self.error(401, "bad_jwt") }
+        await assertThrows(.authRequired) { _ = try await self.service(store).currentAccount() }
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems(), paired)
+    }
+
+    // MARK: Refresh
+
+    func testRefreshRunsOnceForParallelCalls() async throws {
+        let store = signedInStore(expiresIn: 59)
+        let fresh = token(aal: "aal1")
+        let user = self.user()
+        StubURLProtocol.install { request in
+            switch request.path {
+            case "/auth/v1/token": return .json(200, fresh)
+            case "/rest/v1/subscriptions": return .json(200, [] as [Any])
+            default: return .json(200, user)
+            }
+        }
+        let service = service(store)
+        async let first = service.currentAccount()
+        async let second = service.currentAccount()
+        async let third = service.currentAccount()
+        _ = try await (first, second, third)
+        let refreshes = StubURLProtocol.requests.filter { $0.path == "/auth/v1/token" }
+        XCTAssertEqual(refreshes.count, 1)
+        XCTAssertEqual(refreshes.first?.query["grant_type"], "refresh_token")
+        XCTAssertEqual(refreshes.first?.json?["refresh_token"] as? String, "r0")
+        assertCommonHeaders(refreshes[0], bearer: nil)
+        XCTAssertEqual(store.loadSession()?.refreshToken, "refresh-aal1")
+    }
+
+    func testNoRefreshWithMoreThan60SecondsLeft() async throws {
+        let store = signedInStore(expiresIn: 61)
+        let user = self.user()
+        StubURLProtocol.install { request in
+            request.path == "/rest/v1/subscriptions" ? .json(200, [] as [Any]) : .json(200, user)
+        }
+        _ = try await service(store).currentAccount()
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/auth/v1/token" })
+    }
+
+    func testRefreshRefusedClearsStore() async {
+        let store = signedInStore(expiresIn: 10)
+        StubURLProtocol.install { _ in self.error(400, "refresh_token_not_found") }
+        await assertThrows(.authRequired) { _ = try await self.service(store).currentAccount() }
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems(), paired)
+    }
+
+    // MARK: Error mapping
+
+    func testErrorMapping() {
+        typealias F = GoTrueAccountService.HTTPFailure
+        let map = GoTrueAccountService.accountError
+        for code: URLError.Code in [.notConnectedToInternet, .timedOut, .cannotFindHost, .networkConnectionLost] {
+            XCTAssertEqual(map(URLError(code), true), .offline)
+        }
+        XCTAssertEqual(map(URLError(.badServerResponse), true), .internal)
+        XCTAssertEqual(map(F(status: 429, code: nil, retryAfter: 30), false), .rateLimited(retryAfter: 30))
+        XCTAssertEqual(map(F(status: 400, code: "over_request_rate_limit", retryAfter: nil), false), .rateLimited(retryAfter: nil))
+        XCTAssertEqual(map(F(status: 401, code: nil, retryAfter: nil), true), .authRequired)
+        XCTAssertEqual(map(F(status: 403, code: nil, retryAfter: nil), true), .authRequired)
+        XCTAssertEqual(map(F(status: 401, code: nil, retryAfter: nil), false), .internal)
+        XCTAssertEqual(map(F(status: 422, code: "weak_password", retryAfter: nil), false), .weakPassword)
+        XCTAssertEqual(map(F(status: 500, code: nil, retryAfter: nil), true), .internal)
+        XCTAssertEqual(map(F(status: 418, code: "something_new", retryAfter: nil), true), .internal)
+        XCTAssertEqual(GoTrueAccountService.signInError(F(status: 400, code: "invalid_credentials", retryAfter: nil)), .credentials)
+        XCTAssertEqual(GoTrueAccountService.signInError(F(status: 400, code: nil, retryAfter: nil)), .credentials)
+        XCTAssertEqual(GoTrueAccountService.retryAfterSeconds("12"), 12)
+        XCTAssertNil(GoTrueAccountService.retryAfterSeconds("Wed, 21 Oct 2015 07:28:00 GMT"))
+        XCTAssertEqual(GoTrueAccountService.errorCode(Data(#"{"code":400,"error_code":"weak_password","msg":"x"}"#.utf8)), "weak_password")
+        XCTAssertEqual(GoTrueAccountService.errorCode(Data(#"{"error":"invalid_grant"}"#.utf8)), "invalid_grant")
+    }
+}
+
+/// Mutable values shared with @Sendable stub handlers.
+final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+    var value: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+final class LockedDate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Date
+    init(_ date: Date) { stored = date }
+    var value: Date {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}

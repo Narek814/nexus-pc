@@ -17,7 +17,13 @@ struct ScreenView: View {
     @State private var showKeys = false
     @State private var zoomed = false
     @State private var resetZoom = 0
+    @State private var proSheet: ProLock?
     @Environment(\.scenePhase) private var scenePhase
+
+    /// `screen.video` is Pro on this PC (only agents with the entitlements.v1 marker); otherwise `nil`.
+    private var videoLock: ProLock? {
+        ProLock.check(controller.hello, feature: ProFeature.screenVideo)
+    }
 
     init(controller: PCController) {
         self.controller = controller
@@ -55,7 +61,7 @@ struct ScreenView: View {
             }
         }
         .background(fullscreen ? Color.black : Theme.background)
-        .navigationTitle("Экран ПК")
+        .navigationTitle(Text("screen.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar)
         .statusBarHidden(fullscreen)
@@ -70,7 +76,16 @@ struct ScreenView: View {
                 .tint(Theme.cyan)
             }
         }
-        .task { await stream.run() }
+        .task {
+            if videoLock != nil { stream.mode = .jpeg }
+            await stream.run()
+        }
+        .onChange(of: videoLock) { _, lock in
+            if lock != nil, stream.mode == .video { stream.mode = .jpeg }
+        }
+        .sheet(item: $proSheet) { lock in
+            ProCardSheet(lock: lock)
+        }
         .onDisappear {
             stream.stop()
             if fullscreen { Self.rotate(landscape: false) }
@@ -87,7 +102,7 @@ struct ScreenView: View {
         } else {
             VStack(spacing: 12) {
                 ProgressView().tint(Theme.cyan)
-                Text(stream.message ?? "Подключение…")
+                Text(verbatim: stream.message ?? String(localized: "state.connecting"))
                     .font(.footnote)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.textMuted)
@@ -100,11 +115,11 @@ struct ScreenView: View {
     private var fullscreenButtons: some View {
         HStack(spacing: 10) {
             overlayButton(nil, systemImage: "arrow.down.right.and.arrow.up.left") { setFullscreen(false) }
-                .accessibilityLabel("Выйти из полноэкранного режима")
+                .accessibilityLabel(Text("screen.exitFullscreen"))
             overlayButton(nil, systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard") { typing.toggle() }
-                .accessibilityLabel("Клавиатура")
+                .accessibilityLabel(Text("section.keyboard"))
             overlayButton(nil, systemImage: "command") { showKeys.toggle() }
-                .accessibilityLabel("Кнопки клавиш")
+                .accessibilityLabel(Text("screen.keysRow"))
             Text(stream.stats)
                 .font(.caption2.monospacedDigit())
                 .padding(.horizontal, 8)
@@ -134,7 +149,7 @@ struct ScreenView: View {
     private var controls: some View {
         VStack(spacing: 6) {
             if let message = sender.message ?? (stream.content != nil ? stream.message : nil) {
-                Text(message).font(.caption2).foregroundStyle(.orange).lineLimit(3)
+                Text(verbatim: message).font(.caption2).foregroundStyle(.orange).lineLimit(3)
             }
             ScreenKeysRow(sender: sender)
             HStack(spacing: 10) {
@@ -146,31 +161,47 @@ struct ScreenView: View {
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .tint(Theme.cyan)
-                .accessibilityLabel("На весь экран")
-                Picker("Качество", selection: $stream.preset) {
+                .accessibilityLabel(Text("screen.fullscreen"))
+                Picker(selection: $stream.preset) {
                     ForEach(ScreenStream.Preset.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Text("screen.quality")
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 260)
-                Menu {
-                    Picker("Способ", selection: $stream.mode) {
-                        Text("Видео H.264").tag(ScreenStream.Mode.video)
-                        Text("Кадры JPEG").tag(ScreenStream.Mode.jpeg)
-                    }
-                } label: {
-                    Text(stream.mode == .video ? "H.264" : "JPEG")
+                if let lock = videoLock {
+                    // Free on an agent with plans: JPEG only; the video option opens ProCard.
+                    Text(verbatim: "JPEG")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(Theme.surface, in: Capsule())
+                        .foregroundStyle(Theme.cyan)
+                    ProSegment(Text(verbatim: "H.264")) { proSheet = lock }
+                        .fixedSize()
+                } else {
+                    Menu {
+                        Picker(selection: $stream.mode) {
+                            Text("screen.mode.video").tag(ScreenStream.Mode.video)
+                            Text("screen.mode.jpeg").tag(ScreenStream.Mode.jpeg)
+                        } label: {
+                            Text("screen.mode")
+                        }
+                    } label: {
+                        Text(verbatim: stream.mode == .video ? "H.264" : "JPEG")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(Theme.surface, in: Capsule())
+                    }
+                    .tint(Theme.cyan)
                 }
-                .tint(Theme.cyan)
                 Spacer()
                 Text(stream.stats)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(Theme.textMuted)
             }
-            Text("Касание — клик · удержание — правый клик · вести пальцем — перетаскивание · два пальца — прокрутка · развести пальцы — приближение")
+            Text("screen.gestures")
                 .font(.caption2)
                 .foregroundStyle(Theme.textMuted)
                 .lineLimit(2)
@@ -252,11 +283,11 @@ final class ScreenStream {
     enum Preset: String, CaseIterable, Identifiable {
         case fast, normal, sharp
         var id: String { rawValue }
-        var title: String {
+        var title: LocalizedStringKey {
             switch self {
-            case .fast: "Быстро"
-            case .normal: "Обычно"
-            case .sharp: "Чётко"
+            case .fast: "screen.preset.fast"
+            case .normal: "screen.preset.normal"
+            case .sharp: "screen.preset.sharp"
             }
         }
         var maxWidth: Int {
@@ -310,14 +341,16 @@ final class ScreenStream {
         let now = Date()
         let recent = frameTimes.filter { now.timeIntervalSince($0.0) <= 1 }
         let kb = recent.reduce(0) { $0 + $1.1 } / 1024
-        let rate = mode == .video ? "\(kb) КБ/с" : "\((recent.last?.1 ?? 0) / 1024) КБ"
-        return "\(recent.count) к/с · \(Int(lastRtt * 1000)) мс · \(rate)"
+        let rate = mode == .video
+            ? String(localized: "screen.stats.rate \(kb)")
+            : String(localized: "screen.stats.size \((recent.last?.1 ?? 0) / 1024)")
+        return String(localized: "screen.stats \(recent.count) \(Int(lastRtt * 1000)) \(rate)")
     }
 
     func run() async {
         guard !running else { return }
         running = true
-        message = "Ждём разрешения на ПК… Если на ПК появилось окно «показ экрана», нажмите «Да»."
+        message = String(localized: "screen.waitingApproval")
         do {
             _ = try await controller.fetch("screen.start", timeout: 125)
             message = nil
@@ -364,7 +397,7 @@ final class ScreenStream {
             if videoConnection == nil, let pc = controller.pc {
                 videoConnection = try await PCSession.connect(pc)
             }
-            guard let connection = videoConnection else { throw NexusError.connection("ПК не подключён.") }
+            guard let connection = videoConnection else { throw NexusError.connection(String(localized: "state.notConnected")) }
             var payload: [String: Any] = ["after": lastSeq, "maxWidth": preset.maxWidth, "bitrateKbps": preset.bitrateKbps]
             if needKeyframe { payload["keyframe"] = true }
             let result = try await connection.request("screen.video", payload: payload, timeout: 10).unwrap()
@@ -386,8 +419,16 @@ final class ScreenStream {
             frameTimes.removeAll { Date().timeIntervalSince($0.0) > 2 }
             if message != nil { message = nil }
         } catch let error as NexusError where error.code == "screen.videoUnavailable" {
-            if case let .server(_, text) = error { message = text }
+            if case let .server(_, text, _) = error { message = text }
+            controller.setScreenJpegFallback(true)
             mode = .jpeg // the PC has no H.264 encoder
+        } catch let error as NexusError where error.code == "plan.required" {
+            // Video is Pro on this PC: silently back to JPEG frames, the event goes to Diagnostics only.
+            if case let .server(code, text, details) = error {
+                controller.record(code: code, details: details, message: text, section: "control")
+            }
+            controller.setScreenJpegFallback(true)
+            mode = .jpeg
         } catch let error as NexusError where error.code == "screen.notStarted" {
             _ = try? await controller.fetch("screen.start", timeout: 125)
         } catch {
@@ -430,15 +471,15 @@ final class ScreenStream {
         let nexus = error as? NexusError
         switch nexus?.code {
         case "auth.permissionDenied":
-            return "Показ экрана не разрешён для этого iPhone. На ПК: значок Nexus PC → «Устройства и разрешения…» → отметьте «Показ экрана» и «Тачпад и клавиатура»."
+            return String(localized: "screen.error.permission")
         case "session.unavailable":
-            return "На ПК не запущен Nexus PC в трее — экран показывается через него."
+            return String(localized: "screen.error.trayMissing")
         case "screen.denied", "screen.blocked":
-            if case let .server(_, text)? = nexus { return text }
-            return "Показ экрана запрещён на ПК."
+            if case let .server(_, text, _)? = nexus { return text }
+            return String(localized: "screen.error.denied")
         default:
-            if case .timeout? = nexus { return "ПК не ответил: возможно, окно разрешения на ПК ещё открыто." }
-            if case let .server(_, text)? = nexus { return text }
+            if case .timeout? = nexus { return String(localized: "screen.error.timeout") }
+            if case let .server(_, text, _)? = nexus { return text }
             return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }

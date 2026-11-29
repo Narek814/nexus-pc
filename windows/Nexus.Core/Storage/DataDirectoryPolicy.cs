@@ -130,6 +130,33 @@ public static class DataDirectoryPolicy
 
     public static bool IsPluginsDirectory(string relativePath) => string.Equals(relativePath, PluginsPath, PathComparison);
 
+    /// <summary>The entitlement file (top level of the data folder); the same name as Nexus.Agent's EntitlementFileStore.</summary>
+    public const string EntitlementFileName = "entitlement.json";
+
+    public static bool IsEntitlementFile(string relativePath, DataObjectKind kind) =>
+        kind == DataObjectKind.File && string.Equals(relativePath, EntitlementFileName, PathComparison);
+
+    /// <summary>The sealed refresh token (top level of the data folder); the same name as Nexus.Agent's RefreshTokenStore.</summary>
+    public const string AccountFileName = "account.dat";
+
+    /// <summary>The temp file RefreshTokenStore writes before the atomic replace.</summary>
+    public const string AccountTempFileName = AccountFileName + ".tmp";
+
+    /// <summary>Files with their own protected SYSTEM-only DACL: entitlement.json, account.dat and its temp file.</summary>
+    public static bool IsSystemOnlyFile(string relativePath, DataObjectKind kind) =>
+        IsEntitlementFile(relativePath, kind)
+        || (kind == DataObjectKind.File && (string.Equals(relativePath, AccountFileName, PathComparison)
+            || string.Equals(relativePath, AccountTempFileName, PathComparison)));
+
+    /// <summary>Access repair puts on one object: the root protected, entitlement.json and account.dat SYSTEM only, everything else inherited.</summary>
+    public static DataSecurity RepairSecurityFor(string relativePath, DataObjectKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(relativePath);
+        return relativePath.Length == 0 ? new DataSecurity.ProtectedRoot()
+            : IsSystemOnlyFile(relativePath, kind) ? new DataSecurity.SystemOnlyFile()
+            : new DataSecurity.InheritedFromRoot(kind == DataObjectKind.Directory);
+    }
+
     public static string ExpectedFinalPath(string rootFinalPath, string relativePath) =>
         relativePath.Length == 0 ? rootFinalPath : Path.Join(rootFinalPath, relativePath);
 
@@ -399,6 +426,12 @@ public abstract record DataSecurity
 
     /// <summary>Owner, group and DACL exactly as saved before the repair (restore-acl).</summary>
     public sealed record Original(string Sddl) : DataSecurity;
+
+    /// <summary>
+    /// entitlement.json: owner Administrators, protected DACL with SYSTEM only (what EntitlementFileStore creates and
+    /// EntitlementFilePolicy accepts). The root's SYSTEM+Administrators entries would make the agent discard the file.
+    /// </summary>
+    public sealed record SystemOnlyFile : DataSecurity;
 }
 
 /// <summary>How the access read back after restore-acl compares with the saved one.</summary>

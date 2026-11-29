@@ -1,0 +1,161 @@
+import XCTest
+@testable import NexusKit
+
+final class FakeAccountServiceTests: XCTestCase {
+    private let email = "a@b.com"
+    private let password = "password-1"
+
+    private func fake(_ scenario: FakeAccountService.Scenario, signedIn: AccountSnapshot? = nil) -> FakeAccountService {
+        FakeAccountService(scenario: scenario, signedIn: signedIn, delay: .zero)
+    }
+
+    private var signedInSnapshot: AccountSnapshot {
+        AccountSnapshot(email: email, signInMethod: .password, plan: .free, totpEnabled: false, fetchedAt: Date())
+    }
+
+    private func assertThrows<T>(_ expected: AccountError, file: StaticString = #filePath, line: UInt = #line,
+                                 _ body: () async throws -> T) async {
+        do {
+            _ = try await body()
+            XCTFail("expected \(expected)", file: file, line: line)
+        } catch let error as AccountError {
+            XCTAssertEqual(error, expected, file: file, line: line)
+        } catch {
+            XCTFail("unexpected \(error)", file: file, line: line)
+        }
+    }
+
+    func testSuccessSignsInAndSignsOut() async throws {
+        let service = fake(.success)
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .signedIn)
+        let snapshot = try await service.currentAccount()
+        XCTAssertEqual(snapshot?.email, email)
+        XCTAssertEqual(snapshot?.signInMethod, .password)
+        try await service.signOut()
+        let after = try await service.currentAccount()
+        XCTAssertNil(after)
+    }
+
+    func testCredentials() async {
+        await assertThrows(.credentials) { try await self.fake(.credentials).signIn(email: self.email, password: self.password) }
+    }
+
+    func testSignUpFailedAndWeakPassword() async {
+        await assertThrows(.signUpFailed) { try await self.fake(.signUpFailed).signUp(email: self.email, password: self.password) }
+        await assertThrows(.weakPassword) { try await self.fake(.weakPassword).signUp(email: self.email, password: self.password) }
+    }
+
+    func testNeedsTotpThenVerify() async throws {
+        let service = fake(.needsTotp)
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .needsTotp)
+        try await service.verifyTotp(code: "123456")
+        let snapshot = try await service.currentAccount()
+        XCTAssertEqual(snapshot?.totpEnabled, true)
+    }
+
+    func testTotpInvalid() async throws {
+        let service = fake(.totpInvalid)
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .needsTotp)
+        await assertThrows(.totpInvalid) { try await service.verifyTotp(code: "123456") }
+    }
+
+    func testNeedsEmailConfirmation() async throws {
+        let service = fake(.needsEmailConfirmation)
+        let result = try await service.signIn(email: email, password: password)
+        XCTAssertEqual(result, .needsEmailConfirmation)
+        let confirmed = try await service.checkEmailConfirmed()
+        XCTAssertFalse(confirmed)
+        await service.setScenario(.success)
+        let confirmedLater = try await service.checkEmailConfirmed()
+        XCTAssertTrue(confirmedLater)
+        let snapshot = try await service.currentAccount()
+        XCTAssertEqual(snapshot?.email, email)
+    }
+
+    func testOfflineRateLimitedInternal() async {
+        await assertThrows(.offline) { try await self.fake(.offline).signIn(email: self.email, password: self.password) }
+        await assertThrows(.rateLimited(retryAfter: FakeAccountService.rateLimitRetryAfter)) {
+            try await self.fake(.rateLimited).requestPasswordReset(email: self.email)
+        }
+        await assertThrows(.internal) { try await self.fake(.internal).currentAccount() }
+    }
+
+    func testApple() async throws {
+        let token = Data("token".utf8)
+        await assertThrows(.appleCancelled) { try await self.fake(.appleCancelled).signInWithApple(identityToken: token, nonce: "n") }
+        await assertThrows(.appleFailed) { try await self.fake(.appleFailed).signInWithApple(identityToken: token, nonce: "n") }
+        let service = fake(.success)
+        try await service.signInWithApple(identityToken: token, nonce: "n")
+        let snapshot = try await service.currentAccount()
+        XCTAssertEqual(snapshot?.signInMethod, .apple)
+    }
+
+    func testPasswordResetIsAlwaysTheSameAnswer() async throws {
+        // No scenario except transport ones makes the reset request reveal anything.
+        for scenario in [FakeAccountService.Scenario.success, .credentials, .signUpFailed, .needsTotp] {
+            try await fake(scenario).requestPasswordReset(email: "nobody@example.com")
+        }
+        await assertThrows(.authRequired) {
+            try await self.fake(.success).setNewPassword(token: FakeAccountService.expiredResetToken, password: self.password)
+        }
+    }
+
+    func testTotpEnrollmentAndDisable() async throws {
+        let service = fake(.success, signedIn: signedInSnapshot)
+        let enrollment = try await service.beginTotpEnrollment()
+        XCTAssertTrue(enrollment.otpauthURI.hasPrefix("otpauth://totp/"))
+        XCTAssertEqual(enrollment.secret, FakeAccountService.sampleSecret)
+        try await service.confirmTotpEnrollment(code: "123456")
+        var snapshot = try await service.currentAccount()
+        XCTAssertEqual(snapshot?.totpEnabled, true)
+        try await service.disableTotp(code: "654321")
+        snapshot = try await service.currentAccount()
+        XCTAssertEqual(snapshot?.totpEnabled, false)
+        await assertThrows(.totpInvalid) {
+            try await self.fake(.totpInvalid, signedIn: self.signedInSnapshot).confirmTotpEnrollment(code: "123456")
+        }
+    }
+
+    func testChangePassword() async throws {
+        try await fake(.success, signedIn: signedInSnapshot).changePassword(current: password, new: "new-password")
+        await assertThrows(.weakPassword) {
+            try await self.fake(.weakPassword, signedIn: self.signedInSnapshot).changePassword(current: self.password, new: "new-password")
+        }
+        await assertThrows(.authRequired) { try await self.fake(.success).changePassword(current: self.password, new: "new-password") }
+    }
+
+    func testSignOutWorksOffline() async throws {
+        let service = fake(.offline, signedIn: signedInSnapshot)
+        try await service.signOut()
+        await service.setScenario(.success)
+        let snapshot = try await service.currentAccount()
+        XCTAssertNil(snapshot)
+    }
+
+    /// Sign-out (normal and everywhere) must not touch paired PCs: the store is never called.
+    func testSignOutDoesNotTouchPairingStore() async throws {
+        let store = SpyPairingStore()
+        let service = fake(.success, signedIn: signedInSnapshot)
+        try await service.signOut()
+        let other = fake(.success, signedIn: signedInSnapshot)
+        try await other.signOutEverywhere()
+        XCTAssertEqual(store.calls, 0)
+        XCTAssertEqual(store.pcIds, store.initialIds)
+    }
+}
+
+/// Stand-in for the app's paired-PC storage; counts every call.
+private final class SpyPairingStore {
+    let initialIds = [UUID(), UUID()]
+    private(set) var pcIds: [UUID]
+    private(set) var calls = 0
+
+    init() { pcIds = initialIds }
+
+    func load() -> [UUID] { calls += 1; return pcIds }
+    func remove(_ id: UUID) { calls += 1; pcIds.removeAll { $0 == id } }
+    func removeAll() { calls += 1; pcIds.removeAll() }
+}

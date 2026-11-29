@@ -40,8 +40,14 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: io.github.narek814.nexuspc
             CFBundleURLSchemes: [nexuspc]
+        # Account server (E5-3). Empty here on purpose: the owner / release-manager passes the real
+        # values as build settings. Empty or malformed → no account server (Release hides Account).
+        NexusAccountURL: "$(NEXUS_ACCOUNT_URL)"
+        NexusAccountAnonKey: "$(NEXUS_ACCOUNT_ANON_KEY)"
     settings:
       base:
+        NEXUS_ACCOUNT_URL: ""
+        NEXUS_ACCOUNT_ANON_KEY: ""
         PRODUCT_BUNDLE_IDENTIFIER: io.github.narek814.nexuspc
         PRODUCT_NAME: NexusPC
         MARKETING_VERSION: "0.1.0"
