@@ -581,3 +581,6 @@ QA: ПРИНЯТО, CI ios.yml run 46299498493 (workflow_dispatch), 165 тест
 Шаг 4 ✅ секреты введены владельцем (7 имён; значения не видны; проверка — шаг 6).
 Шаг 5 ✅ 7 Edge-функций развёрнуты через MCP deploy_edge_function, verify_jwt=false, все ACTIVE v1 (_shared/* в комплекте каждой). Контейнер не достаёт до *.supabase.co (прокси 403) — живую проверку делает владелец (POST pc-unlink без JWT → ожидается 401 auth.required; 500 internal = секреты неверны).
 Внимание: при правке backend/supabase/functions/** функции нужно разворачивать заново (лучше — workflow с supabase CLI, release-manager позже).
+Шаг 6 ✅ (владелец): POST pc-unlink без JWT → 401 auth.required (функции и секреты в порядке).
+REL-BE-CI (b6f94ac + bf7dd89): PG17 в backend-sql, проверка FakeAccountService в Release, NEXUS_ACCOUNT_* из секретов (installer — только Agent; ios.yml — с разрешения владельца, + сверка URL в Info.plist), backend-deploy.yml (ручной, environment production). QA статически ПРИНЯТО; CI на черновом PR Narek814/nexus-pc#11 (только CI, не сливать). Секреты и окружение production заведены владельцем.
+Дальше: windows-developer (ждёт ent_pub.pem; ENT-2-ограничение — НУЖНО РЕШЕНИЕ) → пробный вход ПК → E6-ACC-2. Хвост backend-developer: run_sql_tests.sh:6 PG16 → 17.
