@@ -545,3 +545,16 @@ docs/IOS.md (+15 строк от исполнителя, вне зоны) — п
 3. M2: сброс пароля при 2FA — после ссылки запросить TOTP-код (aal2), затем PUT /user (в E5-3-SEC; тексты — ui-ux-designer). Apple+2FA — пока отказ + logout aal1 (L2), полноценно — на этапе Apple Developer Program.
 4. docs/IOS.md (+15 строк) принят; DOWNLOAD_URL = https://github.com/Narek814/nexus-pc/releases; шаг strings Release на FakeAccountService в ios.yml — release-manager (отдельно).
 Порядок: E6-NAV-2 → QA → E5-3-SEC (общий AccountModel.swift, последовательно) → E6-ACC-2.
+
+### Облачный проект Supabase (владелец 2026-11-29)
+nexus-pc = ref rwpzdqxsjlswrjjjaqlz, регион ap-northeast-1 (остаётся), Postgres 17; пустой (нет миграций/функций). Советник: public.rls_auto_enable() SECURITY DEFINER доступна anon/authenticated — закрыть revoke отдельной миграцией.
+Владелец: без отдельного разрешения не деплоить/не мигрировать/не менять Auth; не коммитить и не пушить без разрешения.
+План привязки: аудит миграций под PG17 + RLS subscriptions → ветка Supabase → основная база + revoke → секреты ENT_ISS/ENT_KID/ENT_SUB_KEY (вводит владелец) → 7 Edge-функций вместе → iOS build settings (release-manager) → ручная проверка. Auth вручную: Redirect nexuspc://auth/*, Confirm email, MFA TOTP, пароль ≥8 + leaked protection, свой SMTP к релизу, Apple — позже.
+
+### BE-DEPLOY-PREP — решения владельца 2026-11-29
+Облачный проект «Nexus PC», ref uiaqkoqpubbudjnuhkvk, eu-west-1, PG 17.12, пустой. Проверено чтением: postgres/service_role rolbypassrls=true; legacy anon активен + sb_publishable; владелец rls_auto_enable = postgres. Auth вручную: Redirect URL nexuspc://auth/* добавлен владельцем.
+Задание backend-developer (после E6-NAV-2): verify_jwt=false для всех 7 функций в config.toml; миграция 000015 revoke rls_auto_enable (текст в аудите); account_events force RLS + revoke from public; config.toml major_version 17 + прогон tests/sql; Франкфурт → Ирландия в docs. Затем QA. Деплой — только с отдельного «да» владельца.
+
+### E6-NAV-2 — ПРИНЯТО (af26e7f)
+QA: ПРИНЯТО, CI ios.yml зелёный (run 46296290147). Хвосты (в E5-3-SEC или отдельно, ios-developer): RootTabView.swift:55 — при isLive и account == nil барьер обходится (assert/гарантия). НУЖНО РЕШЕНИЕ владельца: онбординг после выхода из аккаунта без ПК — только после перезапуска; «Назад» с шага 2 на шаг 1. Ручная проверка на iPhone: офлайн шаг 2, AX5, VoiceOver, Reduce Motion, ShareLink, ссылка из письма на шаге 2.
+Примечание: af26e7f закоммичен и отправлен до QA не главной сессией (вероятно, автоматически при перезапуске контейнера).
