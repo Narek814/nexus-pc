@@ -41,16 +41,16 @@ public enum DiagnosticsReport {
             lines.append("entitlementState: \(token(entitlementState))")
         }
         lines.append("screen: \(screenJpegMode ? "jpeg" : "video")")
-        lines.append("capabilities: \(capabilities.map(token).sorted().joined(separator: ", "))")
+        lines.append("capabilities: \(capabilityList(capabilities))")
         lines.append("errors: \(entries.count)")
         for entry in entries.sorted(by: { $0.date > $1.date }) {
             var fields = [timestamp(entry.date), "section=\(entry.section.map(token) ?? "-")", "code=\(token(entry.code))"]
             if let details = entry.details {
                 if let feature = details.feature {
-                    fields.append("feature=\(token(feature))")
+                    fields.append("feature=\(knownFeatures.contains(feature) ? feature : "other")")
                 }
                 if let state = details.state {
-                    fields.append("state=\(token(state))")
+                    fields.append("state=\(knownStates.contains(state) ? state : "other")")
                 }
                 if let limit = details.limit {
                     fields.append("limit=\(limit)")
@@ -62,6 +62,45 @@ public enum DiagnosticsReport {
             lines.append(fields.joined(separator: " "))
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// At most this many capabilities are looked at; the rest of a larger list is ignored.
+    static let capabilityInputLimit = 200
+
+    /// Capabilities printed by name (S3-2): protocol v1 commands and markers. Any other name could
+    /// carry free text from the PC, so it is only counted as `other=N`.
+    static let knownCapabilities: Set<String> = [
+        "system.hello", "auth.begin", "auth.prove", "pair.request", "account.refresh", "pc.status",
+        "power.shutdown", "power.restart", "power.sleep", "power.lock", "power.cancel",
+        "apps.list", "apps.launch", "apps.close",
+        "profiles.list", "profiles.upsert", "profiles.delete", "profiles.run",
+        "metrics.snapshot", "metrics.history", "alerts.get", "alerts.set", "alerts.test",
+        "rgb.status", "rgb.apply", "rgb.profiles.apply", "rgb.profiles.upsert", "rgb.profiles.delete",
+        "files.list", "files.read", "files.hash",
+        "files.upload.begin", "files.upload.chunk", "files.upload.finish", "files.upload.cancel",
+        "clipboard.get", "clipboard.set",
+        "input.move", "input.moveTo", "input.button", "input.scroll", "input.key", "input.text", "input.media",
+        "screen.start", "screen.stop", "screen.frame", "screen.video",
+        "automations.list", "automations.upsert", "automations.delete", "automations.run", "automations.stop",
+        "history.list", "devices.revoke",
+        "entitlements.v1",
+    ]
+
+    /// `details.feature` values ErrorPresentation has texts for (`pro.feature.<feature>.body`).
+    static let knownFeatures: Set<String> = ["automations", "files", "monitoring", "profiles", "rgb", "screen"]
+
+    /// `details.state` values ErrorPresentation tells apart (`plan.required`).
+    static let knownStates: Set<String> = ["expired", "revoked"]
+
+    /// Known names sorted, then `other=N` if the PC sent names outside the catalogue.
+    static func capabilityList(_ capabilities: Set<String>) -> String {
+        let considered = capabilities.prefix(capabilityInputLimit)
+        var names = considered.filter { knownCapabilities.contains($0) }.sorted()
+        let other = considered.count - names.count
+        if other > 0 {
+            names.append("other=\(other)")
+        }
+        return names.joined(separator: ", ")
     }
 
     /// ISO 8601, UTC ("2026-11-28T18:05:00Z").

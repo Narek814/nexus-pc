@@ -106,6 +106,7 @@ final class PCController {
         hello = nil
         capabilities = []
         lastError = nil
+        diagnostics = []
         retryDisabledUntil = nil
         screenJpegFallback = false
         apps = []

@@ -236,8 +236,7 @@ final class InputSender {
     private func describe(_ error: Error) -> String {
         switch (error as? NexusError)?.code {
         case "auth.permissionDenied":
-            let id = controller.pc?.deviceId.uuidString.lowercased() ?? "<deviceId>"
-            return String(localized: "touchpad.error.permission \(id)")
+            return String(localized: "touchpad.error.permission")
         case "session.unavailable":
             return String(localized: "touchpad.error.trayMissing")
         case "input.blocked":

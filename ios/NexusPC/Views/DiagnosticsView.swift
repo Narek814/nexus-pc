@@ -18,7 +18,7 @@ struct DiagnosticsView: View {
                             row("diag.appVersion", value: Text(verbatim: PCController.appVersion))
                             row("diag.connection", value: Text(connectionText))
                             if let name = controller.status?.name ?? controller.pc?.name {
-                                row("diag.pc", value: Text(verbatim: name))
+                                row("diag.pc", value: Text(verbatim: String(name.prefix(500))))
                             }
                             if let plan = controller.diagnosticsPlanKey {
                                 row("diag.plan", value: Text(LocalizedStringKey(plan)))
@@ -125,7 +125,7 @@ struct DiagnosticsView: View {
                 .font(Theme.Typography.mono)
                 .foregroundStyle(Theme.Palette.textPrimary)
             if !entry.message.isEmpty {
-                Text(verbatim: entry.message)
+                Text(verbatim: String(entry.message.prefix(500)))
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

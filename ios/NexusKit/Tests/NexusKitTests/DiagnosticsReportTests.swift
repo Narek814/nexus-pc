@@ -53,6 +53,41 @@ final class DiagnosticsReportTests: XCTestCase {
         XCTAssertTrue(text.contains("section=- code=auth.failed"))
     }
 
+    // E6-STRINGS-FIX, S3-2 (a): an unknown capability is counted, never printed by name.
+    func testUnknownCapabilityIsCountedNotNamed() {
+        let text = DiagnosticsReport.text(generatedAt: now, appVersion: "1", osVersion: "iOS", connectionState: "online",
+                                          plan: nil, entitlementState: nil, capabilities: ["files.list", "evil.10.0.0.1"],
+                                          screenJpegMode: false, entries: [])
+        XCTAssertTrue(text.contains("capabilities: files.list, other=1"), text)
+        XCTAssertFalse(text.contains("evil"))
+        XCTAssertFalse(text.contains("10.0.0.1"))
+    }
+
+    // S3-2 (b): a huge list is cut to 200 before it is looked at.
+    func testCapabilitiesAreCappedAt200() {
+        let many = Set((0..<1000).map { "x\($0)" })
+        let line = DiagnosticsReport.capabilityList(many)
+        XCTAssertTrue(line.hasPrefix("other="), line)
+        let count = Int(line.dropFirst("other=".count))
+        XCTAssertNotNil(count)
+        XCTAssertLessThanOrEqual(count ?? .max, 200)
+        let text = DiagnosticsReport.text(generatedAt: now, appVersion: "1", osVersion: "iOS", connectionState: "online",
+                                          plan: nil, entitlementState: nil, capabilities: many,
+                                          screenJpegMode: false, entries: [])
+        XCTAssertTrue(text.contains("errors: 0"))
+    }
+
+    // S3-2 (c): feature and state only from the ErrorPresentation white list.
+    func testUnknownFeatureAndStateBecomeOther() {
+        let entry = DiagnosticsEntry(date: now, section: "files", code: "plan.required",
+                                     details: ServerErrorDetails(feature: #"C:\x"#, state: "zzz"))
+        let text = report(entries: [entry])
+        XCTAssertTrue(text.contains("feature=other"))
+        XCTAssertTrue(text.contains("state=other"))
+        XCTAssertFalse(text.contains("zzz"))
+        XCTAssertFalse(text.contains(#"C:\x"#))
+    }
+
     func testEmptyLogIsValidText() {
         let text = report(entries: [], plan: nil, state: nil, connection: "notPaired")
         XCTAssertTrue(text.hasPrefix("Nexus PC diagnostics\n"))

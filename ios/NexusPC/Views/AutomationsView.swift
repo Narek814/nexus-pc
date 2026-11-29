@@ -730,8 +730,7 @@ struct AutomationDraft: Identifiable {
             return message
         }
         if nexus?.code == "auth.permissionDenied" {
-            let id = controller.pc?.deviceId.uuidString.lowercased() ?? "<deviceId>"
-            return String(localized: "automations.error.permission \(id)")
+            return String(localized: "automations.error.permission")
         }
         if case let .server(_, message, _)? = nexus {
             return message
