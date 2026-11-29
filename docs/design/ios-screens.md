@@ -179,16 +179,16 @@
 ┌──────────────────────────────┐
 │ Settings                     │
 │ ЯЗЫК                         │
-│ ○ Как в системе  ○ English  ○ Русский │
-│ Виджеты, Siri и системные запросы — на языке системы. │
-│ [Системные настройки языка]  │  ← открывает настройки приложения в iOS
+│ Язык приложения — как на iPhone. … (settings.language.note) │
+│ [Открыть в Настройках]       │  ← UIApplication.openSettingsURLString:
+│                              │    Настройки → Nexus PC → Язык
 │ О ПРИЛОЖЕНИИ                 │
 │ Версия 1.0 (42)              │
 │ Лицензии                     │  ← если в iOS есть сторонние компоненты; иначе строки нет
 └──────────────────────────────┘
 ```
 
-Других настроек в E5-2 не добавляем (новых функций нет).
+Встроенного переключателя языка нет (решение владельца): язык — системная настройка приложения iOS (Настройки → Nexus PC → Язык), её же используют виджеты и Siri. Других настроек в E5-2 не добавляем (новых функций нет).
 
 ### 8.3 Help & Support (`HelpView`, новый)
 
@@ -259,29 +259,31 @@
 | `automations.paused.title` | Automations Paused | Автоматизации остановлены | `AutomationsPausedBanner` |
 | `automations.paused.body` | They're stopped, not deleted. Renew Pro to run them again. | Они остановлены, а не удалены. Продлите Pro, чтобы они снова работали. | `AutomationsPausedBanner` |
 | `history.empty.body` | Actions from iPhone and automation runs will appear here. | Здесь появятся действия с iPhone и запуски автоматизаций. | History |
-| `pro.feature.profiles` | Open several apps with one tap. | Запуск нескольких программ одним касанием. | `ProCard` |
-| `pro.feature.rgb.body` | Control lighting from iPhone. | Управление подсветкой с iPhone. | `ProCard` |
+| `pro.feature.profiles.body` | Open several apps with one tap. | Запуск нескольких программ одним касанием. | `ProCard` |
+| `pro.feature.rgb.sync.body` | Control lighting from iPhone. | Управление подсветкой с iPhone. | `ProCard` |
 | `pro.feature.automations.body` | Let the PC do things on schedule. | ПК сам выполняет действия по расписанию. | `ProCard` |
-| `pro.feature.monitoringExtended` | See up to 24 hours of history. | История показателей за сутки. | `ProCard` |
+| `pro.feature.monitoring.extended.body` | See up to 24 hours of history. | История показателей за сутки. | `ProCard` |
 | `pro.feature.files.body` | Transfer files without limits. | Передача файлов без ограничений. | `ProCard`, `LimitNotice` |
-| `pro.feature.screenVideo` | Smooth video of the PC screen. | Плавное видео экрана ПК. | вариант Б |
-| `pro.feature.clipboard` | Share the clipboard with the PC. | Общий буфер обмена с ПК. | вариант Б |
-| `pro.feature.history` | See what happened on the PC. | Что происходило на ПК. | вариант Б |
-| `pro.feature.timer` | Schedule a shutdown with a countdown. | Выключение по таймеру с отсчётом. | вариант Б |
+| `pro.feature.screen.video.body` | Smooth video of the PC screen. | Плавное видео экрана ПК. | `ProCard` |
+| `pro.feature.clipboard.body` | Share the clipboard with the PC. | Общий буфер обмена с ПК. | только вариант Б, в коде нет |
+| `pro.feature.history.body` | See what happened on the PC. | Что происходило на ПК. | только вариант Б, в коде нет |
+| `pro.feature.timer.body` | Schedule a shutdown with a countdown. | Выключение по таймеру с отсчётом. | только вариант Б, в коде нет |
+
+Правило ключа: `pro.feature.<featureId>.body`, где `<featureId>` — идентификатор функции из токена прав (`ProSegment.swift`, `RootTabView.swift`).
 | `pro.grace` | Pro works offline until %@. | Pro работает без связи с сервером до %@. | Account |
 | `account.offline` | No internet connection. Free features on your PC keep working. | Нет подключения к интернету. Бесплатные функции на ПК продолжают работать. | Account, Pro |
 | `more.account.signInAgain` | Sign In Again | Войдите снова | More |
 | `settings.language` | Language | Язык | Settings |
-| `settings.language.system` | System Default | Как в системе | Settings |
-| `settings.language.note` | Widgets, Siri and system prompts use the system language. | Виджеты, Siri и системные запросы — на языке системы. | Settings |
-| `settings.language.openSystem` | System Language Settings | Системные настройки языка | Settings |
+| `settings.language.note` | The app uses your iPhone's language. To change it only for Nexus PC, open Settings → Nexus PC → Language. | Приложение использует язык iPhone. Чтобы сменить язык только для Nexus PC, откройте Настройки → Nexus PC → Язык. | Settings |
+| `settings.language.openSystem` | Open in Settings | Открыть в Настройках | Settings |
 | `settings.about` | About | О приложении | Settings |
 | `settings.version` | Version %@ | Версия %@ | Settings |
 | `settings.licenses` | Licenses | Лицензии | Settings |
 | `help.connect` | How to Connect a PC | Как подключить ПК | Help |
-| `help.permissions` | How to Turn On Permissions | Как включить разрешения | Help |
-| `help.offline` | PC Is Offline | ПК не в сети | Help |
+| `help.permissions` | How to Allow Actions on the PC | Как разрешить действия на ПК | Help |
+| `help.offline` | The PC Is Offline | ПК не в сети | Help |
 | `help.pro` | What Pro Includes | Что даёт Pro | Help |
+| `help.<id>.body` | см. `ios-strings-review.md`, раздел 2 | | Help |
 | `help.contact` | Contact Support | Связаться с поддержкой | Help |
 | `diag.export` | Export Log | Экспорт журнала | Diagnostics |
 | `diag.export.note` | The log has no keys, passwords, file names or typed text. | В журнале нет ключей, паролей, имён файлов и набранного текста. | Diagnostics |
