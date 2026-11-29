@@ -565,3 +565,9 @@ verify_jwt=false ×7, миграция 000015 (rls_auto_enable revoke + account_
 Хвосты: (а) release-manager — ci.yml:55-76 backend-sql перевести на PostgreSQL 17 + комментарий :59 (НУЖНО РЕШЕНИЕ: только 17 или 16+17; рек. только 17); (б) backend-developer — в тест 56 проверка прав service_role на account_events.
 Регион в docs/COMMERCIAL_PLAN.md и E5-PLAN.md исправлен на Ирландию (решение владельца).
 Деплой — по шагам аудита, каждый шаг с «да» владельца: проверить legacy service_role не отключён → db push 000001–000015 → advisors/cron.job/has_function_privilege → секреты (вводит владелец) → 7 функций → пробный вход ПК → URL/ключ в клиенты.
+
+### E5-3-SEC — ПРИНЯТО (7606bf0 + 7635421)
+QA: ПРИНЯТО, CI ios.yml run 46299498493 (workflow_dispatch), 165 тестов, Debug/Release собраны. D1 (challenge 401 при сбросе стирал сохранённую сессию) исправлен. Тексты account.reset.totp.* утверждены владельцем и внесены в docs/design/ios-account.md.
+Ручная проверка на iPhone (владелец): сброс по ссылке при 2FA; аккаунт A + ссылка сброса B; онбординг после выхода/истечения без ПК.
+Примечание: ios.yml не запускается push в claude/*; запуск вручную (workflow_dispatch) разрешён владельцем.
+Дальше: деплой backend по шагам (каждый с «да» владельца) → E6-ACC-2 (describe.rebind) → QA.
