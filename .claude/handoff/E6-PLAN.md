@@ -530,3 +530,11 @@ SQL 312/312 (52_describe_rebind 20, race 10), TS 84/84. Хвосты:
 3. «Я подтвердил(а)»: пароль в памяти actor ≤ 15 мин (не Keychain).
 4. URL/anon-ключ — build settings NEXUS_ACCOUNT_URL / NEXUS_ACCOUNT_ANON_KEY (пусто в репо; секреты CI — release-manager позже). pro.grace/validUntil → E6-ACC-3.
 E5-3 запущен (ios-developer).
+
+### E5-3 — ПРИНЯТО (74e8f42 + a10f3e8)
+QA: ПРИНЯТО, CI ios.yml зелёный (run 46292195019). strings Release не проверен (артефакт недоступен прокси) — предложено: шаг в ios.yml (release-manager).
+Security: блокирующих нет. Хвосты (E5-3-SEC, ios-developer, до включения реального NEXUS_ACCOUNT_URL):
+- M1 гонка refresh ↔ signOut (счётчик поколений + тест «signOut во время refresh»);
+- M2 сброс пароля при 2FA → insufficient_aal показывается как «ссылка истекла» — НУЖНО РЕШЕНИЕ (код TOTP после ссылки / «обратитесь в поддержку»);
+- L1 срок pendingSession/recovery в памяти; L2 Apple+2FA — logout aal1 перед throw; I3 redacted description у TotpEnrollment; I2 — проверить resend+PKCE на стенде.
+docs/IOS.md (+15 строк от исполнителя, вне зоны) — патч в scratchpad, ждёт решения владельца.
