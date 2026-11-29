@@ -93,7 +93,7 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertFalse(challenge.contains("="))
         // RFC 7636 appendix B.
         XCTAssertEqual(PKCE.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-                       "E9Melhoa2OwvFrEMTJguCHaoeK1t5URWbuGJSstw-cM")
+                       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
     }
 
     // MARK: Sign-up

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// More tab root: Account first (only while `AccountFeature.isAvailable` — Debug with the fake server;
-/// hidden in Release until the real client, E6-ACC-1b); "This PC" when a PC is paired, otherwise
+/// More tab root: Account first (only while `AccountFeature.isAvailable` — always in Debug, using the
+/// fake server when no config is set; in Release only when NexusAccountURL/NexusAccountAnonKey are
+/// present); "This PC" when a PC is paired, otherwise
 /// "Connect PC"; Settings; Help & Support (with Diagnostics).
 struct MoreView: View {
     let controller: PCController
