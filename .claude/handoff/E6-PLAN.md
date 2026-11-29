@@ -474,3 +474,14 @@ E6-SCREENS-2 (Free/Pro в разделах, состояния внутри Rgb 
 3. Sign in with Apple — вместе с Apple Developer Program (последний этап); тогда же oauth Apple со свежестью 300 с в delete-account.
 4. files.send.hint — текст исполнителя принят («Фото и видео iPhone преобразуются в форматы, которые открываются в Windows»).
 5. Info prefix(200) от Set — не исправлять отдельно; при случае добавить sorted() в следующую iOS-задачу.
+
+### E6-ACC-1 — ПРИНЯТО QA (eac5b7f; часть файлов попала в a82708d по ошибке главной сессии), CI зелёный. Security: не блокирует.
+Хвосты в ближайшую iOS-задачу (E6-ACC-1b или попутно):
+- ACC-S1 (Low): CodeField (FormFields.swift:192-200) — .privacySensitive().
+- ACC-S3 (Info): FakeAccountService — #if DEBUG или отдельный target до боевого сервиса; QA: strings Release-бинаря без «FakeAccountService».
+- DiagnosticsReport: sorted() перед prefix(200).
+- ACC-1b: точка входа A3 шаг 2 (ссылка из письма), тексты «ссылка устарела» сверить с BACKEND.md.
+- ACC-2: account.legal — отдельные ключи вместо разбиения по « · ».
+- ACC-3: строка pro.grace на A5 (нужен validUntil в AccountSnapshot).
+- Вычитка ui-ux-designer: account.plan.free/pro, account.security.password.done, account.totp.disable.action, account.totp.setup.continue/qr/copied, common.warning.
+- Info.plist NexusTermsURL/NexusPrivacyURL/NexusSupportURL — когда будут URL (владелец/release-manager).
