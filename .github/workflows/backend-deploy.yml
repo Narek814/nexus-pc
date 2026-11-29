@@ -1,0 +1,47 @@
+name: Backend deploy (Edge Functions)
+
+# Manual only. The `production` environment must have "Required reviewers" set in the repository
+# settings, so every run waits for the owner's approval before it can read the token.
+#
+# Migrations are NOT applied here on purpose. The versions recorded in
+# supabase_migrations.schema_migrations on the live project are the times they were applied, not the
+# file names in backend/supabase/migrations, so `supabase db push` would try to re-apply everything.
+# Aligning them needs `supabase migration repair` — a separate owner decision.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-functions:
+    name: Deploy Edge Functions to Supabase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: uiaqkoqpubbudjnuhkvk
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 2.122.1
+      - name: Check token
+        run: test -n "$SUPABASE_ACCESS_TOKEN" || { echo "SUPABASE_ACCESS_TOKEN secret is not set"; exit 1; }
+      - name: Deploy functions
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          # Same flag as the current live deployment: the gateway JWT check is off (--no-verify-jwt).
+          for fn in delete-account pc-login-approve pc-login-describe pc-login-poll pc-login-start pc-token pc-unlink; do
+            echo "::group::$fn"
+            supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt
+            echo "::endgroup::"
+          done

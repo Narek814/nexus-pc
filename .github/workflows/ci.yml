@@ -54,24 +54,27 @@ jobs:
 
   backend-sql:
     name: Backend tests (SQL, entitlement signing)
-    # ubuntu-latest (26.04) ships PostgreSQL 18 and has no postgresql-16 package.
-    # Pin 24.04, whose archive carries postgresql-16, to match
-    # backend/supabase/config.toml (major_version = 16).
+    # Production runs PostgreSQL 17 (Supabase); backend/supabase/config.toml has major_version = 17.
+    # Neither the ubuntu-24.04 archive (16) nor ubuntu-latest/26.04 (18) ships postgresql-17, so the
+    # job adds the PGDG apt repository (apt.postgresql.org) with the signing key bundled in Ubuntu's
+    # postgresql-common package: apt only, no other downloads. 24.04 stays pinned for stability.
     # The script starts its own throwaway cluster as the runner user: no service, no network.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      PG_BIN: /usr/lib/postgresql/16/bin
+      PG_BIN: /usr/lib/postgresql/17/bin
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostgreSQL 16 binaries
+      - name: Install PostgreSQL 17 binaries (PGDG apt repository)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends postgresql-16
-      - name: Check PostgreSQL 16 binaries
+          sudo apt-get install -y -q --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q --no-install-recommends postgresql-17
+      - name: Check PostgreSQL 17 binaries
         run: |
-          test -x "$PG_BIN/initdb" || { echo "PostgreSQL 16 not found in $PG_BIN"; ls /usr/lib/postgresql || true; exit 1; }
-          "$PG_BIN/postgres" --version
+          test -x "$PG_BIN/initdb" || { echo "PostgreSQL 17 not found in $PG_BIN"; ls /usr/lib/postgresql || true; exit 1; }
+          "$PG_BIN/postgres" --version | grep -E ' 17\.' || { echo "expected PostgreSQL 17"; exit 1; }
       - name: Run SQL/RLS tests
         run: bash backend/tests/run_sql_tests.sh
       - uses: actions/setup-node@v4
@@ -96,10 +99,15 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build Agent and Tray (with .NET inside) into payload.zip, add OpenRGB and PawnIO
         shell: pwsh
+        env:
+          # Account server (E5-3) for the release agent. Missing secrets (forks, PRs) give empty
+          # values, so the account client stays off (Nexus.Agent.csproj). Passed via env, not inlined.
+          NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+          NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
         run: |
           $v = "0.2.${{ github.run_number }}"
           # Self-contained: the PC needs no separate .NET installation.
-          dotnet publish windows/Nexus.Agent -c Release -r win-x64 --self-contained true -p:Version=$v -o staging/Agent
+          dotnet publish windows/Nexus.Agent -c Release -r win-x64 --self-contained true -p:Version=$v "-p:NexusAccountServerUrl=$env:NEXUS_ACCOUNT_URL" "-p:NexusAccountAnonKey=$env:NEXUS_ACCOUNT_ANON_KEY" -o staging/Agent
           if ($LASTEXITCODE) { exit 1 }
           # The development file key (E4-3a) must never be compiled into the Windows agent.
           # Type names are UTF-8 metadata; string literals are UTF-16 (#US heap).
