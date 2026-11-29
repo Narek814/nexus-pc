@@ -28,6 +28,13 @@
 - W-PROTO принято QA (1327/1327, фикстуры 29/29); docs/API.md внесла главная сессия. Дальше BE-1.
 - BE-1 принято QA (SQL 290, TS 83/83); миграция 20261128000011 не применена на стенде. Вне списка файлов: _shared/db.ts:159 (PRO_FEATURES) — QA: нужна; ждёт подтверждения владельца. Пробелы: параллельный тест approve‖insert; approve чужого ПК при 20. Дальше E6-DS.
 
+## Старт новой сессии (точка остановки 2026-11-29, вечер-2)
+Рабочая ветка: claude/stoic-babbage-rvubpd (продолжение claude/great-hopper-dlax3b). Агенты backend-developer и web-developer теперь в main (78b63eb).
+Сделано и ПРИНЯТО: BE-4 (cf53966; QA + security, замечаний нет), W-REBIND-WARN (9043fdf; QA), docs/API.md (rebind в start, account_events).
+Дальше: E5-3 (iOS-аккаунт) → E6-NAV-2 (полный блок у code-architect, учесть барьер аккаунта) → E6-ACC-2 (describe.rebind на телефоне); показ account_events в iOS — после экрана ui-ux-designer.
+Ручная проверка на Windows: окно «Аккаунт» → «Войти» на уже привязанном ПК, EN/RU — помещается ли предупреждение в метку 440x44 (иначе высота 48).
+Ограничения релиза: ENT-2 не включать до релиза iOS с E6-SCREENS-2 п.10; миграции 000012–000014 деплоить вместе с Edge describe и pc-login-start.
+
 ## Старт новой сессии (точка остановки 2026-11-28)
 1. Проверить Windows CI на PR #10 для b978900 (W-TRAY), 7b3539d (W-PROTO), af7257a (BE-1); падения — через qa-engineer.
 2. Ждут решения владельца (рекомендации: да/да/да): принять _shared/db.ts вне списка BE-1; два теста-пробела QA добавить в BE-2; запуск E6-DS (ios-developer, сборка только в ios.yml).
