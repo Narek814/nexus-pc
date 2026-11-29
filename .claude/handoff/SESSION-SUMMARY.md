@@ -75,6 +75,12 @@
 Ручная проверка владельцем на iPhone (добавлено к прежнему списку): системный язык RU/EN и кнопка в Настройки; экспорт Диагностики в «Файлы»; статьи Help при AX5; rgb.applied при 1/2/5; исчезновение LimitNotice после plan.limit; Account (Debug): сценарии через меню, AX5, VoiceOver A1, лист Apple → account.error.apple.
 Главная сессия: коммитить handoff только по имени файла (не -a), пока работает исполнитель.
 
+## Старт новой сессии (точка остановки 2026-11-29, ночь)
+Рабочая ветка с последним состоянием: claude/great-hopper-dlax3b (продолжение claude/compassionate-mendel-iqg1id).
+W-REBIND-WARN спланирован, решения владельца приняты (вариант A; describe.rebind — в E6-ACC-2) — E6-PLAN.md, раздел «W-REBIND-WARN — план».
+Дальше: BE-4 (backend-developer) → QA → security-auditor → W-REBIND-WARN (windows-developer) → QA → docs/API.md; затем E5-3 → E6-NAV-2 → E6-ACC-2.
+Причина перезапуска: агент backend-developer не загрузился в прошлой сессии (её ветка без .claude/agents/backend-developer.md).
+
 ## Старт новой сессии (точка остановки 2026-11-29, вечер)
 Рабочая ветка: claude/compassionate-mendel-iqg1id (продолжение claude/vigilant-gauss-za72xl; PR #10 — не сливать).
 Сделано и ПРИНЯТО: SEC-REBIND (вариант A), BE-2 (rebind в describe + тесты лимита ПК), BE-3 + BE-3-FIX (аннулирование прочих кодов при consume), docs/API.md обновлён. Подробно — E6-PLAN.md, разделы от «SEC-REBIND — ВЕРДИКТ» до «BE-3 … ПРИНЯТО».

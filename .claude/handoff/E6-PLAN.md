@@ -521,3 +521,5 @@ SQL 312/312 (52_describe_rebind 20, race 10), TS 84/84. Хвосты:
 НУЖНО РЕШЕНИЕ владельца:
 1. Способ уведомления: A — account_events + показ в iOS (рек.); B — email (SMTP/сервис, новая зависимость); C — push (после Apple Developer Program); D — не уведомлять.
 2. iOS сейчас не показывает describe.rebind — включить в E6-ACC-2 (рек.) или отдельным заданием.
+Решение владельца 2026-11-29: (1) вариант A — account_events + показ в iOS (Tray-текст с «владелец получит уведомление»); (2) describe.rebind на телефоне — в E6-ACC-2.
+Следующее: BE-4 (блок выше, у code-architect) → QA → security-auditor → W-REBIND-WARN → QA → docs/API.md (главная сессия). iOS-показ account_events — позже, после экрана ui-ux-designer.
