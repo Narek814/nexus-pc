@@ -53,8 +53,10 @@ test("start (E4-2): pcId not derived from spki -> pc.key_required before any rpc
   }
 });
 
-function startDb(stored: Uint8Array | null, status = "ok") {
-  return new FakeDb({ pc_key_get: () => (stored ? hex(stored) : null), pc_login_start: () => status });
+// pc_login_start returns table (status, rebind): PostgREST gives an array of one row.
+function startDb(stored: Uint8Array | null, status = "ok", rebind: unknown = stored !== null) {
+  return new FakeDb({ pc_key_get: () => (stored ? hex(stored) : null),
+    pc_login_start: () => [{ status, rebind: status === "ok" ? rebind : false }] });
 }
 
 function assertHashesOnly(db: FakeDb, secrets: string[], lines: string[]) {
@@ -81,7 +83,8 @@ test("start, first binding: signer = spki, nonce/ts from signed string, only HMA
   const res = await startHandler(d)(post(body));
   assert.equal(res.status, 200);
   const out = await res.json();
-  assert.deepEqual(Object.keys(out).sort(), ["deviceCode", "expiresIn", "interval", "userCode"]);
+  assert.deepEqual(Object.keys(out).sort(), ["deviceCode", "expiresIn", "interval", "rebind", "userCode"]);
+  assert.equal(out.rebind, false);
   assert.equal(out.expiresIn, 300);
   assert.equal(out.interval, 5);
   assert.match(out.userCode, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/);
@@ -147,6 +150,7 @@ test("start, rebind: only the stored key signs; signer passed to SQL is the stor
   db = startDb(old.spki);
   res = await startHandler(deps(db))(post(await startBody(old, nw.spkiB64u)));
   assert.equal(res.status, 200);
+  assert.equal((await res.json()).rebind, true);
   const a = db.calls.find((c) => c.name === "pc_login_start")!.args;
   assert.equal(a.p_signer_spki, hex(old.spki));
   assert.equal(a.p_spki, hex(nw.spki));
@@ -235,6 +239,47 @@ test("start: IP limit before signature check, with retryAfter; global limit; SQL
     const r = await startHandler(deps(db))(post(await startBody(k, k.spkiB64u)));
     assert.equal(r.status, http);
     assert.deepEqual(await r.json(), ra ? { error: code, retryAfter: ra } : { error: code });
+  }
+});
+
+test("start (BE-4): rebind from the SQL row reaches the ok response; error statuses carry no rebind", async () => {
+  const k = await pcKey();
+  for (const rb of [true, false]) {
+    const db = startDb(null, "ok", rb);
+    const d = deps(db);
+    const res = await startHandler(d)(post(await startBody(k, k.spkiB64u, { name: "Secret Desk" })));
+    assert.equal(res.status, 200);
+    const out = await res.json();
+    assert.equal(out.rebind, rb);
+    // Logger: only fn, status, ms; no rebind, userCode or name.
+    assert.equal(d.lines.length, 1);
+    assert.deepEqual(Object.keys(JSON.parse(d.lines[0])).sort(), ["fn", "ms", "status"]);
+    for (const l of d.lines) {
+      assert.ok(!l.includes(out.userCode) && !l.includes("Secret Desk") && !l.includes("rebind"));
+    }
+  }
+  for (const st of ["rate.limited", "nonce.replay", "request.stale", "pc.key_required"]) {
+    const r = await startHandler(deps(startDb(null, st)))(post(await startBody(k, k.spkiB64u)));
+    assert.ok(!("rebind" in (await r.json())), st);
+  }
+  // Object form (single row) is accepted as well.
+  const obj = new FakeDb({ pc_key_get: () => null, pc_login_start: () => ({ status: "ok", rebind: false }) });
+  assert.equal((await (await startHandler(deps(obj))(post(await startBody(k, k.spkiB64u)))).json()).rebind, false);
+});
+
+test("start (BE-4): rebind not boolean or missing -> 500 internal (bad start row), nothing in the log", async () => {
+  const k = await pcKey();
+  const rows: unknown[] = [[{ status: "ok" }], [{ status: "ok", rebind: "true" }], [{ status: "ok", rebind: 1 }],
+    [{ status: "ok", rebind: null }], [], null, "ok"];
+  for (const row of rows) {
+    const db = new FakeDb({ pc_key_get: () => null, pc_login_start: () => row });
+    const d = deps(db);
+    const res = await startHandler(d)(post(await startBody(k, k.spkiB64u, { name: "Secret Desk" })));
+    assert.equal(res.status, 500, JSON.stringify(row));
+    assert.equal(await res.text(), '{"error":"internal"}');
+    assert.equal(d.lines.length, 1);
+    assert.deepEqual(Object.keys(JSON.parse(d.lines[0])).sort(), ["fn", "ms", "status"]);
+    assert.ok(!d.lines[0].includes("bad start row") && !d.lines[0].includes("Secret Desk"));
   }
 });
 

@@ -69,21 +69,21 @@ do $$ declare k1 bytea; k2 bytea; id1 uuid; id2 uuid; s text; begin
          pg_temp.b64u(j -> 'valid' -> 1 ->> 'spkiB64u'), (j -> 'valid' -> 1 ->> 'pcId')::uuid
     into k1, id1, k2, id2 from _fx;
   -- Foreign pcId (another key's), random pcId, invalid SPKI, null SPKI.
-  s := public.pc_login_start(id2, k1, 'X', pg_temp.h('dx-1'), pg_temp.h('UX-1'), k1, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(id2, k1, 'X', pg_temp.h('dx-1'), pg_temp.h('UX-1'), k1, pg_temp.nn(), now()) t);
   if s <> 'pc.key_required' then raise exception 'FAIL start_foreign_pc_id_refused (%)', s; end if;
-  s := public.pc_login_start(gen_random_uuid(), k1, 'X', pg_temp.h('dx-2'), pg_temp.h('UX-2'), k1, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(gen_random_uuid(), k1, 'X', pg_temp.h('dx-2'), pg_temp.h('UX-2'), k1, pg_temp.nn(), now()) t);
   if s <> 'pc.key_required' then raise exception 'FAIL start_random_pc_id_refused (%)', s; end if;
-  s := public.pc_login_start(id1, k1 || '\x00'::bytea, 'X', pg_temp.h('dx-3'), pg_temp.h('UX-3'),
-         k1 || '\x00'::bytea, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(id1, k1 || '\x00'::bytea, 'X', pg_temp.h('dx-3'), pg_temp.h('UX-3'),
+         k1 || '\x00'::bytea, pg_temp.nn(), now()) t);
   if s <> 'pc.key_required' then raise exception 'FAIL start_invalid_spki_refused (%)', s; end if;
-  s := public.pc_login_start(id1, null, 'X', pg_temp.h('dx-4'), pg_temp.h('UX-4'), k1, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(id1, null, 'X', pg_temp.h('dx-4'), pg_temp.h('UX-4'), k1, pg_temp.nn(), now()) t);
   if s <> 'pc.key_required' then raise exception 'FAIL start_null_spki_refused (%)', s; end if;
   if exists (select 1 from public.pc_login_codes where display_name = 'X')
      or exists (select 1 from public.rate_limits where bucket = 'pc_login_start'
                 and key in (id1::text, id2::text)) then
     raise exception 'FAIL start_mismatch_no_row_not_counted';
   end if;
-  s := public.pc_login_start(id1, k1, 'Fixture', pg_temp.h('dfx-1'), pg_temp.h('UFX-1'), k1, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(id1, k1, 'Fixture', pg_temp.h('dfx-1'), pg_temp.h('UFX-1'), k1, pg_temp.nn(), now()) t);
   if s <> 'ok' then raise exception 'FAIL start_fixture_pc_id_ok (%)', s; end if;
   insert into _results values ('start_foreign_pc_id_refused'), ('start_random_pc_id_refused'),
     ('start_invalid_spki_refused'), ('start_null_spki_refused'), ('start_mismatch_no_row_not_counted'),
@@ -106,7 +106,7 @@ set role service_role;
 do $$ declare k1 bytea; k2 bytea; id2 uuid; s text; begin
   select pg_temp.b64u(j -> 'valid' -> 0 ->> 'spkiB64u'), pg_temp.b64u(j -> 'valid' -> 1 ->> 'spkiB64u'),
          (j -> 'valid' -> 1 ->> 'pcId')::uuid into k1, k2, id2 from _fx;
-  s := public.pc_login_start(id2, k2, 'Y', pg_temp.h('dy-1'), pg_temp.h('UY-1'), k1, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(id2, k2, 'Y', pg_temp.h('dy-1'), pg_temp.h('UY-1'), k1, pg_temp.nn(), now()) t);
   if s <> 'pc.key_required' then raise exception 'FAIL start_stored_key_must_match (%)', s; end if;
   insert into _results values ('start_stored_key_must_match');
 end $$;

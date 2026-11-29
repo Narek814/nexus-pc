@@ -27,8 +27,8 @@ create function pg_temp.as_user(u text) returns void language sql
           json_build_object('sub', u, 'role', 'authenticated')::text, false) $$;
 -- Start of PC n signed by key `signer` (the PC key itself).
 create function pg_temp.st(n int, dev text, usr text) returns text language sql volatile
-  as $$ select public.pc_login_start(pg_temp.pc(n), pg_temp.k(n), 'Desk ' || n, pg_temp.h(dev),
-          pg_temp.h(usr), pg_temp.k(n), pg_temp.nn(), now()) $$;
+  as $$ select (select t.status from public.pc_login_start(pg_temp.pc(n), pg_temp.k(n), 'Desk ' || n, pg_temp.h(dev),
+          pg_temp.h(usr), pg_temp.k(n), pg_temp.nn(), now()) t) $$;
 -- Signed poll of PC n; moves last_poll_at back to skip slow_down.
 create function pg_temp.co(dev text, n int) returns text language plpgsql volatile as $$
 declare s text;

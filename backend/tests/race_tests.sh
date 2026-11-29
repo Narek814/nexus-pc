@@ -16,8 +16,8 @@ pcid() { psql_run -c "select public.pc_id_from_spki($(kx "$1"))"; }
 # 1. Four concurrent consumes of one approved code: exactly one 'ok'.
 psql_run >/dev/null <<SQL
 insert into auth.users values ('00000000-0000-0000-0000-00000000ace1', 'race1@example.test');
-select public.pc_login_start('$(pcid a0)', $(kx a0),
-  'Race', $(h race-dev), $(h RACE-USER), $(kx a0), uuid_send(gen_random_uuid()), now());
+select (select t.status from public.pc_login_start('$(pcid a0)', $(kx a0),
+  'Race', $(h race-dev), $(h RACE-USER), $(kx a0), uuid_send(gen_random_uuid()), now()) t);
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000ace1', approved_at = now()
  where device_code_hash = $(h race-dev);
 SQL
@@ -43,9 +43,9 @@ race_passed=$((race_passed + 1))
 # 2. 25 concurrent consumes for one fresh account: exactly 20 PCs bound.
 psql_run >/dev/null <<SQL
 insert into auth.users values ('00000000-0000-0000-0000-00000000ace2', 'race2@example.test');
-select public.pc_login_start(public.pc_id_from_spki($(kg '176 + g')),
+select (select t.status from public.pc_login_start(public.pc_id_from_spki($(kg '176 + g')),
   $(kg '176 + g'), 'R' || g, sha256(convert_to('lim-d' || g,'UTF8')),
-  sha256(convert_to('LIM-U' || g,'UTF8')), $(kg '176 + g'), uuid_send(gen_random_uuid()), now())
+  sha256(convert_to('LIM-U' || g,'UTF8')), $(kg '176 + g'), uuid_send(gen_random_uuid()), now()) t)
   from generate_series(1,25) g;
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000ace2', approved_at = now()
  where device_code_hash in (select sha256(convert_to('lim-d' || g,'UTF8')) from generate_series(1,25) g);
@@ -75,10 +75,10 @@ PC3="$(pcid a3)"
 psql_run >/dev/null <<SQL
 insert into auth.users values ('00000000-0000-0000-0000-00000000ace3', 'race3@example.test'),
   ('00000000-0000-0000-0000-00000000ace4', 'race4@example.test');
-select public.pc_login_start('$PC3', $(kx a3),
-  'Twin', $(h twin-a), $(h TWIN-A), $(kx a3), uuid_send(gen_random_uuid()), now());
-select public.pc_login_start('$PC3', $(kx a3),
-  'Twin', $(h twin-b), $(h TWIN-B), $(kx a3), uuid_send(gen_random_uuid()), now());
+select (select t.status from public.pc_login_start('$PC3', $(kx a3),
+  'Twin', $(h twin-a), $(h TWIN-A), $(kx a3), uuid_send(gen_random_uuid()), now()) t);
+select (select t.status from public.pc_login_start('$PC3', $(kx a3),
+  'Twin', $(h twin-b), $(h TWIN-B), $(kx a3), uuid_send(gen_random_uuid()), now()) t);
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000ace3', approved_at = now()
  where device_code_hash = $(h twin-a);
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000ace4', approved_at = now()
@@ -118,10 +118,10 @@ insert into auth.users values ('00000000-0000-0000-0000-00000000acf1', 'race-f1@
 insert into public.my_pcs (pc_id, user_id, display_name, platform)
   values ('$PC3B', '00000000-0000-0000-0000-00000000acf1', 'Rb', 'windows');
 insert into public.pc_keys (pc_id, public_key_spki) values ('$PC3B', $(kx a7));
-select public.pc_login_start('$PC3B', $(kx a7),
-  'Rb', $(h rb2-a), $(h RB2-A), $(kx a7), uuid_send(gen_random_uuid()), now());
-select public.pc_login_start('$PC3B', $(kx a7),
-  'Rb', $(h rb2-b), $(h RB2-B), $(kx a7), uuid_send(gen_random_uuid()), now());
+select (select t.status from public.pc_login_start('$PC3B', $(kx a7),
+  'Rb', $(h rb2-a), $(h RB2-A), $(kx a7), uuid_send(gen_random_uuid()), now()) t);
+select (select t.status from public.pc_login_start('$PC3B', $(kx a7),
+  'Rb', $(h rb2-b), $(h RB2-B), $(kx a7), uuid_send(gen_random_uuid()), now()) t);
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000acf2', approved_at = now()
  where device_code_hash = $(h rb2-a);
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000acf3', approved_at = now()
@@ -145,8 +145,11 @@ other="$(cat "$race_dir"/w* | grep -vcE '^(ok|code\.invalid|slow_down|pending)$'
 rows="$(psql_run -c "select count(*) from public.my_pcs where pc_id = '$PC3B' and user_id in ('00000000-0000-0000-0000-00000000acf2', '00000000-0000-0000-0000-00000000acf3')")"
 fams="$(psql_run -c "select count(distinct family_id) from public.pc_refresh_tokens where pc_id = '$PC3B' and revoked_at is null")"
 live="$(psql_run -c "select count(*) from public.pc_login_codes where pc_id = '$PC3B' and consumed_at is null and expires_at > now()")"
+# BE-4: exactly one account_events row for the previous owner (one 'ok').
+evs="$(psql_run -c "select count(*) from public.account_events where user_id = '00000000-0000-0000-0000-00000000acf1'")"
 [ "$ok" = 1 ] && [ "$rej" = 5 ] && [ "$other" = 0 ] && [ "$rows" = 1 ] && [ "$fams" = 1 ] && [ "$live" = 0 ] \
-  || { echo "FAIL race_two_codes ok=$ok rejected=$rej other=$other rows=$rows families=$fams live=$live" >&2; cat "$race_dir"/w* >&2; exit 1; }
+  && [ "$evs" = 1 ] \
+  || { echo "FAIL race_two_codes ok=$ok rejected=$rej other=$other rows=$rows families=$fams live=$live events=$evs" >&2; cat "$race_dir"/w* >&2; exit 1; }
 race_passed=$((race_passed + 1))
 
 # 4. One nonce used by 4 parallel starts: exactly one 'ok', no exception.
@@ -156,9 +159,9 @@ for i in 1 2 3 4; do
 begin;
 set local role service_role;
 select pg_sleep(0.2) \g /dev/null
-select public.pc_login_start('$PC4', $(kx a5),
+select (select t.status from public.pc_login_start('$PC4', $(kx a5),
   'Nonce', $(h "nonce-d$i"), $(h "NONCE-U$i"), $(kx a5),
-  '\x00112233445566778899aabbccddeeff', now());
+  '\x00112233445566778899aabbccddeeff', now()) t);
 select pg_sleep(0.3) \g /dev/null
 commit;
 SQL
@@ -185,9 +188,9 @@ insert into public.pc_keys (pc_id, public_key_spki)
   select public.pc_id_from_spki($(kg '208 + g')), $(kg '208 + g')
     from generate_series(1,16) g;
 -- E4-2: the rebind keeps the PC key (no rotation).
-select public.pc_login_start(public.pc_id_from_spki($(kg '208 + g')),
+select (select t.status from public.pc_login_start(public.pc_id_from_spki($(kg '208 + g')),
   $(kg '208 + g'), 'Rel' || g, sha256(convert_to('rel-d' || g,'UTF8')),
-  sha256(convert_to('REL-U' || g,'UTF8')), $(kg '208 + g'), uuid_send(gen_random_uuid()), now())
+  sha256(convert_to('REL-U' || g,'UTF8')), $(kg '208 + g'), uuid_send(gen_random_uuid()), now()) t)
   from generate_series(1,16) g;
 update public.pc_login_codes set approved_by = '00000000-0000-0000-0000-00000000ace7', approved_at = now()
  where device_code_hash in (select sha256(convert_to('rel-d' || g,'UTF8')) from generate_series(1,16) g);
@@ -425,8 +428,8 @@ insert into auth.users values ('00000000-0000-0000-0000-0000000ace$1', 'race$1@e
 insert into public.my_pcs (pc_id, user_id, display_name, platform)
   select ('31000000-0000-0000-0000-0000$1' || lpad(g::text, 6, '0'))::uuid,
          '00000000-0000-0000-0000-0000000ace$1', 'A' || g, 'windows' from generate_series(1, 19) g;
-select public.pc_login_start('$(pcid "$2")', $(kx "$2"), 'AV', $(h "$3-d"), $(h "$3-U"),
-  $(kx "$2"), uuid_send(gen_random_uuid()), now());
+select (select t.status from public.pc_login_start('$(pcid "$2")', $(kx "$2"), 'AV', $(h "$3-d"), $(h "$3-U"),
+  $(kx "$2"), uuid_send(gen_random_uuid()), now()) t);
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000ace$1","role":"authenticated"}', false);
 set role authenticated;
 select status from public.pc_login_describe($(h "$3-U"));

@@ -25,8 +25,8 @@ create function pg_temp.bind(pc uuid, key bytea, usr uuid, tag text, r0 text)
 declare s text;
 begin
   set local role service_role;
-  s := public.pc_login_start(pc, key, 'PC ' || tag, pg_temp.h('d-' || tag), pg_temp.h('U-' || tag),
-         key, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(pc, key, 'PC ' || tag, pg_temp.h('d-' || tag), pg_temp.h('U-' || tag),
+         key, pg_temp.nn(), now()) t);
   if s <> 'ok' then return 'start:' || s; end if;
   perform set_config('request.jwt.claims',
     json_build_object('sub', usr, 'role', 'authenticated')::text, true);
@@ -111,11 +111,11 @@ do $$ declare s text; begin
   if s <> 'ok' then raise exception 'FAIL setup b1 %', s; end if;
   -- Code for a third PC described by A only.
   set local role service_role;
-  s := public.pc_login_start(pg_temp.pc(64), pg_temp.k(64), 'PC a3',
-    pg_temp.h('d-a3'), pg_temp.h('U-a3'), pg_temp.k(64), pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(pg_temp.pc(64), pg_temp.k(64), 'PC a3',
+    pg_temp.h('d-a3'), pg_temp.h('U-a3'), pg_temp.k(64), pg_temp.nn(), now()) t);
   -- Pending code of B's second PC described by B.
-  s := public.pc_login_start(pg_temp.pc(65), pg_temp.k(65), 'PC b2',
-    pg_temp.h('d-b2'), pg_temp.h('U-b2'), pg_temp.k(65), pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(pg_temp.pc(65), pg_temp.k(65), 'PC b2',
+    pg_temp.h('d-b2'), pg_temp.h('U-b2'), pg_temp.k(65), pg_temp.nn(), now()) t);
   perform set_config('request.jwt.claims',
     json_build_object('sub', '00000000-0000-0000-0000-0000000009a1', 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -311,8 +311,8 @@ do $$ declare s text; begin
     '00000000-0000-0000-0000-0000000009c1', 'c1', 'rc1');
   if s <> 'ok' then raise exception 'FAIL setup c1 %', s; end if;
   set local role service_role;
-  s := public.pc_login_start(pg_temp.pc(67), pg_temp.k(67), 'PC c2',
-    pg_temp.h('d-c2'), pg_temp.h('U-c2'), pg_temp.k(67), pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(pg_temp.pc(67), pg_temp.k(67), 'PC c2',
+    pg_temp.h('d-c2'), pg_temp.h('U-c2'), pg_temp.k(67), pg_temp.nn(), now()) t);
   if s <> 'ok' then raise exception 'FAIL setup c2 start %', s; end if;
   perform set_config('request.jwt.claims',
     json_build_object('sub', '00000000-0000-0000-0000-0000000009c1', 'role', 'authenticated')::text, true);

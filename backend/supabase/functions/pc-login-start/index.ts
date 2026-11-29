@@ -2,7 +2,7 @@
 // Signer: stored pc_keys key if present (rebind), else spki (first binding).
 // The signature is verified before pc_login_start; SQL gets that signer.
 
-import { bytea, fromBytea, ready, serveOnDeno, tsArg, type Deps } from "../_shared/db.ts";
+import { bytea, firstRow, fromBytea, ready, serveOnDeno, tsArg, type Deps } from "../_shared/db.ts";
 import { badRequest, endpoint, jsonResponse, readJsonObject, sqlStatus } from "../_shared/http.ts";
 import { b64uDecodeStrict, importP256Spki, pcIdFromSpki, signedFields, startString, verifyP1363 } from "../_shared/pop.ts";
 import { hmac, newDeviceCode, newUserCode } from "../_shared/codes.ts";
@@ -42,7 +42,7 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
 
     const deviceCode = newDeviceCode();
     const userCode = newUserCode();
-    const status = await db.rpc("pc_login_start", {
+    const r = firstRow(await db.rpc("pc_login_start", {
       p_pc_id: pcId,
       p_spki: bytea(spki),
       p_name: name,
@@ -51,8 +51,14 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       p_signer_spki: bytea(signer),
       p_nonce: bytea(nonce),
       p_ts: tsArg(ts),
-    });
-    if (status === "ok") return jsonResponse(200, { deviceCode, userCode, expiresIn: 300, interval: 5 });
+    }));
+    const status = r?.status;
+    if (status === "ok") {
+      // rebind: the PC is already bound (BE-4); never logged.
+      const rebind = r!.rebind;
+      if (typeof rebind !== "boolean") throw new Error("bad start row");
+      return jsonResponse(200, { deviceCode, userCode, expiresIn: 300, interval: 5, rebind });
+    }
     return sqlStatus(status, ["pc.key_required", "request.stale", "nonce.replay", "rate.limited"],
       { "rate.limited": 600 });
   }, deps.log);

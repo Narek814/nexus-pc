@@ -33,8 +33,8 @@ create function pg_temp.bind(pc uuid, key bytea, signer bytea, usr uuid, tag tex
 declare s text;
 begin
   set local role service_role;
-  s := public.pc_login_start(pc, key, 'PC ' || tag, pg_temp.h('d-' || tag), pg_temp.h('U-' || tag),
-         signer, pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(pc, key, 'PC ' || tag, pg_temp.h('d-' || tag), pg_temp.h('U-' || tag),
+         signer, pg_temp.nn(), now()) t);
   if s <> 'ok' then return 'start:' || s; end if;
   perform set_config('request.jwt.claims',
     json_build_object('sub', usr, 'role', 'authenticated')::text, true);
@@ -110,8 +110,8 @@ end $$;
 -- code stores nothing either.
 set role service_role;
 do $$ declare s text; begin
-  s := public.pc_login_start(pg_temp.pc(32), pg_temp.k(32), 'P',
-    pg_temp.h('d-pend'), pg_temp.h('U-pend'), pg_temp.k(32), pg_temp.nn(), now());
+  s := (select t.status from public.pc_login_start(pg_temp.pc(32), pg_temp.k(32), 'P',
+    pg_temp.h('d-pend'), pg_temp.h('U-pend'), pg_temp.k(32), pg_temp.nn(), now()) t);
   select status into s from public.pc_login_consume(pg_temp.h('d-pend'), pg_temp.h('r-pend'),
     pg_temp.k(32), pg_temp.nn(), now());
   if s <> 'pending' or exists (select 1 from public.pc_refresh_tokens where token_hash = pg_temp.h('r-pend')) then

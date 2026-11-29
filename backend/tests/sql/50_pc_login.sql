@@ -33,8 +33,8 @@ create function pg_temp.as_user(u text) returns void language sql
 -- Signed start with a fresh nonce.
 create function pg_temp.st(pc uuid, key bytea, name text, dev text, usr text, signer bytea)
   returns text language sql volatile
-  as $$ select public.pc_login_start(pc, key, name, pg_temp.h(dev), pg_temp.h(usr),
-          signer, pg_temp.nn(), now()) $$;
+  as $$ select (select t.status from public.pc_login_start(pc, key, name, pg_temp.h(dev), pg_temp.h(usr),
+          signer, pg_temp.nn(), now()) t) $$;
 -- Signed poll; moves last_poll_at 10 s back to simulate the poll interval.
 create function pg_temp.co(dev text, key bytea)
   returns table (status text, pc_id uuid, user_id uuid, rebound boolean)
@@ -510,8 +510,8 @@ do $$ begin
   end if;
   begin
     set local role service_role;
-    perform public.pc_login_start(pg_temp.pc(20), pg_temp.k(20), 'x', convert_to('ABCD-1234','UTF8'),
-      pg_temp.h('z'), pg_temp.k(20), pg_temp.nn(), now());
+    perform (select t.status from public.pc_login_start(pg_temp.pc(20), pg_temp.k(20), 'x', convert_to('ABCD-1234','UTF8'),
+      pg_temp.h('z'), pg_temp.k(20), pg_temp.nn(), now()) t);
     raise exception 'FAIL plaintext_code_rejected';
   exception when check_violation then null;
   end;
@@ -558,25 +558,25 @@ reset role;
 -- Signed-request freshness: ts within +-300 s, each nonce once (start and consume share it).
 set role service_role;
 do $$ declare n bytea := pg_temp.nn(); s text; r record; begin
-  s := public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
-    pg_temp.h('nc-d1'), pg_temp.h('nc-u1'), pg_temp.k(12), n, now() - interval '299 seconds');
+  s := (select t.status from public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
+    pg_temp.h('nc-d1'), pg_temp.h('nc-u1'), pg_temp.k(12), n, now() - interval '299 seconds') t);
   if s <> 'ok' then raise exception 'FAIL ts_within_window_ok (%)', s; end if;
-  s := public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
-    pg_temp.h('nc-d2'), pg_temp.h('nc-u2'), pg_temp.k(12), n, now());
+  s := (select t.status from public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
+    pg_temp.h('nc-d2'), pg_temp.h('nc-u2'), pg_temp.k(12), n, now()) t);
   if s <> 'nonce.replay' then raise exception 'FAIL start_nonce_replay (%)', s; end if;
   select * into r from public.pc_login_consume(pg_temp.h('nc-d1'), pg_temp.rh(), pg_temp.k(12), n, now());
   if r.status <> 'nonce.replay' then raise exception 'FAIL consume_nonce_replay (%)', r; end if;
-  s := public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
-    pg_temp.h('nc-d3'), pg_temp.h('nc-u3'), pg_temp.k(12), pg_temp.nn(), now() - interval '301 seconds');
+  s := (select t.status from public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
+    pg_temp.h('nc-d3'), pg_temp.h('nc-u3'), pg_temp.k(12), pg_temp.nn(), now() - interval '301 seconds') t);
   if s <> 'request.stale' then raise exception 'FAIL start_ts_old_stale (%)', s; end if;
-  s := public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
-    pg_temp.h('nc-d4'), pg_temp.h('nc-u4'), pg_temp.k(12), pg_temp.nn(), now() + interval '301 seconds');
+  s := (select t.status from public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
+    pg_temp.h('nc-d4'), pg_temp.h('nc-u4'), pg_temp.k(12), pg_temp.nn(), now() + interval '301 seconds') t);
   if s <> 'request.stale' then raise exception 'FAIL start_ts_future_stale (%)', s; end if;
   select * into r from public.pc_login_consume(pg_temp.h('nc-d1'), pg_temp.rh(), pg_temp.k(12), pg_temp.nn(),
     now() - interval '301 seconds');
   if r.status <> 'request.stale' then raise exception 'FAIL consume_ts_stale (%)', r; end if;
-  s := public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
-    pg_temp.h('nc-d5'), pg_temp.h('nc-u5'), pg_temp.k(12), null, now());
+  s := (select t.status from public.pc_login_start(pg_temp.pc(12), pg_temp.k(12), 'N',
+    pg_temp.h('nc-d5'), pg_temp.h('nc-u5'), pg_temp.k(12), null, now()) t);
   if s <> 'request.stale' then raise exception 'FAIL start_no_nonce_refused (%)', s; end if;
   if (select count(*) from public.pc_login_codes where pc_id = pg_temp.pc(12)) <> 1 then
     raise exception 'FAIL freshness_refused_no_row';
@@ -587,11 +587,11 @@ do $$ declare n bytea := pg_temp.nn(); s text; r record; begin
 end $$;
 reset role;
 -- Replay across transactions (the nonce row is committed).
-select public.pc_login_start(pg_temp.pc(13), pg_temp.k(13), 'N',
-  pg_temp.h('nc2-d1'), pg_temp.h('nc2-u1'), pg_temp.k(13), '\x000102030405060708090a0b0c0d0e0f', now()) \g /dev/null
+select (select t.status from public.pc_login_start(pg_temp.pc(13), pg_temp.k(13), 'N',
+  pg_temp.h('nc2-d1'), pg_temp.h('nc2-u1'), pg_temp.k(13), '\x000102030405060708090a0b0c0d0e0f', now()) t) \g /dev/null
 do $$ begin
-  if public.pc_login_start(pg_temp.pc(13), pg_temp.k(13), 'N',
-       pg_temp.h('nc2-d2'), pg_temp.h('nc2-u2'), pg_temp.k(13), '\x000102030405060708090a0b0c0d0e0f', now())
+  if (select t.status from public.pc_login_start(pg_temp.pc(13), pg_temp.k(13), 'N',
+       pg_temp.h('nc2-d2'), pg_temp.h('nc2-u2'), pg_temp.k(13), '\x000102030405060708090a0b0c0d0e0f', now()) t)
      <> 'nonce.replay' then
     raise exception 'FAIL nonce_replay_next_tx';
   end if;
@@ -788,10 +788,10 @@ reset role;
 -- E3-5d: nonce longer than 32 bytes is refused (Edge limit mirrored in SQL).
 set role service_role;
 do $$ begin
-  if public.pc_login_start(pg_temp.pc(21), pg_temp.k(21), 'N', pg_temp.h('n33-d'), pg_temp.h('N33-U'),
-       pg_temp.k(21), decode(repeat('ab', 33), 'hex'), now()) <> 'request.stale'
-     or public.pc_login_start(pg_temp.pc(21), pg_temp.k(21), 'N', pg_temp.h('n32-d'), pg_temp.h('N32-U'),
-       pg_temp.k(21), decode(repeat('ab', 32), 'hex'), now()) <> 'ok' then
+  if (select t.status from public.pc_login_start(pg_temp.pc(21), pg_temp.k(21), 'N', pg_temp.h('n33-d'), pg_temp.h('N33-U'),
+       pg_temp.k(21), decode(repeat('ab', 33), 'hex'), now()) t) <> 'request.stale'
+     or (select t.status from public.pc_login_start(pg_temp.pc(21), pg_temp.k(21), 'N', pg_temp.h('n32-d'), pg_temp.h('N32-U'),
+       pg_temp.k(21), decode(repeat('ab', 32), 'hex'), now()) t) <> 'ok' then
     raise exception 'FAIL nonce_max_32_bytes';
   end if;
   insert into _results values ('nonce_max_32_bytes');
