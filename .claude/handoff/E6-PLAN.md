@@ -500,3 +500,9 @@ SQL 312/312 (52_describe_rebind 20, race 10), TS 84/84. Хвосты:
 - НУЖНО РЕШЕНИЕ: при consume перепривязки другие живые коды того же ПК остаются действующими (второй одобренный код может перепривязать ПК к своему аккаунту). Аннулировать их при consume? — отдельная задача, security-auditor + владелец.
 Решение владельца 2026-11-29: docs/API.md внесён главной сессией. Аннулирование кодов — отдельная задача:
 - SEC-CODES-REVOKE (анализ security-auditor → блок code-architect → backend-developer → QA): при успешном consume аннулировать остальные живые коды того же ПК (pc_login_codes), чтобы второй одобренный код не мог перепривязать ПК. Учесть гонку двух consume, неразличимость code.invalid, тесты в 50/52 и race_tests.
+
+### SEC-CODES-REVOKE — ВЕРДИКТ (security-auditor, 2026-11-29)
+Угроза Low/Medium (дыра: перепривязка тем же ключом — одобренный код B после consume A уводит ПК к approver B). Рекомендация: (a) обязательно.
+Условия для BE-3: в pc_login_consume на пути ok, после проверок привязки (~:425) и до pc_issue_refresh, под тем же pc_lock: `update pc_login_codes set expires_at = now() where pc_id = c.pc_id and id <> c.id and consumed_at is null and expires_at > now();`. Не гасить на pcs.limit/pending/slow_down/code.invalid. Новых статусов нет, порядок блокировок (pc_lock → строка кода) не менять. Новая миграция create or replace, гранты сохранить, комментарий :323-328 обновить. docs/API.md (pc-login-consume): «успех аннулирует прочие коды ПК» — вносит главная сессия.
+Тесты: 50 — A,B одобрены разными, consume A ok → consume/describe/approve B = code.invalid, ПК у approver A, refresh жив; pcs.limit на A → B жив; коды другого pc_id не затронуты. 52 — describe погашенного = как истёкший. race_tests — race_two_codes: N параллельных consume A и B → ровно один ok, одна строка my_pcs, одна семья refresh.
+НУЖНО РЕШЕНИЕ: добавить ли (b) — start гасит прежние живые коды ПК (один живой код; минус — ложные code.invalid при повторном QR).
