@@ -555,6 +555,167 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
         }
     }
 
+    /// <summary>Register / Unregister of a transaction backed by the real Settings → Apps entry code, on a test key under HKCU.</summary>
+    [SupportedOSPlatform("windows")]
+    private sealed class UninstallEntryServices(string keyPath, string root, string self) : IInstallServices
+    {
+        public bool FailStart { get; set; }
+
+        public void StopAll()
+        {
+        }
+
+        public void StartBack()
+        {
+        }
+
+        public RegistrationSnapshot Registration() => new(false, false, false);
+
+        public void Register() => UninstallRegistration.Write(Microsoft.Win32.Registry.CurrentUser, keyPath, root, "1.2.3", self, TextWriter.Null);
+
+        public void Unregister(RegistrationSnapshot before)
+        {
+            if (!before.Service)
+            {
+                UninstallRegistration.Remove(Microsoft.Win32.Registry.CurrentUser, keyPath, root, self, TextWriter.Null);
+            }
+        }
+
+        public void Start()
+        {
+            if (FailStart)
+            {
+                throw new InvalidOperationException("does not start");
+            }
+        }
+
+        public void Stop()
+        {
+        }
+
+        public string? HealthProblem() => null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private (string KeyPath, string Root, string Self, FakeInstallFs Fs, string Staging) UninstallEntryFixture()
+    {
+        var keyPath = @"Software\NexusPC-t5test-" + Guid.NewGuid().ToString("N");
+        var root = TempFolder();
+        var source = TempFolder();
+        var self = Path.Combine(source, "setup-under-test.exe");
+        File.WriteAllBytes(self, [0x4D, 0x5A, 1, 2, 3]);
+        var fs = new FakeInstallFs();
+        var txRoot = TestPaths.Abs("/pf/NexusPC");
+        var staging = Path.Join(txRoot, ".staging-0123456789abcdef0123456789abcdef");
+        foreach (var part in SetupPlan.Parts)
+        {
+            fs.Dirs[Path.Join(staging, part)] = "new-" + part;
+        }
+        return (keyPath, root, self, fs, staging);
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void Uninstall_entry_and_installer_copy_are_written_in_the_transaction_and_removed_by_uninstall()
+    {
+        if (!Elevated() || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var (keyPath, root, self, fs, staging) = UninstallEntryFixture();
+        try
+        {
+            var services = new UninstallEntryServices(keyPath, root, self);
+            var outcome = new InstallTransaction(fs, services, TestPaths.Abs("/pf/NexusPC"), TextWriter.Null).Run(staging, SetupPlan.Parts, services.Register);
+            Assert.Equal(TransactionResult.Committed, outcome.Result);
+
+            var copy = SetupPlan.InstalledSetupExe(root);
+            Assert.Equal(File.ReadAllBytes(self), File.ReadAllBytes(copy));
+            Assert.False(File.Exists(copy + ".new"));
+            var access = new FileInfo(copy).GetAccessControl();
+            Assert.True(access.AreAccessRulesProtected, "the installer copy must not inherit access from its folder");
+            Assert.Equal(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), access.GetOwner(typeof(SecurityIdentifier)));
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            foreach (System.Security.AccessControl.FileSystemAccessRule rule in access.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (rule.IdentityReference.Equals(users))
+                {
+                    Assert.Equal(System.Security.AccessControl.FileSystemRights.ReadAndExecute, rule.FileSystemRights & ~System.Security.AccessControl.FileSystemRights.Synchronize);
+                }
+            }
+
+            using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath))
+            {
+                Assert.NotNull(key);
+                Assert.Equal("Nexus PC", key.GetValue("DisplayName"));
+                Assert.Equal("1.2.3", key.GetValue("DisplayVersion"));
+                Assert.Equal("\"" + copy + "\" --uninstall", key.GetValue("UninstallString"));
+                Assert.Equal(1, key.GetValue("NoModify"));
+                Assert.Equal(Microsoft.Win32.RegistryValueKind.DWord, key.GetValueKind("NoRepair"));
+            }
+
+            // Written again (an update, or a rollback of one): idempotent.
+            services.Register();
+
+            UninstallRegistration.Remove(Microsoft.Win32.Registry.CurrentUser, keyPath, root, self, TextWriter.Null);
+            Assert.Null(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath));
+            Assert.False(File.Exists(copy));
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+        }
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void Rollback_of_a_first_installation_removes_the_uninstall_entry_and_the_installer_copy()
+    {
+        if (!Elevated() || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var (keyPath, root, self, fs, staging) = UninstallEntryFixture();
+        try
+        {
+            var services = new UninstallEntryServices(keyPath, root, self) { FailStart = true };
+            var outcome = new InstallTransaction(fs, services, TestPaths.Abs("/pf/NexusPC"), TextWriter.Null).Run(staging, SetupPlan.Parts, services.Register);
+            Assert.Equal(TransactionResult.RolledBack, outcome.Result);
+            Assert.Null(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath));
+            Assert.False(File.Exists(SetupPlan.InstalledSetupExe(root)));
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+        }
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void Removing_from_the_installer_copy_itself_keeps_the_running_file()
+    {
+        if (!Elevated() || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var keyPath = @"Software\NexusPC-t5test-" + Guid.NewGuid().ToString("N");
+        var root = TempFolder();
+        var copy = SetupPlan.InstalledSetupExe(root);
+        File.WriteAllBytes(copy, [0x4D, 0x5A]);
+        try
+        {
+            UninstallRegistration.Write(Microsoft.Win32.Registry.CurrentUser, keyPath, root, "1.0", copy, TextWriter.Null); // self = the copy: not copied over itself
+            Assert.NotNull(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath));
+            UninstallRegistration.Remove(Microsoft.Win32.Registry.CurrentUser, keyPath, root, copy, TextWriter.Null);
+            Assert.Null(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath));
+            Assert.True(File.Exists(copy), "the running copy is left for the removal at restart");
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+        }
+    }
+
     public void Dispose()
     {
         foreach (var path in _cleanup.Where(Directory.Exists))

@@ -204,17 +204,10 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
             ? "Journal: committed; staging, old folders and journal removed"
             : "Journal: committed; left for the next run to remove: " + string.Join(", ", left));
 
-        if (!options.NoTray)
+        if (!options.NoTray && !options.DeferTray)
         {
             ui.Stage(SetupStage.Tray);
-            Step("Запускаю Nexus PC в трее и включаю автозапуск", () =>
-            {
-                using (var run = Registry.CurrentUser.CreateSubKey(SetupPlan.RunKey))
-                {
-                    run.SetValue(SetupPlan.RunValue, $"\"{SetupPlan.TrayExe(Root)}\"");
-                }
-                StartTray();
-            });
+            Step("Запускаю Nexus PC в трее и включаю автозапуск", () => FinishTray(start: true));
         }
 
         CheckNetworks();
@@ -226,6 +219,36 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
             ? "Дальше: значок «N» у часов → «Подключить iPhone…» и отсканируйте QR-код в приложении Nexus PC."
             : "iPhone подключится сам. Если приложение было открыто — потяните главный экран вниз.");
         return 0;
+    }
+
+    /// <summary>
+    /// Autostart at sign-in, and the tray started now when <paramref name="start"/> (through Explorer, normal rights).
+    /// The installation's own tray step; the wizard calls it after its last page instead (<see cref="SetupOptions.DeferTray"/>).
+    /// </summary>
+    internal void FinishTray(bool start)
+    {
+        using (var run = Registry.CurrentUser.CreateSubKey(SetupPlan.RunKey))
+        {
+            run.SetValue(SetupPlan.RunValue, $"\"{SetupPlan.TrayExe(Root)}\"");
+        }
+        if (start)
+        {
+            StartTray();
+        }
+    }
+
+    /// <summary>Installed version (null: not installed) and the version in this installer, for the wizard's first page. Reads only.</summary>
+    internal static (string? Installed, string Packaged) Versions(System.Reflection.Assembly package)
+    {
+        var agentExe = SetupPlan.AgentExe(SetupPlan.InstallRoot(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)));
+        var installed = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] : null;
+        var stream = package.GetManifestResourceStream("payload.zip");
+        if (stream is null)
+        {
+            return (installed, "dev");
+        }
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        return (installed, ReadVersion(zip));
     }
 
     private int Uninstall()
@@ -268,13 +291,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
                 File.Delete(shortcut);
             }
         });
-        Step("Удаляю файлы программы", () => Retry(() =>
-        {
-            if (Directory.Exists(Root))
-            {
-                Directory.Delete(Root, recursive: true);
-            }
-        }));
+        Step("Удаляю файлы программы", () => Retry(DeleteInstallRoot));
         if (options.Purge)
         {
             Step("Удаляю данные (сопряжения, автоматизации, историю) и сертификат", () =>
@@ -303,10 +320,52 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
                 }
             }
         }
+        // Last: while anything above failed, Settings → Apps still offers the removal again.
+        Step("Удаляю Nexus PC из списка «Параметры → Приложения»", RemoveUninstallEntry);
         Say("Драйвер PawnIO не удаляется: им могут пользоваться другие программы. Удалить: Параметры → Приложения → PawnIO.");
         Say("Готово.");
         return 0;
     }
+
+    /// <summary>
+    /// Program Files\NexusPC with everything inside. Run from Settings → Apps, this process is the installer copy in that
+    /// folder and cannot delete its own file: everything else goes now, the copy and the empty folder when Windows restarts.
+    /// </summary>
+    private void DeleteInstallRoot()
+    {
+        if (!Directory.Exists(Root))
+        {
+            return;
+        }
+        var self = Environment.ProcessPath;
+        if (self is null || !SetupPlan.IsInside(self, Root))
+        {
+            Directory.Delete(Root, recursive: true);
+            return;
+        }
+        foreach (var directory in Directory.GetDirectories(Root))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        foreach (var file in Directory.GetFiles(Root).Where(f => !string.Equals(f, self, StringComparison.OrdinalIgnoreCase)))
+        {
+            File.Delete(file);
+        }
+        AtomicMove.DeleteAfterRestart(self);
+        AtomicMove.DeleteAfterRestart(Root); // after the file: Windows removes them in this order
+        log.WriteLine($"Running from {self}: it and {Root} are removed when Windows restarts");
+    }
+
+    /// <summary>Stage U4 (inside the transaction): installer copy and Settings → Apps entry (<see cref="UninstallRegistration.Write"/>).</summary>
+    private void RegisterUninstallEntry()
+    {
+        var agentExe = SetupPlan.AgentExe(Root);
+        var version = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] ?? "" : "";
+        UninstallRegistration.Write(Registry.LocalMachine, SetupPlan.UninstallKey, Root, version,
+            Environment.ProcessPath ?? throw new InvalidOperationException("installer path unknown"), log);
+    }
+
+    private void RemoveUninstallEntry() => UninstallRegistration.Remove(Registry.LocalMachine, SetupPlan.UninstallKey, Root, Environment.ProcessPath, log);
 
     /// <summary>"Nexus PC" in the Start menu (to start the tray by hand), via the Windows Script Host shell object.</summary>
     private void CreateStartMenuShortcut()
@@ -722,6 +781,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
         RemoveLegacyFirewallRule();
         Must(SetupPlan.FirewallAdd(_system32, agentExe));
         CreateStartMenuShortcut();
+        RegisterUninstallEntry();
     }
 
     /// <summary>
@@ -764,6 +824,11 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
         if (!before.Shortcut && File.Exists(shortcut))
         {
             File.Delete(shortcut);
+        }
+        if (!before.Service)
+        {
+            // The entry and the installer copy belong to the registration of the service: no service before, so this run added them.
+            RemoveUninstallEntry();
         }
         log.WriteLine($"First installation rolled back; removed only what it added (service {!before.Service}, firewall rule {!before.FirewallRule}, Start menu entry {!before.Shortcut}); data kept");
     }
@@ -983,4 +1048,73 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
     }
 
     private int Fail(SetupFailure failure, string text, int code) => InstallSteps.Fail(ui, log, failure, text, code);
+}
+
+/// <summary>
+/// The Settings → Apps entry of Nexus PC and the installer copy it runs. Hive and key are parameters only so the Windows
+/// tests can use a key of their own; the installer always passes HKLM and <see cref="SetupPlan.UninstallKey"/>.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal static class UninstallRegistration
+{
+    /// <summary>
+    /// A copy of <paramref name="self"/> as root\NexusPC-Setup.exe (skipped when this process is that copy), with the same
+    /// protected access as the installed folders, put in place by rename; then the entry pointing at it. Idempotent: a
+    /// rollback of a first installation removes both (<see cref="Remove"/>), a rollback of an update writes them again for
+    /// the restored version.
+    /// </summary>
+    public static void Write(RegistryKey hive, string keyPath, string root, string version, string self, TextWriter log)
+    {
+        var copy = SetupPlan.InstalledSetupExe(root);
+        if (!IsSelf(self, copy))
+        {
+            var fs = new WindowsInstallFileSystem();
+            var temp = copy + ".new";
+            fs.CheckObject(copy); // B-3: never write through a link or into a file someone else owns
+            fs.CheckObject(temp);
+            File.Delete(temp);
+            File.Copy(self, temp);
+            new FileInfo(temp).SetAccessControl(InstalledFileSecurity());
+            File.Move(temp, copy, overwrite: true);
+        }
+        using var key = hive.CreateSubKey(keyPath, writable: true);
+        foreach (var value in SetupPlan.UninstallEntry(root, version))
+        {
+            if (value.Value is int number)
+            {
+                key.SetValue(value.Name, number, RegistryValueKind.DWord);
+            }
+            else
+            {
+                key.SetValue(value.Name, (string)value.Value, RegistryValueKind.String);
+            }
+        }
+        log.WriteLine($"Uninstall entry written: {keyPath} ({version}), installer copy {copy}");
+    }
+
+    /// <summary>The entry, then the installer copy (unless this process is that copy: the uninstall removes it at restart).</summary>
+    public static void Remove(RegistryKey hive, string keyPath, string root, string? self, TextWriter log)
+    {
+        hive.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+        var copy = SetupPlan.InstalledSetupExe(root);
+        if (File.Exists(copy) && (self is null || !IsSelf(self, copy)))
+        {
+            File.Delete(copy);
+        }
+        log.WriteLine("Uninstall entry removed: " + keyPath);
+    }
+
+    private static bool IsSelf(string self, string copy) => string.Equals(Path.GetFullPath(self), Path.GetFullPath(copy), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The access <see cref="WindowsInstallFileSystem.ProtectInstalled"/> gives the installed folders, for one file.</summary>
+    internal static FileSecurity InstalledFileSecurity()
+    {
+        var security = new FileSecurity();
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+        return security;
+    }
 }

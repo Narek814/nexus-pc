@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SetupTitle" xml:space="preserve">
+    <value>Установка Nexus PC</value>
+  </data>
+  <data name="SetupStepOf" xml:space="preserve">
+    <value>Шаг {0} из {1}: {2}</value>
+  </data>
+  <data name="SetupWelcomeStep" xml:space="preserve">
+    <value>Приветствие</value>
+  </data>
+  <data name="SetupWelcome" xml:space="preserve">
+    <value>Nexus PC позволяет управлять этим ПК с iPhone в домашней сети.</value>
+  </data>
+  <data name="SetupWelcomeUpdate" xml:space="preserve">
+    <value>Nexus PC {0} будет обновлён до {1}. Подключённые устройства, автоматизации и настройки сохранятся.</value>
+  </data>
+  <data name="SetupLicensesStep" xml:space="preserve">
+    <value>Лицензии</value>
+  </data>
+  <data name="SetupLicenseAccept" xml:space="preserve">
+    <value>Я принимаю условия лицензии</value>
+  </data>
+  <data name="SetupThirdParty" xml:space="preserve">
+    <value>В Nexus PC входят эти компоненты. Их лицензии и ссылки на исходный код:</value>
+  </data>
+  <data name="SetupContentsStep" xml:space="preserve">
+    <value>Что будет установлено</value>
+  </data>
+  <data name="SetupItemApp" xml:space="preserve">
+    <value>Nexus PC — фоновая служба и значок N у часов</value>
+  </data>
+  <data name="SetupItemFirewall" xml:space="preserve">
+    <value>Правило брандмауэра Windows: подключения только из домашней (частной) сети</value>
+  </data>
+  <data name="SetupItemOpenRgb" xml:space="preserve">
+    <value>OpenRGB — управление подсветкой</value>
+  </data>
+  <data name="SetupItemPawnIo" xml:space="preserve">
+    <value>Драйвер PawnIO — температура процессора, подсветка платы и памяти</value>
+  </data>
+  <data name="SetupItemStartMenu" xml:space="preserve">
+    <value>Ярлык в меню «Пуск» и запуск при входе в Windows</value>
+  </data>
+  <data name="SetupFolder" xml:space="preserve">
+    <value>Папка: {0}</value>
+  </data>
+  <data name="SetupAdminNote" xml:space="preserve">
+    <value>Nexus PC устанавливается для всех, кто пользуется этим ПК.</value>
+  </data>
+  <data name="SetupInstall" xml:space="preserve">
+    <value>Установить</value>
+  </data>
+  <data name="SetupInstalling" xml:space="preserve">
+    <value>Установка…</value>
+  </data>
+  <data name="SetupStageFiles" xml:space="preserve">
+    <value>Проверка файлов…</value>
+  </data>
+  <data name="SetupStageService" xml:space="preserve">
+    <value>Настройка Nexus PC…</value>
+  </data>
+  <data name="SetupStagePawnIo" xml:space="preserve">
+    <value>Установка драйвера PawnIO…</value>
+  </data>
+  <data name="SetupStageTray" xml:space="preserve">
+    <value>Запуск Nexus PC…</value>
+  </data>
+  <data name="SetupNetworkStep" xml:space="preserve">
+    <value>Домашняя сеть</value>
+  </data>
+  <data name="SetupNetworkBody" xml:space="preserve">
+    <value>Windows считает эти сети общественными. В них iPhone не сможет подключиться к ПК.</value>
+  </data>
+  <data name="SetupNetworkItem" xml:space="preserve">
+    <value>{0} — моя домашняя сеть, сделать её частной</value>
+  </data>
+  <data name="SetupNetworkHint" xml:space="preserve">
+    <value>В кафе и других чужих сетях оставляйте «Общественная» — там ПК закрыт для подключений.</value>
+  </data>
+  <data name="SetupNetworkFailed" xml:space="preserve">
+    <value>Не удалось изменить тип сети. Измените его в «Параметры Windows» → «Сеть и Интернет».</value>
+  </data>
+  <data name="SetupDoneStep" xml:space="preserve">
+    <value>Готово</value>
+  </data>
+  <data name="SetupDone" xml:space="preserve">
+    <value>Nexus PC установлен.</value>
+  </data>
+  <data name="SetupDoneNext" xml:space="preserve">
+    <value>Дальше: на iPhone откройте Nexus PC и нажмите «Подключить ПК». На этом ПК нажмите значок N у часов → «Подключить iPhone».</value>
+  </data>
+  <data name="SetupLaunch" xml:space="preserve">
+    <value>Запустить Nexus PC</value>
+  </data>
+  <data name="SetupBack" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="SetupNext" xml:space="preserve">
+    <value>Далее</value>
+  </data>
+  <data name="SetupCancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="SetupFinish" xml:space="preserve">
+    <value>Готово</value>
+  </data>
+  <data name="SetupClose" xml:space="preserve">
+    <value>Закрыть</value>
+  </data>
+  <data name="SetupOpenLog" xml:space="preserve">
+    <value>Открыть журнал</value>
+  </data>
+  <data name="SetupCancelConfirm" xml:space="preserve">
+    <value>Прервать установку? На этом ПК ничего не изменится.</value>
+  </data>
+  <data name="SetupUninstallConfirm" xml:space="preserve">
+    <value>Удалить Nexus PC с этого ПК? iPhone больше не сможет к нему подключаться.</value>
+  </data>
+  <data name="SetupUninstallPurge" xml:space="preserve">
+    <value>Удалить также подключённые устройства, автоматизации и историю</value>
+  </data>
+  <data name="SetupWindowsOnly" xml:space="preserve">
+    <value>Установщик работает только в Windows.</value>
+  </data>
+  <data name="SetupFailedRolledBack" xml:space="preserve">
+    <value>Установка не завершилась. Всё возвращено как было. Перезагрузите ПК и запустите установщик ещё раз.</value>
+  </data>
+  <data name="SetupFailedRolledBackUpdate" xml:space="preserve">
+    <value>Обновление не завершилось. Предыдущая версия восстановлена и работает. Перезагрузите ПК и запустите установщик ещё раз.</value>
+  </data>
+  <data name="SetupFailedFileBusy" xml:space="preserve">
+    <value>Файл Nexus PC занят другой программой. Перезагрузите ПК и запустите установщик ещё раз.</value>
+  </data>
+  <data name="SetupFailedDataFolder" xml:space="preserve">
+    <value>Доступ к папке данных Nexus PC настроен неправильно, поэтому установка остановлена, чтобы защитить данные. Инструкция на сайте: {SUPPORT_URL}</value>
+  </data>
+  <data name="SetupFailedRecovery" xml:space="preserve">
+    <value>Установку не удалось ни завершить, ни отменить автоматически. Не удаляйте папку Nexus PC; инструкция: {SUPPORT_URL}.</value>
+  </data>
+  <data name="SetupFailedUnsafePath" xml:space="preserve">
+    <value>Nexus PC нельзя установить в эту папку: её права доступа небезопасны.</value>
+  </data>
+  <data name="SetupFailedPackage" xml:space="preserve">
+    <value>Файл установщика повреждён. Скачайте его заново: {DOWNLOAD_URL}</value>
+  </data>
+  <data name="SetupFailedGeneric" xml:space="preserve">
+    <value>Установка не удалась. Если повторяется — нажмите «Открыть журнал» и пришлите файл в поддержку.</value>
+  </data>
+  <data name="SetupPawnIoSkipped" xml:space="preserve">
+    <value>Драйвер PawnIO не установлен. Nexus PC работает, но температура процессора и часть подсветки будут недоступны.</value>
+  </data>
+  <data name="SetupUninstallTitle" xml:space="preserve">
+    <value>Удаление Nexus PC</value>
+  </data>
+  <data name="SetupRemove" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="SetupUninstalling" xml:space="preserve">
+    <value>Удаление Nexus PC…</value>
+  </data>
+  <data name="SetupUninstallDone" xml:space="preserve">
+    <value>Nexus PC удалён.</value>
+  </data>
+  <data name="SetupUninstallAfterRestart" xml:space="preserve">
+    <value>Последние файлы будут удалены после перезагрузки ПК.</value>
+  </data>
+  <data name="SetupUninstallPawnIoKept" xml:space="preserve">
+    <value>Драйвер PawnIO оставлен: им могут пользоваться другие программы. Его можно удалить в «Параметры» → «Приложения».</value>
+  </data>
+  <data name="SetupUninstallFailed" xml:space="preserve">
+    <value>Nexus PC не удалось удалить полностью. Перезагрузите ПК и попробуйте ещё раз. Если повторяется — нажмите «Открыть журнал» и пришлите файл в поддержку.</value>
+  </data>
+  <data name="SetupUninstallBlocked" xml:space="preserve">
+    <value>Nexus PC не удалён: восстановление папки данных Nexus PC не завершено. Ничего не изменено. Инструкция: {SUPPORT_URL}.</value>
+  </data>
+</root>

@@ -1,8 +1,11 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace Nexus.Setup;
 
-internal static class Program
+[SupportedOSPlatform("windows")]
+internal static partial class Program
 {
     private const string Usage = """
         NexusPC-Setup.exe                установить или обновить Nexus PC
@@ -20,44 +23,120 @@ internal static class Program
         Коды выхода: docs/SETUP.md, «Коды выхода установщика».
         """;
 
+    private const uint LoadLibrarySearchSystem32 = 0x800;
+    private const int AttachParentProcess = -1;
+
+    internal static string LogPath { get; } = Path.Combine(Path.GetTempPath(), "NexusPC-Setup.log");
+
+    [STAThread]
     public static int Main(string[] args)
     {
-        Console.OutputEncoding = Encoding.UTF8;
-        Console.InputEncoding = Encoding.UTF8;
-        if (SetupOptions.Parse(args) is not { } options)
+        // T6: every DLL this process loads by name comes from System32 only (not the Downloads folder next to the exe).
+        _ = SetDefaultDllDirectories(LoadLibrarySearchSystem32);
+        var options = SetupOptions.Parse(args);
+        var launch = SetupPlan.LaunchFor(options);
+        if (launch == SetupLaunch.InvalidArguments || options is null)
         {
-            Console.WriteLine(Usage);
-            return 1;
-        }
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.WriteLine("Установщик работает только в Windows.");
+            if (AttachToParentConsole())
+            {
+                Console.WriteLine();
+                Console.WriteLine(Usage);
+            }
+            else
+            {
+                MessageBox.Show(Usage, "NexusPC-Setup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
             return 1;
         }
 
-        var logPath = Path.Combine(Path.GetTempPath(), "NexusPC-Setup.log");
-        using var log = new StreamWriter(logPath, append: false, Encoding.UTF8) { AutoFlush = true };
+        using var log = new StreamWriter(LogPath, append: false, Encoding.UTF8) { AutoFlush = true };
+        if (launch == SetupLaunch.Console)
+        {
+            return RunInConsole(options, log);
+        }
+
+        // The engine thread and the window thread both write to the log.
+        var shared = TextWriter.Synchronized(log);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        // A window error is written to the log; the installer thread and its transaction go on (and roll back by themselves).
+        Application.ThreadException += (_, e) => LogSafely(shared, "Window error: " + e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => LogSafely(shared, "Unhandled: " + e.ExceptionObject);
+        ApplicationConfiguration.Initialize();
+        if (launch == SetupLaunch.UninstallWindow)
+        {
+            using var removal = new UninstallForm(options, shared);
+            Application.Run(removal);
+            return removal.ExitCode;
+        }
+        using var wizard = new WizardForm(options, shared);
+        Application.Run(wizard);
+        return wizard.ExitCode;
+    }
+
+    /// <summary>
+    /// --quiet and --datadir-*: no window. Texts go to the console the exe was started from (CI, an administrator command
+    /// prompt); started without one, only to the log. The exit code is the return value.
+    /// </summary>
+    private static int RunInConsole(SetupOptions options, StreamWriter log)
+    {
+        var attached = AttachToParentConsole();
+        TextWriter output = attached ? Console.Out : TextWriter.Null;
+        TextReader input = attached ? Console.In : TextReader.Null;
+        if (attached)
+        {
+            output.WriteLine();
+        }
         int code;
         try
         {
-            code = new Installer(options, log, new ConsoleUi(options.Quiet), typeof(Program).Assembly).Run();
+            code = new Installer(options, log, new ConsoleUi(options.Quiet, input, output), typeof(Program).Assembly).Run();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            Console.WriteLine();
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine("Ошибка: " + ex.Message);
-            Console.ResetColor();
-            Console.WriteLine("Подробности: " + logPath + " — пришлите этот файл, если не получается.");
+            output.WriteLine();
+            output.WriteLine("Ошибка: " + ex.Message);
+            output.WriteLine("Подробности: " + LogPath + " — пришлите этот файл, если не получается.");
             log.WriteLine(ex.ToString());
             code = 5;
         }
-        if (!options.Quiet)
-        {
-            Console.WriteLine();
-            Console.Write("Нажмите Enter, чтобы закрыть окно.");
-            Console.ReadLine();
-        }
         return code;
     }
+
+    private static bool AttachToParentConsole()
+    {
+        if (!AttachConsole(AttachParentProcess))
+        {
+            return false;
+        }
+        try
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            Console.InputEncoding = Encoding.UTF8;
+        }
+        catch (IOException)
+        {
+            // Redirected or an old console: the default encoding stays.
+        }
+        return true;
+    }
+
+    internal static void LogSafely(TextWriter log, string text)
+    {
+        try
+        {
+            log.WriteLine(text);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // nowhere else to write it
+        }
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetDefaultDllDirectories(uint directoryFlags);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachConsole(int processId);
 }

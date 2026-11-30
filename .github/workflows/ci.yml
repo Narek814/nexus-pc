@@ -189,8 +189,14 @@ jobs:
           function Running { (Get-Service NexusPCAgent -ErrorAction SilentlyContinue).Status -eq 'Running' }
           function Listening { for ($i = 0; $i -lt 30; $i++) { if (Get-NetTCPConnection -LocalPort 47800 -State Listen -ErrorAction SilentlyContinue) { return $true }; Start-Sleep 1 }; $false }
           $agent = "$env:ProgramFiles\NexusPC\Agent\Nexus.Agent.exe"
+          function Setup([string[]]$arguments) { $p = Start-Process -FilePath .\out\NexusPC-Setup.exe -ArgumentList $arguments -Wait -PassThru -NoNewWindow; $p.ExitCode }
+          $uninstallKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusPC"
+          $setupCopy = "$env:ProgramFiles\NexusPC\NexusPC-Setup.exe"
 
-          & .\out\NexusPC-Setup.exe --quiet --no-tray; Check ($LASTEXITCODE -eq 0) "fresh install exit code"
+          Check ((Setup @('--quiet', '--no-tray')) -eq 0) "fresh install exit code"
+          Check (Test-Path $uninstallKey) "Uninstall registry key created"
+          Check ((Get-ItemProperty $uninstallKey).UninstallString -eq "`"$setupCopy`" --uninstall") "UninstallString points to the setup copy"
+          Check (Test-Path $setupCopy) "setup copy in Program Files"
           Check (Running) "service running"
           Check (Listening) "agent listens on 47800"
           & $agent status; Check ($LASTEXITCODE -eq 0) "agent answers the admin pipe"
@@ -235,7 +241,7 @@ jobs:
           $leftover = Start-Process -FilePath $agent -ArgumentList pair -PassThru -WindowStyle Hidden
           Start-Sleep 3
           Check (-not $leftover.HasExited) "leftover 'Nexus.Agent.exe pair' is running before the upgrade"
-          & .\out\NexusPC-Setup.exe --quiet --no-tray; Check ($LASTEXITCODE -eq 0) "upgrade over itself while a leftover agent process runs"
+          Check ((Setup @('--quiet', '--no-tray')) -eq 0) "upgrade over itself while a leftover agent process runs"
           Check (Running) "service running after upgrade"
           Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'Staging:', 'Unpacked into', 'PawnIO process', 'PawnIO', 'Journal:', 'Health:', 'Rolled back', 'Recovery of earlier runs' -SimpleMatch
           Check ($null -ne (Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'Journal: committed' -SimpleMatch)) "setup log has 'Journal: committed' after upgrade"
@@ -244,7 +250,9 @@ jobs:
           Check (@(Get-NetFirewallRule -DisplayName "Nexus PC Agent").Count -eq 1) "still exactly one firewall rule"
           Check (Test-Path "$env:ProgramData\NexusPC") "data kept"
 
-          & .\out\NexusPC-Setup.exe --uninstall --quiet; Check ($LASTEXITCODE -eq 0) "uninstall exit code"
+          Check ((Setup @('--uninstall', '--quiet')) -eq 0) "uninstall exit code"
+          Check (-not (Test-Path $uninstallKey)) "Uninstall registry key removed"
+          Check (-not (Test-Path $setupCopy)) "setup copy removed"
           Check (-not (Get-Service NexusPCAgent -ErrorAction SilentlyContinue)) "service removed"
           Check (-not (Get-Process OpenRGB -ErrorAction SilentlyContinue | Where-Object Path -like "$env:ProgramFiles\NexusPC\*")) "bundled OpenRGB stopped"
           Check (-not (Test-Path "$env:ProgramFiles\NexusPC")) "program files removed"
@@ -252,8 +260,8 @@ jobs:
           Check (-not (Get-NetFirewallRule -DisplayName "Nexus PC Agent" -ErrorAction SilentlyContinue)) "firewall rule removed"
           Check (Test-Path "$env:ProgramData\NexusPC") "data kept after uninstall"
 
-          & .\out\NexusPC-Setup.exe --quiet --no-tray; Check ($LASTEXITCODE -eq 0) "reinstall"
-          & .\out\NexusPC-Setup.exe --purge --quiet; Check ($LASTEXITCODE -eq 0) "purge exit code"
+          Check ((Setup @('--quiet', '--no-tray')) -eq 0) "reinstall"
+          Check ((Setup @('--purge', '--quiet')) -eq 0) "purge exit code"
           Check (-not (Test-Path "$env:ProgramData\NexusPC")) "data removed by purge"
           Check (-not (Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -like 'CN=Nexus PC Agent *')) "certificate removed by purge"
       - name: H.264 encoder on this Windows (prints what the encoder produced, or why it is unavailable)

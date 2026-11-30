@@ -22,7 +22,6 @@
     <ProjectReference Include="..\Nexus.Agent\Nexus.Agent.csproj" />
     <ProjectReference Include="..\Nexus.DevClient\Nexus.DevClient.csproj" />
     <ProjectReference Include="..\Nexus.RGB\Nexus.RGB.csproj" />
-    <ProjectReference Include="..\Nexus.Setup\Nexus.Setup.csproj" />
     <ProjectReference Include="..\Nexus.Setup.Engine\Nexus.Setup.Engine.csproj" />
   </ItemGroup>
   <ItemGroup>

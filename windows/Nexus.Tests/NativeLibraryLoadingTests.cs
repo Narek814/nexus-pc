@@ -259,7 +259,7 @@ public sealed class NativeLibraryLoadingTests(ITestOutputHelper output) : IDispo
         {
             TraySourcesAreChecked();
         }
-        foreach (var path in new[] { AssemblyPath("Nexus.Agent"), AssemblyPath("Nexus.Windows"), AssemblyPath("Nexus.Monitoring"), AssemblyPath("NexusPC-Setup"), tray, AssemblyPath("Nexus.Tests") }.OfType<string>())
+        foreach (var path in new[] { AssemblyPath("Nexus.Agent"), AssemblyPath("Nexus.Windows"), AssemblyPath("Nexus.Monitoring"), SetupAssembly(), AssemblyPath("Nexus.Setup.Engine"), tray, AssemblyPath("Nexus.Tests") }.OfType<string>())
         {
             Assert.True(AssemblySearchPaths(path) == system32, Path.GetFileName(path) + " must have [assembly: DefaultDllImportSearchPaths(System32)]");
             foreach (var (method, module, own) in PInvokes(path))
@@ -620,7 +620,20 @@ public sealed class NativeLibraryLoadingTests(ITestOutputHelper output) : IDispo
     }
 
     private static IEnumerable<string> OurAssemblies() =>
-        [.. new[] { "Nexus.Core", "Nexus.Agent", "Nexus.Windows", "Nexus.Monitoring", "Nexus.RGB", "NexusPC-Setup", "Nexus.DevClient", "Nexus.Tests" }.Select(AssemblyPath), .. TrayAssembly() is { } tray ? [tray] : Array.Empty<string>()];
+        [.. new[] { "Nexus.Core", "Nexus.Agent", "Nexus.Windows", "Nexus.Monitoring", "Nexus.RGB", "Nexus.Setup.Engine", "Nexus.DevClient", "Nexus.Tests" }.Select(AssemblyPath), SetupAssembly(), .. TrayAssembly() is { } tray ? [tray] : Array.Empty<string>()];
+
+    /// <summary>
+    /// NexusPC-Setup.dll (a WinForms exe since SETUP-W2, net10.0-windows: not referenced by the tests). Built with the
+    /// solution on every OS (EnableWindowsTargeting); missing means the solution was not built, which is a failure.
+    /// </summary>
+    private static string SetupAssembly()
+    {
+        var tfmFolder = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        var configuration = Path.GetFileName(Path.GetDirectoryName(tfmFolder)!);
+        var setup = Path.Combine(WindowsFolder(), "Nexus.Setup", "bin", configuration, "net10.0-windows", "NexusPC-Setup.dll");
+        Assert.True(File.Exists(setup), "NexusPC-Setup.dll not built: " + setup);
+        return setup;
+    }
 
     /// <summary>DllImport and LibraryImport (its generated DllImport) both end up as P/Invoke metadata.</summary>
     private static List<(string Method, string Module, int? Own)> PInvokes(string path)
