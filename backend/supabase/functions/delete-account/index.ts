@@ -74,6 +74,9 @@ export class GoTrueApi implements AuthApi {
     if (!u || typeof u !== "object" || typeof u.id !== "string" || !UUID_RE.test(u.id)) {
       throw new Error("bad auth user");
     }
+    // GoTrue serializes factors with omitempty: absent = no factors.
+    // Present but not an array (incl. null) is not a GoTrue shape -> fail closed.
+    if ("factors" in u && !Array.isArray(u.factors)) throw new Error("bad auth factors");
     let last: number | null = null;
     if (typeof u.last_sign_in_at === "string") {
       const t = Date.parse(u.last_sign_in_at);
@@ -95,8 +98,8 @@ export class GoTrueApi implements AuthApi {
 }
 
 // True if factors is an array with an object element whose status is
-// "verified". Anything else (absent, null, not an array, malformed
-// elements) counts as no verified factor.
+// "verified". Malformed elements are ignored. getUser rejects a present
+// non-array factors field before this is called.
 export function verifiedFactor(factors: unknown): boolean {
   if (!Array.isArray(factors)) return false;
   return factors.some((f) => f !== null && typeof f === "object" && !Array.isArray(f)

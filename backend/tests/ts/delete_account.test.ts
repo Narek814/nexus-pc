@@ -276,10 +276,50 @@ test("GoTrueApi: factors parsing -> hasVerifiedFactor, robust to malformed shape
   assert.equal(await verified([{ id: "f1", factor_type: "totp", status: "verified" }]), true);
   assert.equal(await verified([{ status: "unverified" }, { status: "verified" }]), true);
   assert.equal(await verified([null, 1, "verified", ["verified"], { status: "verified" }]), true);
-  for (const bad of ["__absent__", null, [], "verified", { status: "verified" }, 1,
+  for (const bad of ["__absent__", [],
     [{ status: "unverified" }], [null], ["verified"], [["verified"]], [{ status: "VERIFIED" }], [{ status: true }], [{}]]) {
     assert.equal(await verified(bad), false, JSON.stringify(bad));
   }
+});
+
+test("GoTrueApi: factors present but not an array -> throws (fail closed), no body/id in message", async () => {
+  for (const factors of [null, "verified", { status: "verified" }, 1, true]) {
+    const f = (async () => new Response(JSON.stringify({ id: USER_A, factors }))) as unknown as typeof fetch;
+    const g = new GoTrueApi("https://p.example", "svc-key", "anon-key", f);
+    await assert.rejects(g.getUser("j.w.t"), (e: Error) => {
+      assert.ok(!e.message.includes(USER_A) && !e.message.includes("verified"), e.message);
+      return true;
+    }, JSON.stringify(factors));
+  }
+});
+
+test("handler with GoTrueApi: non-array factors -> 500 internal, no hit/rpc; absent/[] factors + fresh login -> 200", async () => {
+  const run = async (user: Record<string, unknown>) => {
+    const f = (async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET") return new Response(JSON.stringify(user));
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    const db = new FakeDb({ account_purge: () => "ok", rate_limit_refund: () => null });
+    const auth = new GoTrueApi("https://p.example", "svc-key", "anon-key", f);
+    const h = createHandler({ ...deps(db), auth, sleep: async () => {} });
+    return { res: await h(post({}, { authorization: BEARER })), db };
+  };
+  const last = new Date((NOW - 30) * 1000).toISOString();
+  for (const factors of [null, "x", { status: "verified" }, 7]) {
+    const { res, db } = await run({ id: USER_A, last_sign_in_at: last, factors });
+    assert.equal(res.status, 500, JSON.stringify(factors));
+    assert.deepEqual(await res.json(), { error: "internal" });
+    assert.equal(db.calls.length, 0);
+  }
+  for (const u of [{ id: USER_A, last_sign_in_at: last }, { id: USER_A, last_sign_in_at: last, factors: [] }]) {
+    const { res, db } = await run(u);
+    assert.equal(res.status, 200, JSON.stringify(u));
+    assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_purge"]);
+  }
+  const { res, db } = await run({ id: USER_A, last_sign_in_at: last, factors: [{ status: "verified" }] });
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: "reauth.required" });
+  assert.equal(db.calls.length, 0);
 });
 
 test("default logger: only fn/status/ms, no JWT, user id or IP", async () => {
