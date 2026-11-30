@@ -1293,6 +1293,33 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertNil(store.loadSession())
     }
 
+    func testDeleteAccountTotpInvalidEndsFreshAal1SessionAndKeepsStored() async throws {
+        let store = signedInStore(aal: "aal2")
+        let before = store.loadSession()
+        deleteStub(user: user(totp: "verified"))
+        await assertThrows(.totpInvalid) { try await self.service(store).deleteAccount(password: self.password, totpCode: "000000") }
+        let logout = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(logout.method, "POST")
+        XCTAssertEqual(logout.path, "/auth/v1/logout")
+        XCTAssertEqual(logout.query["scope"], "local")
+        assertCommonHeaders(logout, bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path.hasPrefix("/functions/") })
+        XCTAssertEqual(store.loadSession(), before, "the stored session is not changed")
+    }
+
+    func testDeleteAccountInternalEndsFreshSessionAndKeepsStored() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        deleteStub(delete: .json(500, ["error": "internal"]))
+        await assertThrows(.internal) { try await self.service(store).deleteAccount(password: self.password, totpCode: nil) }
+        let logout = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(logout.method, "POST")
+        XCTAssertEqual(logout.path, "/auth/v1/logout")
+        XCTAssertEqual(logout.query["scope"], "local")
+        assertCommonHeaders(logout, bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertEqual(store.loadSession(), before, "the stored session is not changed")
+    }
+
     func testDeleteAccountOtherErrors() async {
         for (reply, expected) in [(StubURLProtocol.Reply.json(400, ["error": "bad.request"]), AccountError.badRequest),
                                   (.failure(.notConnectedToInternet), .offline)] {

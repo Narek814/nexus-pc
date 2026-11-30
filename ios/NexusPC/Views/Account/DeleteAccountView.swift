@@ -7,6 +7,9 @@ import SwiftUI
 struct DeleteAccountView: View {
     @Bindable var model: AccountModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    /// Gives the PC controller for the Help & Support link (Apple-only notice).
+    @Environment(\.pairingContext) private var pairing
 
     /// Subscription warning (`account.delete.sub.*`): off until E7.
     static let showsSubscriptionBlock = false
@@ -32,6 +35,9 @@ struct DeleteAccountView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.beginDelete() }
         .onDisappear { if !model.accountDeleted { model.cancelDelete() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.deleteWentToBackground() }
+        }
         .onChange(of: model.accountDeleted) { _, deleted in
             if deleted { dismiss() }
         }
@@ -74,6 +80,14 @@ struct DeleteAccountView: View {
         if model.isAppleUser {
             // TEMP until Apple re-sign-in: no password field, no Apple button.
             WarningBlock("account.delete.apple.unavailable")
+            if let controller = pairing?.controller {
+                NavigationLink {
+                    HelpView(controller: controller)
+                } label: {
+                    NavRow(title: "more.help", systemImage: "questionmark.circle")
+                }
+                .buttonStyle(PressableButtonStyle())
+            }
             cancelButton
         } else {
             Text("account.delete.reauth.title")

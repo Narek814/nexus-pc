@@ -503,6 +503,9 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             let mapped = Self.accountError(for: error, userCall: true)
             switch mapped {
             case .authRequired:
+                // Wiping the stored session is safe here: the fresh token belongs to the same user (same email,
+                // issued seconds ago). A 401 on a just-issued token means the user is already deleted or every
+                // session was revoked, so the stored session cannot work either.
                 wipeLocal()
                 throw mapped
             case .reauthRequired, .rateLimited, .internal, .badRequest, .offline:

@@ -723,6 +723,12 @@ final class AccountModel {
         beginDelete()
     }
 
+    /// The app went to the background while A9 is open: the password and the 2FA code are dropped (L3).
+    func deleteWentToBackground() {
+        deletePassword = ""
+        deleteTotpCode = ""
+    }
+
     func deleteTotpChanged() {
         let digits = AccountForms.totpDigits(deleteTotpCode)
         if digits != deleteTotpCode { deleteTotpCode = digits }
@@ -781,6 +787,8 @@ final class AccountModel {
             deleteTotpCode = ""
             deleteError = "account.error.reauthRequired"
         case .credentials:
+            deletePassword = "" // wrong password: not kept in memory (L3)
+            deleteTotpCode = ""
             deleteError = "account.error.credentials"
         case .rateLimited:
             deleteError = "error.rateLimited"

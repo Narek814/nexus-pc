@@ -47,6 +47,7 @@ struct ProView: View {
                         plans
                         NeonButton(title: "pro.subscribe", systemImage: "star") {}
                             .disabled(true) // purchase comes with E7
+                            .accessibilityHint(Text("pro.subscribe.soon"))
                         Text("pro.subscribe.soon")
                             .font(Theme.Typography.caption)
                             .foregroundStyle(Theme.Palette.textSecondary)
@@ -55,6 +56,7 @@ struct ProView: View {
                     }
                     SecondaryButton(title: "pro.restore") {}
                         .disabled(true) // StoreKit restore comes with E7
+                        .accessibilityHint(Text("pro.subscribe.soon"))
                     Text("pro.renewal")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.Palette.textSecondary)
@@ -91,7 +93,7 @@ struct ProView: View {
             feature("pro.feature.files.title")
             feature("pro.feature.rgb.title")
             feature("pro.feature.automations.title")
-            feature("pro.feature.monitoring")
+            feature("pro.feature.monitoring.title")
         }
     }
 
