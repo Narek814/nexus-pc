@@ -601,3 +601,6 @@ REL-BE-CI — ПРИНЯТО QA окончательно (82430d3: PG 17.12, SQL
 Сделано: A8 «Мои устройства» (listPcs/renamePc/unlinkPc, AccountError.pcNotFound), PCL-1 (без редиректов + тесты 302), PCL-2 (санитайзер, lineLimit(2)), RetryCountdown + тесты PcLoginFlow.
 Хвосты: ui-ux-designer — ios-account.md 2.9 (переиспользование ThisPCView, только pcId, ключ account.devices.row, отказ ZWJ-эмодзи в имени); ios-developer — перенести AccountCodeFormat в NexusKit + тест дефиса (не блокер); security-auditor — по желанию (rename/unlink/редиректы).
 Ручная проверка на iPhone (Debug): 3 ПК, значок сопряжения, rename ok/notfound/65 символов/RLO, удаление и повторное → Toast, offline/rateLimited/noPcs, XXXX-XXXX, EN/RU, VoiceOver, AX5; живой: список, rename, unlink реального ПК, повторный вход из трея.
+- E6-ACC-2b security-auditor: без замечаний (ACC2b-1/2 Info, не делать); pc_release сверен главной сессией (delete … user_id = auth.uid()).
+- E6-ACC-2c ПРИНЯТО QA (3526146; CI 46408581223: 224 теста, Debug/Release): AccountCodeFormat в NexusKit + 5 тестов; подсказка devices.rename.hint всегда видна (решение владельца); ZWJ-эмодзи и tag-флаги отклоняются (решение владельца); ios-account.md 2.9 приведён к коду (ui-ux-designer).
+Дальше: экран account_events (ui-ux-designer → ios); хвосты release-manager/backend-developer — выше; ручная проверка на iPhone.

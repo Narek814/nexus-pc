@@ -5,7 +5,7 @@
 Сделано и ПРИНЯТО: REL-BE-CI (PG17, секреты аккаунта в CI, backend-deploy.yml), W-ENT-KEY (ключ ent-2026-11 только в Debug-агенте), пробный вход ПК в облако (успешно), UX-REBIND, E6-ACC-2a (iOS «Войти на ПК»; QA + security). Подробно — E6-PLAN.md, разделы с 575 строки; план E6-ACC-2 — E6-ACC-2-PLAN.md.
 Облако: Supabase «Nexus PC» (uiaqkoqpubbudjnuhkvk) развёрнут, 7 функций, секреты; секреты GitHub NEXUS_ACCOUNT_URL/ANON_KEY + environment production (SUPABASE_ACCESS_TOKEN).
 На ПК владельца стоят Debug-агент и Debug-трей (Program Files; копии релиза — Agent.release/Tray.release). Ключи брать только через Get-Clipboard (чат маскирует).
-Дальше: E6-ACC-2b (ios-developer, блок — отчёт code-architect / E6-ACC-2-PLAN.md) → QA; ждут решения владельца: CodeField пробел/дефис, PCL-3 pc-login-reject; хвосты release-manager и backend-developer — E6-PLAN.md.
+Дальше: E6-ACC-2b/2c ПРИНЯТЫ (QA + security), ветка claude/sweet-bardeen-169fay; следующее — экран account_events (ui-ux-designer → ios), хвосты release-manager/backend-developer — E6-PLAN.md.
 Правила: коммит — после QA (push до QA ради CI разрешён); деплой/облако — только с «да»; ios.yml идёт и на PR #11.
 
 
