@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""Static site generator for the Nexus PC website (EN/RU).
+
+Standard library only. Usage:
+
+    python3 -I site/build.py --config release.json [--out site/dist] [--artifacts DIR]
+
+The config is a JSON object with the release placeholders:
+VERSION, SIZE_MB, SHA256, DOWNLOAD_PATH, RELEASE_DATE, THIRD_PARTY_SOURCES_PATH,
+YEAR (required) and CONTACT_EMAIL (optional; empty hides the privacy "Contact" block).
+
+The build fails (exit code 1) if a required value is missing/invalid, if any
+{PLACEHOLDER} is left in the output, if an internal link does not resolve, if a
+page loads anything from another origin, or if a page has inline script/style.
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import shutil
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+SITE = Path(__file__).resolve().parent
+REPO = SITE.parent
+THIRD_PARTY_README = REPO / "windows" / "ThirdParty" / "README.md"
+
+REPO_URL = "https://github.com/Narek814/nexus-pc"
+GITHUB_PRIVACY_URL = "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
+# The only external links allowed (navigation, never resource loads).
+ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL}
+
+REQUIRED = ["VERSION", "SIZE_MB", "SHA256", "DOWNLOAD_PATH", "RELEASE_DATE",
+            "THIRD_PARTY_SOURCES_PATH", "YEAR"]
+OPTIONAL = ["CONTACT_EMAIL"]
+
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+       "object-src 'none'; base-uri 'self'; form-action 'none'")
+
+PLACEHOLDER_RE = re.compile(r"\{[A-Z][A-Z0-9_]*\}")
+
+
+class BuildError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- config
+
+def validate_config(cfg: dict) -> dict:
+    out = {}
+    for key in REQUIRED:
+        val = str(cfg.get(key, "")).strip()
+        if not val:
+            raise BuildError(f"required placeholder {{{key}}} is empty or missing in config")
+        out[key] = val
+    out["CONTACT_EMAIL"] = str(cfg.get("CONTACT_EMAIL", "") or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", out["SHA256"]):
+        raise BuildError("SHA256 must be 64 hex characters")
+    out["SHA256"] = out["SHA256"].upper()
+    for key in ("DOWNLOAD_PATH", "THIRD_PARTY_SOURCES_PATH"):
+        p = out[key]
+        if "://" in p or p.startswith(("/", "\\")) or ".." in p.split("/") or "\\" in p:
+            raise BuildError(f"{key} must be a relative path from the site root, e.g. downloads/file.exe")
+    if out["CONTACT_EMAIL"] and not re.fullmatch(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+", out["CONTACT_EMAIL"]):
+        raise BuildError("CONTACT_EMAIL is not a valid address")
+    for key, val in out.items():
+        if PLACEHOLDER_RE.search(val):
+            raise BuildError(f"{key} value contains a placeholder")
+    return out
+
+
+def third_party_versions() -> dict:
+    """Versions from windows/ThirdParty/README.md (single source)."""
+    text = THIRD_PARTY_README.read_text(encoding="utf-8")
+    versions = {}
+    for name, pattern in (("OpenRGB", r"^\|\s*OpenRGB\s*\|\s*([0-9][^\s|(]*)"),
+                          ("PawnIO", r"^\|\s*PawnIO[^|]*\|\s*([0-9][^\s|(]*)")):
+        m = re.search(pattern, text, re.M)
+        if not m:
+            raise BuildError(f"version of {name} not found in {THIRD_PARTY_README}")
+        versions[name] = m.group(1)
+    return versions
+
+
+# ---------------------------------------------------------------- helpers
+
+def esc(s: str) -> str:
+    return html.escape(s, quote=True)
+
+
+def rich(s: str) -> str:
+    """Escape text and turn `code` spans into <code>."""
+    parts = esc(s).split("`")
+    return "".join(f"<code>{p}</code>" if i % 2 else p for i, p in enumerate(parts))
+
+
+def fill(s: str, values: dict) -> str:
+    for k, v in values.items():
+        s = s.replace("{" + k + "}", v)
+    return s
+
+
+ICONS = {
+    "power": '<path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/>',
+    "apps": '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/>'
+            '<rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+    "monitor": '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    "rgb": '<circle cx="12" cy="8" r="4.5"/><circle cx="8" cy="15" r="4.5"/><circle cx="16" cy="15" r="4.5"/>',
+    "touch": '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h1M11 10h1M15 10h2M7 14h10"/>',
+    "screen": '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    "files": '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+    "auto": '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+    "siri": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    "home": '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+    "qr": '<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/>'
+          '<rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    "check": '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+    "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+}
+
+
+def icon(name: str, cls: str = "icon") -> str:
+    return (f'<svg class="{cls}" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" '
+            f'focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" '
+            f'stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>')
+
+
+# ---------------------------------------------------------------- page parts
+# Pages: (lang, slug) -> output path relative to dist. slug "" = home.
+
+def page_path(lang: str, slug: str) -> str:
+    base = "" if lang == "en" else "ru/"
+    return base + (slug + "/" if slug else "") + "index.html"
+
+
+def rel_root(path: str) -> str:
+    return "../" * path.count("/")
+
+
+def link_to(from_path: str, to_path: str) -> str:
+    """Relative URL from one output file to another (directory form)."""
+    target = to_path[:-len("index.html")] if to_path.endswith("index.html") else to_path
+    return (rel_root(from_path) + target) or "./"
+
+
+def head(t: dict, lang: str, slug: str, title: str, description: str, root: str,
+         alternates: bool = True) -> str:
+    me = page_path(lang, slug)
+    alt = ""
+    if alternates:
+        en, ru = link_to(me, page_path("en", slug)), link_to(me, page_path("ru", slug))
+        alt = (f'<link rel="alternate" hreflang="en" href="{en}">\n'
+               f'<link rel="alternate" hreflang="ru" href="{ru}">\n'
+               f'<link rel="alternate" hreflang="x-default" href="{en}">\n')
+    desc = f'<meta name="description" content="{esc(description)}">\n' if description else ""
+    return f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>{esc(title)}</title>
+{desc}{alt}<link rel="icon" href="{root}favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="{root}apple-touch-icon.png">
+<link rel="stylesheet" href="{root}assets/style.css">
+<script src="{root}assets/site.js" defer></script>
+</head>
+"""
+
+
+def header(t: dict, lang: str, slug: str) -> str:
+    me = page_path(lang, slug)
+    home = link_to(me, page_path(lang, ""))
+    anchor_base = "" if slug == "" else home
+    items = [("features", t["navFeatures"]), ("security", t["navSecurity"]),
+             ("start", t["navStart"]), ("faq", t["navFaq"])]
+    links = "".join(f'<li><a href="{anchor_base}#{a}">{esc(label)}</a></li>' for a, label in items)
+    root = rel_root(me)
+    other = "ru" if lang == "en" else "en"
+    other_href = link_to(me, page_path(other, slug))
+    cur = f'<span aria-current="page" lang="{lang}">{lang.upper()}</span>'
+    oth = f'<a href="{other_href}" hreflang="{other}" lang="{other}" data-keep-hash>{other.upper()}</a>'
+    switch = cur + oth if lang == "en" else oth + cur
+    return f"""<a class="skip" href="#content">{esc(t["skipToContent"])}</a>
+<header class="site-header">
+<div class="wrap header-row">
+<a class="brand" href="{home}"><img src="{root}assets/logo.png" width="40" height="40" alt="{esc(t["logoAlt"])}"><span aria-hidden="true">Nexus PC</span></a>
+<nav class="nav-desktop" aria-label="{esc(t["navMainLabel"])}"><ul>{links}</ul></nav>
+<nav class="lang" aria-label="{esc(t["langSwitchLabel"])}">{switch}</nav>
+<details class="nav-mobile">
+<summary><svg class="icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr-only">{esc(t["navMenu"])}</span></summary>
+<nav aria-label="{esc(t["navMainLabel"])}"><ul>{links}</ul></nav>
+</details>
+</div>
+</header>
+"""
+
+
+def footer(t: dict, lang: str, slug: str, values: dict) -> str:
+    me = page_path(lang, slug)
+    return f"""<footer class="site-footer">
+<div class="wrap">
+<ul class="footer-links">
+<li><a href="{link_to(me, page_path(lang, "privacy"))}">{esc(t["footerPrivacy"])}</a></li>
+<li><a href="{link_to(me, page_path(lang, "licenses"))}">{esc(t["footerLicenses"])}</a></li>
+<li><a href="{REPO_URL}">{esc(t["footerSource"])}</a></li>
+</ul>
+<p>© {esc(values["YEAR"])} Nexus PC. {esc(t["footerTrademarks"])}</p>
+</div>
+</footer>
+</body>
+</html>
+"""
+
+
+def home_page(t: dict, lang: str, values: dict) -> str:
+    me = page_path(lang, "")
+    root = rel_root(me)
+    v = lambda key: esc(fill(t[key], values))  # noqa: E731
+    features = [("power", "fPower"), ("apps", "fApps"), ("monitor", "fMonitor"), ("rgb", "fRgb"),
+                ("touch", "fTouch"), ("screen", "fScreen"), ("files", "fFiles"), ("auto", "fAuto"),
+                ("siri", "fSiri")]
+    fcards = "".join(f'<li class="card">{icon(i)}<h3>{esc(t[k + "Title"])}</h3><p>{esc(t[k + "Text"])}</p></li>'
+                     for i, k in features)
+    sec = [("home", "secLocal"), ("qr", "secPair"), ("lock", "secTls"), ("check", "secPerm")]
+    scards = "".join(f'<li class="card">{icon(i)}<h3>{esc(t[k + "Title"])}</h3><p>{esc(t[k + "Text"])}</p></li>'
+                     for i, k in sec)
+    steps = ""
+    for n, note in ((1, None), (2, "step2Note"), (3, "step3Note")):
+        note_html = ""
+        if note == "step2Note":
+            note_html = f'<p class="note"><a href="#faq-smartscreen">{esc(t[note])}</a></p>'
+        elif note:
+            note_html = f'<p class="note badge-soon">{esc(t[note])}</p>'
+        steps += (f'<li class="card step"><span class="step-num" aria-hidden="true">{n}</span>'
+                  f'<h3>{esc(t[f"step{n}Title"])}</h3><p>{esc(t[f"step{n}Text"])}</p>{note_html}</li>')
+    reqs = "".join(f'<tr><th scope="row">{esc(t[k + "Label"])}</th><td>{esc(t[k + "Value"])}</td></tr>'
+                   for k in ("reqPc", "reqIphone", "reqNet", "reqHw"))
+    faq_ids = [("smartscreen", "faqSmartScreen"), ("verify", "faqVerify"), ("free", "faqFree"),
+               ("internet", "faqInternet"), ("away", "faqAway"), ("iphone", "faqIphone"),
+               ("installs", "faqInstalls"), ("update", "faqUpdate"), ("uninstall", "faqUninstall")]
+    faq = ""
+    for fid, k in faq_ids:
+        answer = rich(t[k + "A"])
+        if fid == "installs":
+            lic = esc(t["footerLicenses"])
+            href = link_to(me, page_path(lang, "licenses"))
+            if lic in answer:
+                answer = answer.replace(lic, f'<a href="{href}">{lic}</a>', 1)
+            else:  # EN wording: "the Third-party licenses page"
+                answer = answer.replace("Third-party licenses", f'<a href="{href}">Third-party licenses</a>', 1)
+        faq += (f'<details class="faq" id="faq-{fid}"><summary><h3>{esc(t[k + "Q"])}</h3></summary>'
+                f'<div class="faq-a"><p>{answer}</p></div></details>')
+    return head(t, lang, "", t["siteTitle"], t["metaDescription"], root) + "<body>\n" + header(t, lang, "") + f"""<main id="content" tabindex="-1">
+<section class="hero" id="download" aria-labelledby="hero-title">
+<div class="wrap hero-inner">
+<img class="hero-logo" src="{root}assets/logo.png" width="96" height="96" alt="">
+<h1 id="hero-title">{esc(t["heroTitle"])}</h1>
+<p class="lead">{esc(t["heroSubtitle"])}</p>
+<div class="download-card">
+<a class="btn-primary" href="{root}{esc(values["DOWNLOAD_PATH"])}" download aria-label="{v("downloadButtonA11y")}">{icon("download")}<span>{esc(t["downloadButton"])}</span></a>
+<p class="meta">{v("downloadMeta")}</p>
+<p class="not-windows">{esc(t["heroNotWindows"])}</p>
+<div class="sha">
+<p class="meta" id="sha-label">{esc(t["sha256Label"])}</p>
+<code id="sha-value" aria-labelledby="sha-label">{esc(values["SHA256"])}</code>
+<div class="sha-actions">
+<button type="button" class="btn-secondary" id="copy-sha" hidden aria-label="{esc(t["copyA11y"])}" data-copy="{esc(t["copy"])}" data-copied="{esc(t["copied"])}" data-failed="{esc(t["copyFailed"])}">{esc(t["copy"])}</button>
+<a class="link-btn" href="#faq-verify">{esc(t["howToVerify"])} <span aria-hidden="true">›</span></a>
+</div>
+<p class="sr-status" id="copy-status" aria-live="polite"></p>
+</div>
+</div>
+<div class="soon">
+<p class="soon-title">{esc(t["appStoreTitle"])}</p>
+<p class="soon-text">{esc(t["appStoreSoon"])}</p>
+</div>
+</div>
+</section>
+<section id="features" aria-labelledby="features-title">
+<div class="wrap">
+<h2 id="features-title">{esc(t["featuresTitle"])}</h2>
+<ul class="grid grid-3">{fcards}</ul>
+<p class="note">{esc(t["featuresNote"])}</p>
+</div>
+</section>
+<section id="security" aria-labelledby="security-title">
+<div class="wrap">
+<h2 id="security-title">{esc(t["securityTitle"])}</h2>
+<ul class="grid grid-2">{scards}</ul>
+</div>
+</section>
+<section id="start" aria-labelledby="start-title">
+<div class="wrap">
+<h2 id="start-title">{esc(t["startTitle"])}</h2>
+<ol class="grid grid-steps">{steps}</ol>
+</div>
+</section>
+<section id="requirements" aria-labelledby="req-title">
+<div class="wrap">
+<h2 id="req-title">{esc(t["reqTitle"])}</h2>
+<table class="req"><tbody>{reqs}</tbody></table>
+</div>
+</section>
+<section id="faq" aria-labelledby="faq-title">
+<div class="wrap">
+<h2 id="faq-title">{esc(t["faqTitle"])}</h2>
+{faq}
+</div>
+</section>
+</main>
+""" + footer(t, lang, "", values)
+
+
+def privacy_page(t: dict, lang: str, values: dict) -> str:
+    me = page_path(lang, "privacy")
+    root = rel_root(me)
+    site_p = esc(t["privSiteP"])
+    link_text = esc(t["privGithubLink"])
+    if link_text not in site_p:
+        raise BuildError(f"[{lang}] privGithubLink text not found in privSiteP")
+    site_p = site_p.replace(link_text, f'<a href="{GITHUB_PRIVACY_URL}">{link_text}</a>', 1)
+    contact = ""
+    if values["CONTACT_EMAIL"]:
+        mail = esc(values["CONTACT_EMAIL"])
+        p = esc(t["privContactP"]).replace("{CONTACT_EMAIL}", f'<a href="mailto:{mail}">{mail}</a>')
+        contact = f'<h2>{esc(t["privContactH"])}</h2>\n<p>{p}</p>\n'
+    body = f"""<main id="content" tabindex="-1">
+<div class="wrap prose">
+<h1>{esc(t["privacyTitle"])}</h1>
+<p class="draft" role="note">{esc(t["privacyDraftBanner"])}</p>
+<p class="meta">{esc(fill(t["privacyUpdated"], values))}</p>
+<h2>{esc(t["privSiteH"])}</h2>
+<p>{site_p}</p>
+<h2>{esc(t["privAppH"])}</h2>
+<p>{esc(t["privAppP"])}</p>
+<h2>{esc(t["privPermH"])}</h2>
+<p>{esc(t["privPermP"])}</p>
+<h2>{esc(t["privDeleteH"])}</h2>
+<p>{esc(t["privDeleteP"])}</p>
+{contact}</div>
+</main>
+"""
+    return (head(t, lang, "privacy", f'{t["privacyTitle"]} — Nexus PC', "", root) + "<body>\n"
+            + header(t, lang, "privacy") + body + footer(t, lang, "privacy", values))
+
+
+def licenses_page(t: dict, lang: str, values: dict, versions: dict) -> str:
+    me = page_path(lang, "licenses")
+    root = rel_root(me)
+    sources = root + esc(values["THIRD_PARTY_SOURCES_PATH"])
+    comps = [("OpenRGB", versions["OpenRGB"], "GPL-2.0", "assets/licenses/OpenRGB-LICENSE.txt"),
+             ("PawnIO", versions["PawnIO"], "GPL-2.0", "assets/licenses/PawnIO-LICENSE.txt")]
+    rows = ""
+    for name, ver, lic, lic_path in comps:
+        a_src = esc(fill(t["licSourceA11y"], {"COMPONENT": name, "VERSION": ver}))
+        a_lic = esc(fill(t["licTextA11y"], {"COMPONENT": name}))
+        rows += (f'<tr><th scope="row" data-label="{esc(t["licColComponent"])}">{name}</th>'
+                 f'<td data-label="{esc(t["licColVersion"])}">{esc(ver)}</td>'
+                 f'<td data-label="{esc(t["licColLicense"])}">{lic}</td>'
+                 f'<td data-label="{esc(t["licColLinks"])}"><a href="{sources}" aria-label="{a_src}">{esc(t["licSource"])}</a>'
+                 f' · <a href="{root}{lic_path}" aria-label="{a_lic}">{esc(t["licText"])}</a></td></tr>')
+    body = f"""<main id="content" tabindex="-1">
+<div class="wrap prose">
+<h1>{esc(t["licTitle"])}</h1>
+<p>{esc(t["licIntro"])}</p>
+<table class="lic">
+<thead><tr><th scope="col">{esc(t["licColComponent"])}</th><th scope="col">{esc(t["licColVersion"])}</th><th scope="col">{esc(t["licColLicense"])}</th><th scope="col">{esc(t["licColLinks"])}</th></tr></thead>
+<tbody>{rows}</tbody>
+</table>
+<p>{esc(t["licGplNote"])}</p>
+</div>
+</main>
+"""
+    return (head(t, lang, "licenses", f'{t["licTitle"]} — Nexus PC', "", root) + "<body>\n"
+            + header(t, lang, "licenses") + body + footer(t, lang, "licenses", values))
+
+
+def not_found_page(en: dict, ru: dict) -> str:
+    # Served by GitHub Pages for any missing URL; links are root-relative to the
+    # site root only when the 404 is hit at the top level (see docs/SITE.md).
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>{esc(en["notFoundTitle"])} — Nexus PC</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main id="content" class="wrap prose notfound">
+<img src="assets/logo.png" width="64" height="64" alt="">
+<h1>{esc(en["notFoundTitle"])}</h1>
+<p><a href="./">{esc(en["notFoundHome"])}</a></p>
+<h2 lang="ru">{esc(ru["notFoundTitle"])}</h2>
+<p lang="ru"><a href="ru/" hreflang="ru">{esc(ru["notFoundHome"])}</a></p>
+</main>
+</body>
+</html>
+"""
+
+
+# ---------------------------------------------------------------- checks
+
+class LinkCollector(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.refs = []      # (tag, attr, value)
+        self.ids = set()
+        self.inline = []    # problems
+
+    def handle_starttag(self, tag, attrs):
+        d = dict(attrs)
+        if "id" in d:
+            self.ids.add(d["id"])
+        if "style" in d:
+            self.inline.append(f"inline style attribute on <{tag}>")
+        for a in d:
+            if a.startswith("on"):
+                self.inline.append(f"inline event handler {a} on <{tag}>")
+        if tag == "script" and not d.get("src"):
+            self.inline.append("inline <script>")
+        if tag == "style":
+            self.inline.append("inline <style>")
+        if tag in ("iframe", "object", "embed", "form"):
+            self.inline.append(f"forbidden element <{tag}>")
+        for attr in ("href", "src", "srcset", "action", "poster", "data"):
+            if attr in d and d[attr] is not None:
+                self.refs.append((tag, attr, d[attr]))
+
+
+def check_output(out: Path, values: dict, artifacts: Path | None) -> list[str]:
+    errors, warnings = [], []
+    release_files = {values["DOWNLOAD_PATH"], values["THIRD_PARTY_SOURCES_PATH"]}
+    pages = sorted(out.rglob("*.html"))
+    parsed = {}
+    for p in pages:
+        text = p.read_text(encoding="utf-8")
+        for m in PLACEHOLDER_RE.finditer(text):
+            errors.append(f"{p.relative_to(out)}: unreplaced placeholder {m.group(0)}")
+        lc = LinkCollector()
+        lc.feed(text)
+        parsed[p] = lc
+        for problem in lc.inline:
+            errors.append(f"{p.relative_to(out)}: {problem}")
+        if CSP not in text:
+            errors.append(f"{p.relative_to(out)}: CSP meta missing")
+    for p, lc in parsed.items():
+        rel = p.relative_to(out)
+        for tag, attr, val in lc.refs:
+            if val.startswith("mailto:"):
+                continue
+            if "://" in val or val.startswith("//"):
+                if tag == "a" and attr == "href" and val in ALLOWED_EXTERNAL:
+                    continue
+                errors.append(f"{rel}: external reference not allowed: <{tag} {attr}={val}>")
+                continue
+            if val.startswith("/"):
+                errors.append(f"{rel}: absolute path (must be relative): {val}")
+                continue
+            path_part, _, frag = val.partition("#")
+            if path_part:
+                try:
+                    raw = (p.parent / path_part).resolve().relative_to(out.resolve()).as_posix()
+                except ValueError:
+                    errors.append(f"{rel}: link leaves the site: {val}")
+                    continue
+                if raw in {r.rstrip("/") for r in release_files}:
+                    if artifacts is None:
+                        warnings.append(f"{rel}: release file not checked (no --artifacts): {raw}")
+                    elif not (artifacts / raw).exists():
+                        errors.append(f"{rel}: release file missing in --artifacts: {raw}")
+                    continue
+            if path_part == "":
+                target = p
+            else:
+                target = (p.parent / path_part).resolve()
+                if target.is_dir() or path_part.endswith("/"):
+                    target = target / "index.html"
+            try:
+                site_rel = target.resolve().relative_to(out.resolve()).as_posix()
+            except ValueError:
+                errors.append(f"{rel}: link leaves the site: {val}")
+                continue
+            if not target.exists():
+                errors.append(f"{rel}: broken link {val}")
+                continue
+            if frag and target.suffix == ".html":
+                tlc = parsed.get(target)
+                if tlc is not None and frag not in tlc.ids:
+                    errors.append(f"{rel}: missing anchor #{frag} in {site_rel}")
+    for w in sorted(set(warnings)):
+        print("warning:", w)
+    return errors
+
+
+# ---------------------------------------------------------------- main
+
+def build(cfg: dict, out: Path, artifacts: Path | None = None) -> None:
+    values = validate_config(cfg)
+    versions = third_party_versions()
+    en = json.loads((SITE / "i18n" / "en.json").read_text(encoding="utf-8"))
+    ru = json.loads((SITE / "i18n" / "ru.json").read_text(encoding="utf-8"))
+    if set(en) != set(ru):
+        raise BuildError(f"i18n keys differ: {sorted(set(en) ^ set(ru))}")
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(SITE / "static", out)
+    pages = {}
+    for lang, t in (("en", en), ("ru", ru)):
+        pages[page_path(lang, "")] = home_page(t, lang, values)
+        pages[page_path(lang, "privacy")] = privacy_page(t, lang, values)
+        pages[page_path(lang, "licenses")] = licenses_page(t, lang, values, versions)
+    pages["404.html"] = not_found_page(en, ru)
+    for rel, text in pages.items():
+        dest = out / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+    (out / ".nojekyll").write_text("", encoding="utf-8")
+    errors = check_output(out, values, artifacts)
+    if errors:
+        raise BuildError("site checks failed:\n  " + "\n  ".join(errors))
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", required=True, type=Path, help="JSON file with placeholder values")
+    ap.add_argument("--out", type=Path, default=SITE / "dist")
+    ap.add_argument("--artifacts", type=Path, default=None,
+                    help="directory laid out like the site root that holds the installer and source archives")
+    args = ap.parse_args(argv)
+    try:
+        cfg = json.loads(args.config.read_text(encoding="utf-8"))
+        build(cfg, args.out, args.artifacts)
+    except (BuildError, OSError, json.JSONDecodeError) as e:
+        print(f"build failed: {e}", file=sys.stderr)
+        return 1
+    print(f"site built in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

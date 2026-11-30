@@ -1,0 +1,11 @@
+{
+  "_comment": "PREVIEW VALUES ONLY - not a release. The release build supplies real values (see docs/SITE.md).",
+  "VERSION": "0.0.0-preview",
+  "SIZE_MB": "0",
+  "SHA256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "DOWNLOAD_PATH": "downloads/NexusPC-Setup.exe",
+  "RELEASE_DATE": "2026-11-30",
+  "THIRD_PARTY_SOURCES_PATH": "downloads/third-party-sources/",
+  "CONTACT_EMAIL": "",
+  "YEAR": "2026"
+}
