@@ -83,7 +83,14 @@ public enum AccountPcName {
 
     /// The name a rename sends: trimmed at both ends, 1...64 Unicode scalars, no Cc/Cf/Zl/Zp. Otherwise `nil`.
     public static func validate(_ input: String) -> String? {
-        let trimmed = input.trimmingCharacters(in: .whitespaces)
+        // Own predicate, not CharacterSet: Darwin's `.whitespaces` also holds U+200B, which must be refused.
+        func isEdgeSpace(_ scalar: Unicode.Scalar) -> Bool {
+            scalar == "\t" || scalar.properties.generalCategory == .spaceSeparator
+        }
+        let scalars = input.unicodeScalars
+        guard let first = scalars.firstIndex(where: { !isEdgeSpace($0) }),
+              let last = scalars.lastIndex(where: { !isEdgeSpace($0) }) else { return nil }
+        let trimmed = String(scalars[first...last])
         let count = trimmed.unicodeScalars.count
         guard (1...maxScalars).contains(count), !trimmed.unicodeScalars.contains(where: isForbidden) else { return nil }
         return trimmed

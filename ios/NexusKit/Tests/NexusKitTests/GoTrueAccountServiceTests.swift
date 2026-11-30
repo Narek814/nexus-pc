@@ -996,6 +996,7 @@ final class GoTrueAccountServiceTests: XCTestCase {
     func testRenamePcInvalidNameIsNotSent() async {
         StubURLProtocol.install { _ in .json(200, [self.pcRow()]) }
         for name in ["", "   ", String(repeating: "Ж", count: 65), "PC\u{202E}", "PC\u{200B}", "PC\u{0007}", "PC\u{2028}"] {
+            XCTAssertNil(AccountPcName.validate(name), "accepted \(name.debugDescription)")
             await assertThrows(.badRequest) { _ = try await self.service(self.signedInStore()).renamePc(pcId: self.pcId, displayName: name) }
         }
         XCTAssertTrue(StubURLProtocol.requests.isEmpty)

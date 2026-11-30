@@ -93,8 +93,12 @@ final class AccountPcsTests: XCTestCase {
 
     func testValidateRefusesControlAndFormat() {
         for scalar in ["\u{202E}", "\u{200B}", "\u{0007}", "\u{2028}", "\u{2029}", "\u{FEFF}", "\n"] {
-            XCTAssertNil(AccountPcName.validate("PC\(scalar)NAME"), scalar.unicodeScalars.first!.escaped(asASCII: true))
+            for name in ["PC\(scalar)NAME", "PC\(scalar)", "\(scalar)PC"] {
+                XCTAssertNil(AccountPcName.validate(name), "accepted \(name.debugDescription)")
+            }
         }
+        XCTAssertNil(AccountPcName.validate("PC\u{200B}"), "accepted \("PC\u{200B}".debugDescription)")
+        XCTAssertNil(AccountPcName.validate("\u{200B}PC"), "accepted \("\u{200B}PC".debugDescription)")
     }
 
     // MARK: Display
