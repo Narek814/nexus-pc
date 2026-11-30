@@ -535,7 +535,7 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
         try
         {
             using var log = new StringWriter();
-            var installer = new Installer(new SetupOptions(false, false, true, true, null), log);
+            var installer = new Installer(new SetupOptions(false, false, true, true, null), log, new FakeSetupUi(), typeof(Installer).Assembly);
             installer.RemoveLegacyFirewallRule();
             Assert.False(Exists(SetupPlan.LegacyTailscaleFirewallRuleName), log.ToString());
             Assert.True(Exists(SetupPlan.FirewallRuleName));

@@ -23,6 +23,7 @@
     <ProjectReference Include="..\Nexus.DevClient\Nexus.DevClient.csproj" />
     <ProjectReference Include="..\Nexus.RGB\Nexus.RGB.csproj" />
     <ProjectReference Include="..\Nexus.Setup\Nexus.Setup.csproj" />
+    <ProjectReference Include="..\Nexus.Setup.Engine\Nexus.Setup.Engine.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\shared\protocol\fixtures\**\*.json" Link="shared\fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

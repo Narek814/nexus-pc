@@ -40,7 +40,7 @@ internal static class Program
         int code;
         try
         {
-            code = new Installer(options, log).Run();
+            code = new Installer(options, log, new ConsoleUi(options.Quiet), typeof(Program).Assembly).Run();
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

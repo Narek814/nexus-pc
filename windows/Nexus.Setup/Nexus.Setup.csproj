@@ -3,7 +3,8 @@
     NexusPC-Setup.exe: installs or updates the agent service and the tray, or removes them.
     No installer framework: plain .NET plus Windows' own sc.exe / netsh / PowerShell (absolute System32 paths).
     The Agent and Tray builds are embedded as payload.zip by CI (.github/workflows/ci.yml, job "installer").
-    Targets plain net10.0 so its planning logic is tested on Linux too; Windows-only parts are guarded.
+    The installer logic is in Nexus.Setup.Engine (tested on Linux); this exe holds the console interface (ConsoleUi),
+    payload.zip and the PawnIO pins (read from this assembly by the engine).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -30,7 +31,6 @@
     <InternalsVisibleTo Include="Nexus.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Nexus.Core\Nexus.Core.csproj" />
-    <ProjectReference Include="..\Nexus.Windows\Nexus.Windows.csproj" />
+    <ProjectReference Include="..\Nexus.Setup.Engine\Nexus.Setup.Engine.csproj" />
   </ItemGroup>
 </Project>
