@@ -175,7 +175,7 @@ Alert (`.alert`, кнопка действия `role: .destructive`, «Отме�
 | `pending` | `account.status.pending` | Waiting for approval on iPhone… | Ждём подтверждения на iPhone… | ПК |
 | `slow_down` | `account.status.pending` | (как выше) | (как выше) | ПК, без показа ошибки |
 | `rate.limited` | `error.rateLimited` | (см. 3.7) | (см. 3.7) | iPhone, ПК |
-| `pcs.limit` | `account.error.pcsLimit` | Your account has the maximum number of PCs. Remove one in Account → My Devices. | В аккаунте максимальное число ПК. Удалите один: «Аккаунт» → «Мои устройства». | одобрение входа ПК |
+| `pcs.limit` | `account.error.pcsLimit` | Your account has the maximum number of PCs. Remove one in Account → My Devices. | В аккаунте максимальное число ПК. Удалите один: «Аккаунт» → «Мои устройства». | одобрение входа ПК: iPhone (A7 шаг 2, ответ approve 409) и ПК |
 | `pc.key_required` | `account.error.pcKey` | This PC couldn't be verified. Reinstall Nexus PC on the PC. | Не удалось проверить этот ПК. Переустановите Nexus PC на ПК. | ПК |
 | `request.stale` | `account.error.clock` | Check that the date and time on this device are correct. | Проверьте дату и время на этом устройстве. | ПК (после автоповтора) |
 | `nonce.replay` | `account.error.retry` | Couldn't complete the request. Try again. | Не удалось выполнить запрос. Повторите. | ПК (после автоповтора) |
