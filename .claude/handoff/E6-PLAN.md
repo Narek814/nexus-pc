@@ -604,3 +604,9 @@ REL-BE-CI — ПРИНЯТО QA окончательно (82430d3: PG 17.12, SQL
 - E6-ACC-2b security-auditor: без замечаний (ACC2b-1/2 Info, не делать); pc_release сверен главной сессией (delete … user_id = auth.uid()).
 - E6-ACC-2c ПРИНЯТО QA (3526146; CI 46408581223: 224 теста, Debug/Release): AccountCodeFormat в NexusKit + 5 тестов; подсказка devices.rename.hint всегда видна (решение владельца); ZWJ-эмодзи и tag-флаги отклоняются (решение владельца); ios-account.md 2.9 приведён к коду (ui-ux-designer).
 Дальше: экран account_events (ui-ux-designer → ios); хвосты release-manager/backend-developer — выше; ручная проверка на iPhone.
+
+### E6-ACC-EVENTS — ПРИНЯТО QA + security (c179d52 спека UX-EVENTS, fc5fee0 код; CI ios.yml 46411398916: 239 тестов, Debug/Release, Fake нет в Release)
+Решения владельца 2026-11-30: без отметки все события новые; отметка только локальная; push нет; security-auditor после QA.
+Security: без замечаний. EV-1 Low (отметка сдвигается при загрузке A8a, не по onDisappear — допустимо), EV-2 Info (sub без проверки подписи — только ключ отметки), EV-3 Info (SHA-256(sub) в ключе UserDefaults — НУЖНО РЕШЕНИЕ, рек.: да, мелочь), EV-4 Info (обрезка имени ПК в тексте ~64 — НУЖНО РЕШЕНИЕ, рек.: да, lineLimit как в A8).
+Хвост для E6-ACC-3: вызвать AccountModel.events.forget() после удаления аккаунта.
+Ручная проверка на iPhone (Debug): eventRebound (баннер+бейдж «1» → открыть → исчезли, после перезапуска не вернулись), eventsMany («9+», событие без имени), eventsUnknownKind, offline, выход/вход, VoiceOver «Новое», AX5.
