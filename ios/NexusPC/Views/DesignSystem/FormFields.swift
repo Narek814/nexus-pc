@@ -1,3 +1,4 @@
+import NexusKit
 import SwiftUI
 
 // Account form components (docs/design/ios-account.md, section 3; accessibility — section 5).
@@ -230,19 +231,6 @@ struct CodeField: View {
         .onChange(of: errorText) { _, newValue in
             if let newValue { AccessibilityNotification.Announcement(newValue).post() }
         }
-    }
-}
-
-/// Display grouping for `CodeField` (no logic beyond inserting the separator).
-enum AccountCodeFormat {
-    static func grouped(_ code: String, groupSize: Int, separator: String = " ") -> String {
-        guard groupSize > 0 else { return code }
-        var result = ""
-        for (index, character) in code.enumerated() {
-            if index > 0, index.isMultiple(of: groupSize) { result.append(separator) }
-            result.append(character)
-        }
-        return result
     }
 }
 

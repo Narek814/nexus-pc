@@ -328,6 +328,13 @@ private struct RenamePcSheet: View {
                             .background(Theme.Palette.bgSunken,
                                         in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
                             .accessibilityLabel(Text("devices.rename"))
+                            .accessibilityHint(Text("devices.rename.hint"))
+                        Text("devices.rename.hint")
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityHidden(true)
                         if let error = model.error {
                             ErrorCard(message: String(localized: error))
                         }
