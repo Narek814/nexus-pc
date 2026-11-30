@@ -132,6 +132,8 @@ public protocol AccountService: Sendable {
     func renamePc(pcId: UUID, displayName: String) async throws -> AccountPc
     /// A8 (`pc-unlink`): removes the PC from the account. Pairing with this iPhone is not touched.
     func unlinkPc(pcId: UUID) async throws
+    /// A8a (`account_events`): the account's notifications, newest first, at most 50; unknown kinds dropped.
+    func listEvents() async throws -> AccountEventList
 }
 
 public extension AccountService {

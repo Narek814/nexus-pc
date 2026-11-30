@@ -123,11 +123,16 @@ final class AccountModel {
     private(set) var securityCodeError: LocalizedStringResource?
     private(set) var totpEnabledJustNow = false
 
+    /// A8a notifications and the A5 badge (memory cache for the app run).
+    let events: AccountEventsModel
+
     init(service: any AccountService) {
         self.service = service
         #if DEBUG
         self.fake = service as? FakeAccountService
         #endif
+        self.events = AccountEventsModel(service: service)
+        events.account = self
     }
 
     /// The one app-wide model: More → Account and email links (`RootTabView`) use the same instance.
@@ -202,6 +207,13 @@ final class AccountModel {
         }
     }
 
+    /// A5 open / pull-to-refresh: the account, then the notifications for the badge and the card (signed in only).
+    func refreshWithEvents() async {
+        await refresh()
+        guard snapshot != nil else { return }
+        await events.loadForBadge()
+    }
+
     func presentSignIn() {
         resetForm(keepEmail: false)
         mode = .signIn
@@ -214,6 +226,7 @@ final class AccountModel {
         defer { isSigningOut = false }
         try? await service.signOut()
         clearAccountState()
+        events.forget() // the "seen" mark goes with the sign-out (ios-account.md 2.9a)
     }
 
     // MARK: - A1
@@ -653,6 +666,7 @@ final class AccountModel {
         do {
             try await service.signOutEverywhere()
             clearAccountState()
+            events.forget()
         } catch {
             securityError = Self.message(for: error)
             await signedOutIfNeeded(error)
@@ -758,5 +772,6 @@ final class AccountModel {
         changedPassword = ""
         changedPasswordRepeat = ""
         clearResetTotp()
+        events.clearCache()
     }
 }

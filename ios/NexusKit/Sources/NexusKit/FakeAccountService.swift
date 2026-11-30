@@ -22,7 +22,16 @@ public actor FakeAccountService: AccountService {
         case `internal`
         /// A8: the account has no PCs (`listPcs` → `[]`).
         case noPcs
+        /// A8a: one `pc.rebound` (`success` has no events: the empty state).
+        case eventRebound
+        /// A8a: twelve `pc.rebound` (badge "9+", A5 card with a count), one with an empty name.
+        case eventsMany
+        /// A8a: one `pc.rebound` plus kinds the app does not know (they must not show).
+        case eventsUnknownKind
     }
+
+    /// Placeholder account id for the A8a "seen" mark in Debug.
+    public static let sampleAccountId = "00000000-0000-4000-8000-00000000fa4e"
 
     /// Token value that `setNewPassword` treats as an expired link.
     public static let expiredResetToken = "expired"
@@ -258,6 +267,33 @@ public actor FakeAccountService: AccountService {
         guard let index = list.firstIndex(where: { $0.pcId == pcId }) else { throw AccountError.pcNotFound }
         list.remove(at: index)
         pcs = list
+    }
+
+    /// Built as server JSON and parsed with `AccountEvent.parseList`, so unknown kinds go through the real filter.
+    /// Dates are fixed (not `now`), so the "seen" mark keeps working across Debug launches.
+    public func listEvents() async throws -> AccountEventList {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        let base = Date(timeIntervalSince1970: 1_795_000_000) // 2026-11-18
+        func row(_ id: Int, _ kind: String, _ name: Any, hoursAgo: Double) -> [String: Any] {
+            let date = base.addingTimeInterval(-hoursAgo * 3600)
+            return ["id": id, "kind": kind, "pc_display_name": name,
+                    "created_at": ISO8601DateFormatter().string(from: date)]
+        }
+        var rows: [[String: Any]] = []
+        switch scenario {
+        case .eventRebound:
+            rows = [row(1, "pc.rebound", Self.samplePcName, hoursAgo: 2)]
+        case .eventsMany:
+            rows = (1...12).map { row($0, "pc.rebound", $0 == 3 ? "\u{202E}\u{200B}" : "PC-\($0)", hoursAgo: Double($0)) }
+        case .eventsUnknownKind:
+            rows = [row(7, "pc.renamed", "OFFICE", hoursAgo: 1), row(6, "pc.rebound", "OFFICE", hoursAgo: 3),
+                    row(5, "account.unknown", NSNull(), hoursAgo: 4)]
+        default:
+            rows = []
+        }
+        let data = try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
+        return AccountEventList(accountId: Self.sampleAccountId, events: try AccountEvent.parseList(data))
     }
 
     private func currentPcs() -> [AccountPc] {

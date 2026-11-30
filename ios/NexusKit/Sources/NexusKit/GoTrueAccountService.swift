@@ -436,6 +436,26 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         _ = try await callFunction("pc-unlink", body: ["pcId": pcId.uuidString.lowercased()]) // any 2xx
     }
 
+    // MARK: - A8a Notifications (account_events)
+    // PC names, event ids and the JWT are never logged. Read-only; RLS returns only the user's own rows.
+
+    public static let eventsLimit = 50
+
+    public func listEvents() async throws -> AccountEventList {
+        let session = try await validSession() // no session → .authRequired, nothing is sent
+        guard let accountId = session.subject else { throw AccountError.internal }
+        do {
+            let (data, _) = try await send(.get, rest: "account_events", query: [
+                URLQueryItem(name: "select", value: "id,kind,pc_display_name,created_at"),
+                URLQueryItem(name: "order", value: "created_at.desc"),
+                URLQueryItem(name: "limit", value: String(Self.eventsLimit)),
+            ], token: session.accessToken)
+            return AccountEventList(accountId: accountId, events: try AccountEvent.parseList(data))
+        } catch {
+            throw userCallError(error)
+        }
+    }
+
     /// POST to an account function with the stored session. Redirects are not followed (PCL-1).
     private func callFunction(_ function: String, body: [String: String]) async throws -> Data {
         let session = try await validSession() // no session → .authRequired, nothing is sent

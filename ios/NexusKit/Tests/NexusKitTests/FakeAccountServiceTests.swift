@@ -162,6 +162,22 @@ final class FakeAccountServiceTests: XCTestCase {
         XCTAssertEqual(store.calls, 0)
         XCTAssertEqual(store.pcIds, store.initialIds)
     }
+
+    func testEventScenarios() async throws {
+        let empty = try await fake(.success, signedIn: signedInSnapshot).listEvents()
+        XCTAssertEqual(empty.events, [])
+        XCTAssertEqual(empty.accountId, FakeAccountService.sampleAccountId)
+        let one = try await fake(.eventRebound, signedIn: signedInSnapshot).listEvents().events
+        XCTAssertEqual(one.map(\.shownName), [FakeAccountService.samplePcName])
+        let many = try await fake(.eventsMany, signedIn: signedInSnapshot).listEvents().events
+        XCTAssertEqual(many.count, 12)
+        XCTAssertEqual(AccountEventsSeen.badgeText(AccountEventsSeen.newCount(many, mark: nil)), "9+")
+        XCTAssertEqual(many.filter { $0.shownName == nil }.count, 1)
+        let mixed = try await fake(.eventsUnknownKind, signedIn: signedInSnapshot).listEvents().events
+        XCTAssertEqual(mixed.map(\.kind), [.pcRebound], "unknown kinds dropped")
+        await assertThrows(.offline) { _ = try await self.fake(.offline, signedIn: self.signedInSnapshot).listEvents() }
+        await assertThrows(.authRequired) { _ = try await self.fake(.success).listEvents() }
+    }
 }
 
 extension FakeAccountServiceTests {

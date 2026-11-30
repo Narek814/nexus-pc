@@ -24,6 +24,15 @@ public struct AccountSession: Codable, Equatable, Sendable {
         return object["aal"] as? String
     }
 
+    /// The `sub` claim (account user id); `nil` if it cannot be read. Used only as a local key (A8a "seen" mark).
+    public var subject: String? {
+        let parts = accessToken.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, let data = Base64URL.decode(String(parts[1])),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sub = object["sub"] as? String, !sub.isEmpty else { return nil }
+        return sub
+    }
+
 }
 
 extension AccountSession: CustomStringConvertible, CustomDebugStringConvertible {

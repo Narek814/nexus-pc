@@ -22,11 +22,11 @@ struct AccountView: View {
                 }
                 .padding(Theme.Space.xl)
             }
-            .refreshable { await model.refresh() }
+            .refreshable { await model.refreshWithEvents() }
         }
         .navigationTitle(Text("account.title"))
         .overlay(alignment: .top) { AccountToastHost(model: model) }
-        .task { await model.refresh() }
+        .task { await model.refreshWithEvents() }
         .sheet(isPresented: $model.isSignInPresented) {
             SignInView(model: model)
         }
@@ -48,6 +48,7 @@ struct AccountView: View {
         if !model.hasLoaded {
             LoadingState()
         } else if let snapshot = model.snapshot {
+            AccountEventsBanner(account: model) // first after the screen title (ios-account.md 5)
             SectionHeader("account.title")
             accountCard(snapshot)
             if model.isOffline {
@@ -73,6 +74,7 @@ struct AccountView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .disabled(model.isOffline) // ios-account.md 2.6: off while offline, like "Sign In on PC"
+            eventsRow
             NavigationLink {
                 SecurityView(model: model)
             } label: {
@@ -99,6 +101,24 @@ struct AccountView: View {
                        actionImage: "person.crop.circle") {
                 model.presentSignIn()
             }
+        }
+    }
+
+    /// A8a row with the count of new notifications (none at 0, "9+" above 9). Stays on offline: A8a shows the cache.
+    @ViewBuilder
+    private var eventsRow: some View {
+        let count = model.events.newCount
+        let link = NavigationLink {
+            AccountEventsView(account: model)
+        } label: {
+            NavRow(title: "events.row", systemImage: "bell",
+                   badge: AccountEventsSeen.badgeText(count).map { NavRowBadge.count($0) } ?? NavRowBadge.none)
+        }
+        .buttonStyle(PressableButtonStyle())
+        if count > 0 {
+            link.accessibilityValue(Text("events.badge.a11y \(count)"))
+        } else {
+            link
         }
     }
 
@@ -156,7 +176,7 @@ struct DebugScenarioMenu: View {
                     Button {
                         Task {
                             await model.setScenario(scenario)
-                            await model.refresh()
+                            await model.refreshWithEvents()
                         }
                     } label: {
                         Text(verbatim: scenario.rawValue)

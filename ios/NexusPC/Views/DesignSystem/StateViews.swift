@@ -42,6 +42,9 @@ private struct CardBody: View {
 
 enum NavRowBadge: Equatable, Sendable {
     case none, pro, permissionNeeded
+    /// Counter in a `state.warning` capsule (A5 `events.row`). Hidden from VoiceOver: give the row an
+    /// `accessibilityValue` instead.
+    case count(String)
 }
 
 /// Row used as a `NavigationLink` label in the Control / PC / More roots.
@@ -80,6 +83,16 @@ struct NavRow: View {
                     Image(systemName: "lock.fill")
                         .foregroundStyle(Theme.Palette.stateWarning)
                         .accessibilityLabel(Text("permission.title"))
+                case let .count(text):
+                    Text(verbatim: text)
+                        .font(Theme.Typography.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                        .padding(.horizontal, Theme.Space.s)
+                        .padding(.vertical, Theme.Space.xs)
+                        .background(Theme.Palette.stateWarning.opacity(0.25), in: Capsule())
+                        .overlay { Capsule().strokeBorder(Theme.Palette.stateWarning, lineWidth: 1) }
+                        .fixedSize()
+                        .accessibilityHidden(true)
                 }
                 Image(systemName: "chevron.right")
                     .font(Theme.Typography.callout.weight(.semibold))

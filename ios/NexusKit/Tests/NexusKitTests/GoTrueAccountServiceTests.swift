@@ -1092,6 +1092,50 @@ final class GoTrueAccountServiceTests: XCTestCase {
         installRedirect()
         await assertNotFollowed { try await self.service(self.signedInStore()).unlinkPc(pcId: self.pcId) }
     }
+
+    // MARK: A8a Notifications (account_events)
+
+    func testListEventsRequestShapeAndFilter() async throws {
+        StubURLProtocol.install { _ in
+            .json(200, [
+                ["id": 2, "kind": "pc.renamed", "pc_display_name": "X", "created_at": "2026-11-29T10:00:00Z"],
+                ["id": 1, "kind": "pc.rebound", "pc_display_name": "GAMING-PC", "created_at": "2026-11-28T14:02:03.123456+00:00"],
+            ])
+        }
+        let list = try await service(signedInStore()).listEvents()
+        XCTAssertEqual(list.accountId, "u", "the JWT sub")
+        XCTAssertEqual(list.events.map(\.id), ["1"], "unknown kind dropped")
+        let request = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+        XCTAssertEqual(request.method, "GET")
+        XCTAssertEqual(request.path, "/rest/v1/account_events")
+        XCTAssertEqual(request.query, ["select": "id,kind,pc_display_name,created_at", "order": "created_at.desc",
+                                       "limit": "50"])
+        assertCommonHeaders(request, bearer: Self.jwt(aal: "aal1"))
+    }
+
+    func testListEventsErrors() async {
+        await assertThrows(.badRequest) {
+            StubURLProtocol.install { _ in .json(200, ["id": 1]) }
+            _ = try await self.service(self.signedInStore()).listEvents()
+        }
+        StubURLProtocol.install { _ in .failure(.notConnectedToInternet) }
+        await assertThrows(.offline) { _ = try await self.service(self.signedInStore()).listEvents() }
+        let store = signedInStore()
+        StubURLProtocol.install { _ in .json(401, ["code": "PGRST301", "message": "JWT expired"]) }
+        await assertThrows(.authRequired) { _ = try await self.service(store).listEvents() }
+        XCTAssertNil(store.loadSession(), "401 wipes the local session")
+        XCTAssertEqual(store.snapshotItems()["pc.paired"], Data("pc".utf8), "paired PCs are not touched")
+        let signedOut = service(MemoryAccountSessionStore())
+        StubURLProtocol.install { _ in .json(200, [[String: Any]]()) }
+        await assertThrows(.authRequired) { _ = try await signedOut.listEvents() }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty, "no session: nothing is sent")
+    }
+
+    func testListEventsRedirectIsNotFollowed() async {
+        installRedirect()
+        await assertNotFollowed { _ = try await self.service(self.signedInStore()).listEvents() }
+    }
 }
 
 /// Mutable values shared with @Sendable stub handlers.
