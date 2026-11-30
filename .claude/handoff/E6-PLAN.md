@@ -611,3 +611,9 @@ Security: без замечаний. EV-1 Low (отметка сдвигаетс
 Хвост для E6-ACC-3: вызвать AccountModel.events.forget() после удаления аккаунта.
 Ручная проверка на iPhone (Debug): eventRebound (баннер+бейдж «1» → открыть → исчезли, после перезапуска не вернулись), eventsMany («9+», событие без имени), eventsUnknownKind, offline, выход/вход, VoiceOver «Новое», AX5.
 - E6-ACC-EVENTS-2 ПРИНЯТО QA (d162093; CI 46412418496: 242 теста, Debug/Release): EV-3 ключ отметки = SHA-256(sub), clearAll стирает и старые; EV-4 имя ПК в фразах обрезается до 64 скаляров с «…» (решения владельца 2026-11-30). После обновления события один раз снова «новые» (ключ сменился).
+
+### E6-ACC-3 — ПРИНЯТО QA + security (3682fcc; CI ios.yml 46414969442: 258 тестов, Debug/Release, Fake нет в Release)
+Решения владельца 2026-11-30: Apple-удаление — позже, отдельной задачей BE+iOS (свежий вход Apple ≤300 с), сейчас временный текст account.delete.apple.unavailable — БЛОКЕР РЕЛИЗА; серверный aal2 для delete-account — отдельная задача backend-developer → QA → security → деплой с «да».
+Security: без замечаний. L1 (комментарий к wipeLocal на 401 свежего токена), L2 (QA-сценарий «обрыв после 200 → повтор»), L3 (очищать пароль при .credentials и уходе в фон); I1 — текст account.delete.keeps уже говорит, что сопряжения остаются.
+Хвосты E6-ACC-3b: ui-ux-designer — подтвердить 4 ключа account.delete.list.*, имя pro.feature.monitoring, строку «Удалить аккаунт» офлайн (выключена только кнопка A9), «Восстановить» выключена до E7; ios-developer — L1, L3, тест logout свежей сессии при totpInvalid и ошибке delete.
+Ручная проверка на iPhone: A9 шаги 1/2, 2FA, Apple-текст, возврат к первому запуску после удаления, A10 без цен, AX5/VoiceOver.
