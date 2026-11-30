@@ -595,3 +595,9 @@ REL-BE-CI — ПРИНЯТО QA окончательно (82430d3: PG 17.12, SQL
 Хвосты: PCL-1 Low — запретить редиректы URLSession для всех запросов аккаунта (ios-developer, + тест 302); PCL-2 Low — displayName: на iOS вырезать Cc/Cf + lineLimit (сервер уже фильтрует *_display_name_printable — сверить длину); PCL-3 Info — pc-login-reject («Это не мой ПК» гасит код) — НУЖНО РЕШЕНИЕ, изменение протокола (рек.: позже); PCL-4 Info — FakeAccountService тип в Release (экземпляр только Debug). QA: PcLoginModel без тестов (rateLimited отсчёт, retry, сброс ошибки); CodeField пробел vs дефис — НУЖНО РЕШЕНИЕ (рек.: дефис вместе с 2b).
 Ручная проверка на iPhone (Debug): 22222222/33333333/44444444/прочие; вставка с дефисом/NBSP; EN/RU, VoiceOver, AX5, офлайн; A1 при auth.required; живой вход с ПК.
 Дальше: E6-ACC-2b (блок в .claude/handoff/E6-ACC-2-PLAN.md + отчёт code-architect; ios-developer) → QA; экран account_events (ui-ux-designer → ios).
+
+### E6-ACC-2b — ПРИНЯТО QA (7604633 + ecb774d; CI ios.yml 46407371961: 219 тестов, Debug/Release, Fake нет в Release)
+Решения владельца 2026-11-30: дефис XXXX-XXXX для кода ПК (TOTP — пробел); ThisPCView переиспользовать; «сопряжён здесь» только по pcId; порядок added_at asc; pc-login-reject — позже.
+Сделано: A8 «Мои устройства» (listPcs/renamePc/unlinkPc, AccountError.pcNotFound), PCL-1 (без редиректов + тесты 302), PCL-2 (санитайзер, lineLimit(2)), RetryCountdown + тесты PcLoginFlow.
+Хвосты: ui-ux-designer — ios-account.md 2.9 (переиспользование ThisPCView, только pcId, ключ account.devices.row, отказ ZWJ-эмодзи в имени); ios-developer — перенести AccountCodeFormat в NexusKit + тест дефиса (не блокер); security-auditor — по желанию (rename/unlink/редиректы).
+Ручная проверка на iPhone (Debug): 3 ПК, значок сопряжения, rename ok/notfound/65 символов/RLO, удаление и повторное → Toast, offline/rateLimited/noPcs, XXXX-XXXX, EN/RU, VoiceOver, AX5; живой: список, rename, unlink реального ПК, повторный вход из трея.
