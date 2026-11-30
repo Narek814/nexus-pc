@@ -620,3 +620,10 @@ Security: без замечаний. L1 (комментарий к wipeLocal н�
 - E6-ACC-3b ПРИНЯТО QA (4ed53ad спека UX-ACC3, c9ea1f6 код; CI 46416802282: 260 тестов, Debug/Release): L1 комментарий, L3 очистка пароля (.credentials, фон), 2 теста logout свежей сессии, pro.feature.monitoring.title, тексты списка удаления, hint на выключенных кнопках Pro, Apple → NavRow «Помощь» (нет ссылки без сопряжённого ПК — проверить).
   Ручная проверка L2: удаление → разорвать связь сразу после 200 → вернуть → повторить; ожидается выход и чистое состояние (сопряжения и ключ на месте), без зацикленной internal.
 Дальше: BE-AAL2 (backend-developer: delete-account требует aal2 при наличии проверенного фактора) → QA → security → деплой только с «да»; Apple-reauth — отдельная задача BE+iOS (БЛОКЕР РЕЛИЗА).
+
+### BE-AAL2 + BE-AAL2b — ПРИНЯТО QA + security; ЗАДЕПЛОЕНО (2026-11-30)
+3b9401e: delete-account требует aal2 при проверенном факторе (иначе reauth.required). 575bcbe: docs/API.md — порядок клиента (пароль/код → сразу TOTP → повтор ≤5 мин; A-2). e2020b4: A-1 по варианту A — нет поля factors = нет факторов (GoTrue omitempty), factors не массив → 500. TS 90/90.
+Security: A-1 закрыт, A-2 внесён, A-3 (обновляет ли mfa/verify last_sign_in_at) — проверить на стенде.
+Деплой: delete-account v3 через Supabase MCP (verify_jwt=false); v2 жила несколько минут с искажённой строкой в _shared/ratelimit.ts (лимит отвечал бы 500 вместо 429), исправлено в v3. Дымовой запрос из облачной сессии невозможен (прокси не пускает на supabase.co).
+Проверить на стенде/iPhone: удаление без TOTP → 200; с TOTP: пароль+TOTP → 200, только пароль → reauth.required; ответ /auth/v1/user без factors у пользователя без MFA.
+Дальше: Apple-reauth (BE+iOS, БЛОКЕР РЕЛИЗА, после Apple Developer Program).
