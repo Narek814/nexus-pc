@@ -184,6 +184,57 @@ extension FakeAccountServiceTests {
         let service = fake(.success)
         await assertThrows(.authRequired) { try await service.describePcLogin(userCode: "22222222") }
     }
+
+    // MARK: A8 My Devices
+
+    func testListPcsSample() async throws {
+        let paired = UUID()
+        let service = FakeAccountService(scenario: .success, signedIn: signedInSnapshot, delay: .zero, pairedPcId: paired)
+        let list = try await service.listPcs()
+        XCTAssertEqual(list.count, 3)
+        XCTAssertEqual(list[0].displayName, FakeAccountService.samplePcName)
+        XCTAssertEqual(list[0].pcId, paired, "GAMING-PC is the locally paired PC")
+        XCTAssertNotNil(list[0].lastSeenAt)
+        XCTAssertEqual(list[1].displayName, "OFFICE")
+        XCTAssertNil(list[1].lastSeenAt)
+        XCTAssertEqual(list[2].displayName.unicodeScalars.count, 64)
+        XCTAssertNotNil(AccountPcName.validate(list[2].displayName))
+        let fixed = try await fake(.success, signedIn: signedInSnapshot).listPcs()
+        XCTAssertEqual(fixed[0].pcId, FakeAccountService.samplePcId)
+    }
+
+    func testRenamePc() async throws {
+        let service = fake(.success, signedIn: signedInSnapshot)
+        let id = try await service.listPcs()[1].pcId
+        let renamed = try await service.renamePc(pcId: id, displayName: " HOME ")
+        XCTAssertEqual(renamed.displayName, "HOME")
+        let list = try await service.listPcs()
+        XCTAssertEqual(list[1].displayName, "HOME")
+        await assertThrows(.pcNotFound) { try await service.renamePc(pcId: id, displayName: FakeAccountService.renameNotFoundName) }
+        await assertThrows(.pcNotFound) { try await service.renamePc(pcId: UUID(), displayName: "PC") }
+        await assertThrows(.badRequest) { try await service.renamePc(pcId: id, displayName: String(repeating: "a", count: 65)) }
+    }
+
+    func testUnlinkPcTwice() async throws {
+        let service = fake(.success, signedIn: signedInSnapshot)
+        let id = try await service.listPcs()[0].pcId
+        try await service.unlinkPc(pcId: id)
+        let list = try await service.listPcs()
+        XCTAssertEqual(list.count, 2)
+        XCTAssertFalse(list.contains { $0.pcId == id })
+        await assertThrows(.pcNotFound) { try await service.unlinkPc(pcId: id) }
+    }
+
+    func testMyDevicesScenarios() async {
+        let empty = fake(.noPcs, signedIn: signedInSnapshot)
+        let list = try? await empty.listPcs()
+        XCTAssertEqual(list, [])
+        await assertThrows(.offline) { try await self.fake(.offline, signedIn: self.signedInSnapshot).listPcs() }
+        await assertThrows(.rateLimited(retryAfter: 30)) {
+            try await self.fake(.rateLimited, signedIn: self.signedInSnapshot).unlinkPc(pcId: FakeAccountService.samplePcId)
+        }
+        await assertThrows(.authRequired) { try await self.fake(.success).listPcs() }
+    }
 }
 
 /// Stand-in for the app's paired-PC storage; counts every call.

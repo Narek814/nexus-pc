@@ -158,6 +158,8 @@ struct RootTabView: View {
             NavigationStack {
                 MoreView(controller: controller, onConnect: { openPairing() })
             }
+            // Account → My Devices reuses ThisPCView and matches the paired PC by pcId (E6-ACC-2b).
+            .environment(\.pairingContext, PairingContext(controller: controller, onUpdateAddress: { openPairing() }))
             .tabItem { Label("tab.more", systemImage: "ellipsis.circle.fill") }
             .tag(RootTab.more)
         }

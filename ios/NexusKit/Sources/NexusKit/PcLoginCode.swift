@@ -47,14 +47,27 @@ public struct PcLoginFlow: Equatable, Sendable {
     /// Field contents: alphabet characters only, at most 8 (no dash).
     public private(set) var code = ""
     private var describedCode: String?
+    /// Last failure shown on screen. Cleared when the code changes, on restart, retry, a step change or a new request.
+    public private(set) var error: AccountError?
 
     public init() {}
 
     /// Typing or pasting. Outside step 0 the code is fixed (the field is not shown).
     public mutating func setCode(_ input: String) {
         guard step == .enterCode else { return }
-        code = PcLoginCode.filter(input)
+        let filtered = PcLoginCode.filter(input)
+        if filtered != code { error = nil }
+        code = filtered
         describedCode = nil
+    }
+
+    /// "Try Again" or a new request starts: the old error goes away.
+    public mutating func retry() {
+        error = nil
+    }
+
+    public mutating func clearError() {
+        error = nil
     }
 
     /// The code to describe, when step 0 has a complete code.
@@ -106,12 +119,14 @@ public struct PcLoginFlow: Equatable, Sendable {
         default:
             break
         }
+        self.error = error
     }
 
     public mutating func restart() {
         step = .enterCode
         code = ""
         describedCode = nil
+        error = nil
     }
 }
 
@@ -130,6 +145,9 @@ public struct PcLoginRequest: Equatable, Sendable {
 
     /// Whether step 2 shows the rebind warning (ios-account.md 2.8): everything except an explicit `false`.
     public var showsRebindWarning: Bool { rebind != false }
+
+    /// The name for the screen (PCL-2, `AccountPcName.sanitizedForDisplay`).
+    public var shownName: String { AccountPcName.sanitizedForDisplay(displayName) }
 
     /// Parses the describe body. Unknown fields are ignored; a bad date or empty name → `.badRequest`.
     public static func parse(_ data: Data) throws -> PcLoginRequest {

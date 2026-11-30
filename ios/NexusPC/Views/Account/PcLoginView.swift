@@ -55,7 +55,7 @@ struct PcLoginView: View {
     private var enterCode: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             bodyText("account.pcLogin.enter")
-            CodeField("account.pcLogin.title", code: $model.code, length: PcLoginCode.length, groupSize: 4,
+            CodeField("account.pcLogin.title", code: $model.code, length: PcLoginCode.length, groupSize: 4, separator: "-",
                       isOneTimeCode: false, isLoading: model.isLoading)
                 .disabled(model.isLoading)
             captionText("account.pcLogin.expiry")
@@ -80,10 +80,11 @@ struct PcLoginView: View {
                         .font(Theme.Typography.title)
                         .foregroundStyle(Theme.Palette.accentPrimary)
                         .accessibilityHidden(true)
-                    Text(verbatim: request.displayName)
+                    Text(verbatim: request.shownName)
                         .font(Theme.Typography.title)
                         .foregroundStyle(Theme.Palette.textPrimary)
-                        .lineLimit(nil)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("account.pcLogin.check.requested \(Self.requestedText(request.requestedAt))")
                         .font(Theme.Typography.callout)
@@ -107,7 +108,7 @@ struct PcLoginView: View {
 
     private func confirm(_ request: PcLoginRequest) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
-            titleText(Text("account.pcLogin.confirm.title \(request.displayName)"))
+            titleText(Text("account.pcLogin.confirm.title \(request.shownName)"))
             // rebind == true or missing/not a bool → warning; only an explicit false hides it.
             if request.showsRebindWarning {
                 WarningBlock("account.pcLogin.confirm.rebind")
@@ -134,7 +135,7 @@ struct PcLoginView: View {
                 .foregroundStyle(Theme.Palette.stateSuccess)
                 .accessibilityHidden(true)
             titleText(Text("account.pcLogin.done.title"))
-            bodyText("account.pcLogin.done.body \(name)")
+            bodyText("account.pcLogin.done.body \(AccountPcName.sanitizedForDisplay(name))")
             NeonButton(title: "account.pcLogin.done.title", systemImage: "checkmark") {
                 dismiss()
             }

@@ -923,6 +923,174 @@ final class GoTrueAccountServiceTests: XCTestCase {
         await assertThrows(.codeInvalid) { _ = try await self.service(self.signedInStore()).describePcLogin(userCode: "ABCD0EFG") }
         XCTAssertTrue(StubURLProtocol.requests.isEmpty)
     }
+
+    // MARK: A8 My Devices (my_pcs, pc-unlink)
+
+    private let pcId = UUID(uuidString: "6F1C2A4E-0000-4000-8000-0000000000AB")!
+    private var pcIdLower: String { "6f1c2a4e-0000-4000-8000-0000000000ab" }
+
+    private func pcRow(name: String = "GAMING-PC", lastSeen: Any = NSNull()) -> [String: Any] {
+        ["pc_id": pcIdLower, "display_name": name, "platform": "windows",
+         "added_at": "2026-11-03T10:02:03.123456+00:00", "last_seen_at": lastSeen]
+    }
+
+    func testListPcsRequestShape() async throws {
+        StubURLProtocol.install { _ in .json(200, [self.pcRow(lastSeen: "2026-11-30T10:02:03Z"), self.pcRow(name: "OFFICE")]) }
+        let list = try await service(signedInStore()).listPcs()
+        XCTAssertEqual(list.map(\.displayName), ["GAMING-PC", "OFFICE"])
+        XCTAssertNotNil(list[0].lastSeenAt)
+        XCTAssertNil(list[1].lastSeenAt)
+        let request = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+        XCTAssertEqual(request.method, "GET")
+        XCTAssertEqual(request.path, "/rest/v1/my_pcs")
+        XCTAssertEqual(request.query, ["select": "pc_id,display_name,platform,added_at,last_seen_at", "order": "added_at.asc"],
+                       "no user_id filter: RLS returns only the user's rows")
+        assertCommonHeaders(request, bearer: Self.jwt(aal: "aal1"))
+    }
+
+    func testListPcsErrors() async {
+        await assertThrows(.badRequest) {
+            StubURLProtocol.install { _ in .json(200, ["pc_id": "x"]) }
+            _ = try await self.service(self.signedInStore()).listPcs()
+        }
+        StubURLProtocol.install { _ in .failure(.notConnectedToInternet) }
+        await assertThrows(.offline) { _ = try await self.service(self.signedInStore()).listPcs() }
+        let store = signedInStore()
+        StubURLProtocol.install { _ in .json(401, ["code": "PGRST301", "message": "JWT expired"]) }
+        await assertThrows(.authRequired) { _ = try await self.service(store).listPcs() }
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems()["pc.paired"], Data("pc".utf8), "paired PCs are not touched")
+    }
+
+    func testRenamePcRequestShape() async throws {
+        StubURLProtocol.install { _ in .json(200, [self.pcRow(name: "Новое имя")]) }
+        let renamed = try await service(signedInStore()).renamePc(pcId: pcId, displayName: "  Новое имя  ")
+        XCTAssertEqual(renamed.displayName, "Новое имя")
+        XCTAssertEqual(renamed.pcId, pcId)
+        let request = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+        XCTAssertEqual(request.method, "PATCH")
+        XCTAssertEqual(request.path, "/rest/v1/my_pcs")
+        XCTAssertEqual(request.query, ["pc_id": "eq.\(pcIdLower)"])
+        XCTAssertEqual(request.json as? [String: String], ["display_name": "Новое имя"], "only display_name is sent")
+        XCTAssertEqual(request.headers["Prefer"], "return=representation")
+        assertCommonHeaders(request, bearer: Self.jwt(aal: "aal1"))
+    }
+
+    func testRenamePcAnswers() async {
+        StubURLProtocol.install { _ in .json(200, [Any]()) }
+        await assertThrows(.pcNotFound) { _ = try await self.service(self.signedInStore()).renamePc(pcId: self.pcId, displayName: "PC") }
+        StubURLProtocol.install { _ in .json(400, ["code": "23514", "message": "violates check constraint"]) }
+        await assertThrows(.badRequest) { _ = try await self.service(self.signedInStore()).renamePc(pcId: self.pcId, displayName: "PC") }
+        StubURLProtocol.install { _ in .json(429, ["message": "slow down"], headers: ["Retry-After": "9"]) }
+        await assertThrows(.rateLimited(retryAfter: 9)) {
+            _ = try await self.service(self.signedInStore()).renamePc(pcId: self.pcId, displayName: "PC")
+        }
+        let store = signedInStore()
+        StubURLProtocol.install { _ in .json(401, ["code": "PGRST301"]) }
+        await assertThrows(.authRequired) { _ = try await self.service(store).renamePc(pcId: self.pcId, displayName: "PC") }
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testRenamePcInvalidNameIsNotSent() async {
+        StubURLProtocol.install { _ in .json(200, [self.pcRow()]) }
+        for name in ["", "   ", String(repeating: "Ж", count: 65), "PC\u{202E}", "PC\u{200B}", "PC\u{0007}", "PC\u{2028}"] {
+            await assertThrows(.badRequest) { _ = try await self.service(self.signedInStore()).renamePc(pcId: self.pcId, displayName: name) }
+        }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testUnlinkPcRequestShape() async throws {
+        StubURLProtocol.install { _ in .json(200, [String: Any]()) }
+        try await service(signedInStore()).unlinkPc(pcId: pcId)
+        let request = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.path, "/functions/v1/pc-unlink")
+        XCTAssertEqual(request.json as? [String: String], ["pcId": pcIdLower])
+        assertCommonHeaders(request, bearer: Self.jwt(aal: "aal1"))
+    }
+
+    func testUnlinkPcErrors() async {
+        let cases: [(StubURLProtocol.Reply, AccountError)] = [
+            (.json(404, ["error": "pc.not_found"]), .pcNotFound),
+            (.json(429, ["error": "rate.limited", "retryAfter": 12]), .rateLimited(retryAfter: 12)),
+            (.json(400, ["error": "bad.request"]), .badRequest),
+            (.json(500, ["error": "internal"]), .internal),
+            (.failure(.notConnectedToInternet), .offline),
+        ]
+        for (reply, expected) in cases {
+            StubURLProtocol.install { _ in reply }
+            await assertThrows(expected) { try await self.service(self.signedInStore()).unlinkPc(pcId: self.pcId) }
+            XCTAssertEqual(StubURLProtocol.requests.count, 1, "no automatic retry for \(expected)")
+        }
+        let store = signedInStore()
+        StubURLProtocol.install { _ in .json(401, ["error": "auth.required"]) }
+        await assertThrows(.authRequired) { try await self.service(store).unlinkPc(pcId: self.pcId) }
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems()["pc.paired"], Data("pc".utf8), "paired PCs are not touched")
+    }
+
+    func testMyDevicesWithoutSessionSendsNothing() async {
+        StubURLProtocol.install { _ in .json(200, [String: Any]()) }
+        let signedOut = service(MemoryAccountSessionStore(items: paired))
+        await assertThrows(.authRequired) { _ = try await signedOut.listPcs() }
+        await assertThrows(.authRequired) { _ = try await signedOut.renamePc(pcId: self.pcId, displayName: "PC") }
+        await assertThrows(.authRequired) { try await signedOut.unlinkPc(pcId: self.pcId) }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testFunctionErrorPcNotFound() {
+        XCTAssertEqual(GoTrueAccountService.functionError(status: 404, body: Data(#"{"error":"pc.not_found"}"#.utf8),
+                                                          retryAfterHeader: nil), .pcNotFound)
+    }
+
+    // MARK: PCL-1: redirects are never followed
+
+    private static let otherHost = "elsewhere.example.test"
+
+    /// Every request to the project host answers 302 to another host; the other host would answer 200.
+    private func installRedirect() {
+        let token = self.token()
+        StubURLProtocol.install { request in
+            request.url.host == Self.otherHost
+                ? .json(200, token)
+                : .redirect(302, location: "https://\(Self.otherHost)/steal")
+        }
+    }
+
+    private func assertNotFollowed(file: StaticString = #filePath, line: UInt = #line,
+                                   _ body: () async throws -> Void) async {
+        do {
+            try await body()
+            XCTFail("a redirect must fail", file: file, line: line)
+        } catch {
+            XCTAssertTrue(error is AccountError, "\(error)", file: file, line: line)
+        }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.url.host == Self.otherHost },
+                       "no request goes to the redirect target", file: file, line: line)
+        XCTAssertFalse(StubURLProtocol.requests.isEmpty, file: file, line: line)
+    }
+
+    func testAuthRedirectIsNotFollowed() async {
+        installRedirect()
+        let store = MemoryAccountSessionStore()
+        await assertNotFollowed { _ = try await self.service(store).signIn(email: self.email, password: self.password) }
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testRestRedirectIsNotFollowed() async {
+        installRedirect()
+        await assertNotFollowed { _ = try await self.service(self.signedInStore()).listPcs() }
+    }
+
+    func testFunctionRedirectIsNotFollowed() async {
+        installRedirect()
+        await assertNotFollowed { _ = try await self.service(self.signedInStore()).describePcLogin(userCode: "ABCDEFGH") }
+        installRedirect()
+        await assertNotFollowed { try await self.service(self.signedInStore()).unlinkPc(pcId: self.pcId) }
+    }
 }
 
 /// Mutable values shared with @Sendable stub handlers.

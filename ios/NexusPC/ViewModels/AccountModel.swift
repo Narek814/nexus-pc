@@ -680,6 +680,7 @@ final class AccountModel {
         case .codeInvalid: return "account.error.codeInvalid"
         case .pcsLimit: return "account.error.pcsLimit"
         case .badRequest: return "account.error.badRequest"
+        case .pcNotFound: return "account.error.pcNotFound"
         }
     }
 

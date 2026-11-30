@@ -20,6 +20,8 @@ public actor FakeAccountService: AccountService {
         /// Reset link with two-step verification on: `setNewPassword` needs a TOTP code.
         case resetNeedsTotp
         case `internal`
+        /// A8: the account has no PCs (`listPcs` → `[]`).
+        case noPcs
     }
 
     /// Token value that `setNewPassword` treats as an expired link.
@@ -36,12 +38,25 @@ public actor FakeAccountService: AccountService {
     private var pendingEmail: String?
     private var pendingMethod: SignInMethod = .password
 
+    /// A8 list in memory; created on first use.
+    private var pcs: [AccountPc]?
+    private var pairedPcId: UUID?
+
+    /// `pairedPcId`: the locally paired PC, so "GAMING-PC" shows as paired with this iPhone.
     public init(scenario: Scenario = .success, signedIn: AccountSnapshot? = nil,
-                delay: Duration = .milliseconds(700), now: @escaping @Sendable () -> Date = { Date() }) {
+                delay: Duration = .milliseconds(700), now: @escaping @Sendable () -> Date = { Date() },
+                pairedPcId: UUID? = nil) {
         self.scenario = scenario
         self.account = signedIn
         self.delay = delay
         self.now = now
+        self.pairedPcId = pairedPcId
+    }
+
+    /// Debug screens learn the paired PC later than the fake is made; only affects a list not built yet.
+    public func setPairedPcId(_ pcId: UUID?) {
+        guard pcs == nil else { return }
+        pairedPcId = pcId
     }
 
     public func setScenario(_ scenario: Scenario) {
@@ -200,6 +215,65 @@ public actor FakeAccountService: AccountService {
         case Self.pcCodeLimit?: throw AccountError.pcsLimit
         default: throw AccountError.codeInvalid
         }
+    }
+
+    // MARK: A8 My Devices (in memory; scenario-wide failures apply first)
+
+    /// Fixed id of "GAMING-PC" when no paired PC is given. Placeholder, not a real PC.
+    public static let samplePcId = UUID(uuidString: "6F1C2A4E-0000-4000-8000-000000000001")!
+    public static let officePcId = UUID(uuidString: "6F1C2A4E-0000-4000-8000-000000000002")!
+    public static let longNamePcId = UUID(uuidString: "6F1C2A4E-0000-4000-8000-000000000003")!
+    /// Rename to this name → `.pcNotFound`.
+    public static let renameNotFoundName = "notfound"
+    /// 64 code points with Cyrillic: the longest name the server accepts.
+    public static let longPcName = String(String(repeating: "Длинное имя ПК ", count: 5).prefix(AccountPcName.maxScalars))
+
+    public func listPcs() async throws -> [AccountPc] {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        if scenario == .noPcs { return [] }
+        return currentPcs()
+    }
+
+    public func renamePc(pcId: UUID, displayName: String) async throws -> AccountPc {
+        guard let name = AccountPcName.validate(displayName) else { throw AccountError.badRequest }
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        var list = scenario == .noPcs ? [] : currentPcs()
+        guard name != Self.renameNotFoundName, let index = list.firstIndex(where: { $0.pcId == pcId }) else {
+            throw AccountError.pcNotFound
+        }
+        let old = list[index]
+        let renamed = AccountPc(pcId: old.pcId, displayName: name, platform: old.platform,
+                                addedAt: old.addedAt, lastSeenAt: old.lastSeenAt)
+        list[index] = renamed
+        pcs = list
+        return renamed
+    }
+
+    public func unlinkPc(pcId: UUID) async throws {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        var list = scenario == .noPcs ? [] : currentPcs()
+        guard let index = list.firstIndex(where: { $0.pcId == pcId }) else { throw AccountError.pcNotFound }
+        list.remove(at: index)
+        pcs = list
+    }
+
+    private func currentPcs() -> [AccountPc] {
+        if let pcs { return pcs }
+        let today = now()
+        let day: TimeInterval = 24 * 60 * 60
+        let list = [
+            AccountPc(pcId: pairedPcId ?? Self.samplePcId, displayName: Self.samplePcName, platform: "windows",
+                      addedAt: today.addingTimeInterval(-27 * day), lastSeenAt: today),
+            AccountPc(pcId: Self.officePcId, displayName: "OFFICE", platform: "windows",
+                      addedAt: today.addingTimeInterval(-10 * day), lastSeenAt: nil),
+            AccountPc(pcId: Self.longNamePcId, displayName: Self.longPcName, platform: "windows",
+                      addedAt: today.addingTimeInterval(-2 * day), lastSeenAt: today.addingTimeInterval(-day)),
+        ]
+        pcs = list
+        return list
     }
 
     // MARK: Helpers

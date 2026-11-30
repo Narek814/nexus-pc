@@ -148,6 +148,8 @@ struct CodeField: View {
     @Binding var code: String
     var length = 6
     var groupSize = 3
+    /// Between groups: a space for TOTP, "-" for the PC sign-in code (XXXX-XXXX).
+    var separator = " "
     var isOneTimeCode = true
     var error: LocalizedStringResource?
     var isLoading = false
@@ -155,12 +157,13 @@ struct CodeField: View {
     @Environment(\.isEnabled) private var isEnabled
     private var a11y = DesignAccessibility()
 
-    init(_ label: LocalizedStringResource, code: Binding<String>, length: Int = 6, groupSize: Int = 3,
+    init(_ label: LocalizedStringResource, code: Binding<String>, length: Int = 6, groupSize: Int = 3, separator: String = " ",
          isOneTimeCode: Bool = true, error: LocalizedStringResource? = nil, isLoading: Bool = false) {
         self.label = label
         self._code = code
         self.length = length
         self.groupSize = groupSize
+        self.separator = separator
         self.isOneTimeCode = isOneTimeCode
         self.error = error
         self.isLoading = isLoading
@@ -168,10 +171,10 @@ struct CodeField: View {
 
     private var errorText: String? { error.map { String(localized: $0) } }
 
-    /// Shows the code with a space between groups; typing and pasting keep only allowed characters.
+    /// Shows the code with the separator between groups; typing and pasting keep only allowed characters.
     private var grouped: Binding<String> {
         Binding(
-            get: { AccountCodeFormat.grouped(code, groupSize: groupSize) },
+            get: { AccountCodeFormat.grouped(code, groupSize: groupSize, separator: separator) },
             set: { newValue in
                 let cleaned = isOneTimeCode
                     ? newValue.filter { $0.isASCII && $0.isNumber }
@@ -230,13 +233,13 @@ struct CodeField: View {
     }
 }
 
-/// Display grouping for `CodeField` (no logic beyond inserting spaces).
+/// Display grouping for `CodeField` (no logic beyond inserting the separator).
 enum AccountCodeFormat {
-    static func grouped(_ code: String, groupSize: Int) -> String {
+    static func grouped(_ code: String, groupSize: Int, separator: String = " ") -> String {
         guard groupSize > 0 else { return code }
         var result = ""
         for (index, character) in code.enumerated() {
-            if index > 0, index.isMultiple(of: groupSize) { result.append(" ") }
+            if index > 0, index.isMultiple(of: groupSize) { result.append(separator) }
             result.append(character)
         }
         return result

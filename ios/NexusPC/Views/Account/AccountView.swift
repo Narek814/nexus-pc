@@ -6,6 +6,8 @@ import SwiftUI
 struct AccountView: View {
     @Bindable var model: AccountModel
     @State private var confirmsSignOut = false
+    /// Paired-PC side for My Devices (set on the More stack by `RootTabView`).
+    @Environment(\.pairingContext) private var pairing
 
     init(model: AccountModel) {
         self.model = model
@@ -64,6 +66,13 @@ struct AccountView: View {
             }
             .buttonStyle(PressableButtonStyle())
             .disabled(model.isOffline) // needs the account server; the offline card above says why
+            NavigationLink {
+                MyDevicesView(account: model, pairing: pairing)
+            } label: {
+                NavRow(title: "account.devices.row", systemImage: "laptopcomputer.and.iphone")
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(model.isOffline) // ios-account.md 2.6: off while offline, like "Sign In on PC"
             NavigationLink {
                 SecurityView(model: model)
             } label: {

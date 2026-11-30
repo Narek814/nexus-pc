@@ -22,6 +22,9 @@ final class StubURLProtocol: URLProtocol {
     enum Reply {
         case json(Int, Any, headers: [String: String] = [:])
         case failure(URLError.Code)
+        /// HTTP redirect to `location` (another host in the PCL-1 tests). URLSession asks the task delegate
+        /// whether to follow; if it does, the next request is recorded like any other.
+        case redirect(Int, location: String)
     }
 
     typealias Handler = @Sendable (Recorded) -> Reply
@@ -62,6 +65,17 @@ final class StubURLProtocol: URLProtocol {
         switch handler?(item) ?? .json(500, [String: Any]()) {
         case let .failure(code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
+        case let .redirect(status, location):
+            let target = URL(string: location)!
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": location])!
+            var next = URLRequest(url: target)
+            next.httpMethod = request.httpMethod
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            // Refused redirect: the 3xx itself is the answer.
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data())
+            client?.urlProtocolDidFinishLoading(self)
         case let .json(status, object, headers):
             var all = headers
             all["Content-Type"] = "application/json"

@@ -95,6 +95,8 @@ public enum AccountError: Error, Equatable, Sendable {
     case pcsLimit
     /// `bad.request`: the server did not accept the request or its answer could not be read.
     case badRequest
+    /// `pc.not_found`: the PC is not (or no longer) in this account (A8 rename / remove).
+    case pcNotFound
 }
 
 /// Account operations. Every call may throw `AccountError`.
@@ -124,6 +126,12 @@ public protocol AccountService: Sendable {
     func describePcLogin(userCode: String) async throws -> PcLoginRequest
     /// A7 step 2 (`pc-login-approve`): links the PC to the account. Call only after describing the same code.
     func approvePcLogin(userCode: String) async throws
+    /// A8: the account's PCs (`my_pcs`), oldest link first.
+    func listPcs() async throws -> [AccountPc]
+    /// A8: renames a PC of this account; only `display_name` changes. Invalid name → `.badRequest`, nothing sent.
+    func renamePc(pcId: UUID, displayName: String) async throws -> AccountPc
+    /// A8 (`pc-unlink`): removes the PC from the account. Pairing with this iPhone is not touched.
+    func unlinkPc(pcId: UUID) async throws
 }
 
 public extension AccountService {

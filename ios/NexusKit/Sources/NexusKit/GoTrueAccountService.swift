@@ -392,6 +392,52 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
 
     private func callPcLogin(_ function: String, userCode: String) async throws -> Data {
         guard let code = PcLoginCode.normalize(userCode) else { throw AccountError.codeInvalid }
+        return try await callFunction(function, body: ["userCode": code])
+    }
+
+    // MARK: - A8 My Devices (my_pcs, pc-unlink)
+    // PC names, pcId and the JWT are never logged. No automatic retries. RLS returns only the user's own rows.
+
+    public func listPcs() async throws -> [AccountPc] {
+        let session = try await validSession() // no session → .authRequired, nothing is sent
+        do {
+            let (data, _) = try await send(.get, rest: "my_pcs", query: [
+                URLQueryItem(name: "select", value: "pc_id,display_name,platform,added_at,last_seen_at"),
+                URLQueryItem(name: "order", value: "added_at.asc"),
+            ], token: session.accessToken)
+            return try AccountPc.parseList(data)
+        } catch {
+            throw userCallError(error)
+        }
+    }
+
+    public func renamePc(pcId: UUID, displayName: String) async throws -> AccountPc {
+        guard let name = AccountPcName.validate(displayName) else { throw AccountError.badRequest }
+        let session = try await validSession()
+        do {
+            let (data, _) = try await send(.patch, rest: "my_pcs",
+                                           query: [URLQueryItem(name: "pc_id", value: "eq.\(pcId.uuidString.lowercased())")],
+                                           body: ["display_name": name], token: session.accessToken,
+                                           headers: ["Prefer": "return=representation"])
+            let parsed = try AccountPc.parseRows(data)
+            // No row: not this account's PC (RLS) or already removed.
+            guard let row = parsed.rows.first else {
+                throw parsed.rawCount == 0 ? AccountError.pcNotFound : AccountError.badRequest
+            }
+            return row
+        } catch let failure as HTTPFailure where failure.status == 400 && failure.code == "23514" {
+            throw AccountError.badRequest // check constraint (name length / characters)
+        } catch {
+            throw userCallError(error)
+        }
+    }
+
+    public func unlinkPc(pcId: UUID) async throws {
+        _ = try await callFunction("pc-unlink", body: ["pcId": pcId.uuidString.lowercased()]) // any 2xx
+    }
+
+    /// POST to an account function with the stored session. Redirects are not followed (PCL-1).
+    private func callFunction(_ function: String, body: [String: String]) async throws -> Data {
         let session = try await validSession() // no session → .authRequired, nothing is sent
         let url = config.projectURL.appendingPathComponent("functions").appendingPathComponent("v1")
             .appendingPathComponent(function)
@@ -403,10 +449,10 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["userCode": code], options: [.sortedKeys])
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let result: (Data, URLResponse)
         do {
-            result = try await urlSession.data(for: request)
+            result = try await urlSession.data(for: request, delegate: NoRedirectDelegate.shared)
         } catch {
             throw Self.accountError(for: error, userCall: true)
         }
@@ -428,6 +474,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         case "pcs.limit": return .pcsLimit
         case "auth.required": return .authRequired
         case "bad.request": return .badRequest
+        case "pc.not_found": return .pcNotFound
         case "rate.limited":
             let fromBody: Int? = (object?["retryAfter"] as? NSNumber).flatMap { number in
                 CFGetTypeID(number) == CFBooleanGetTypeID() ? nil : max(0, min(number.intValue, 3600))
@@ -750,7 +797,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
     // MARK: - HTTP
 
     enum Method: String {
-        case get = "GET", post = "POST", put = "PUT", delete = "DELETE"
+        case get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE"
     }
 
     /// Non-2xx answer. Only the status, the machine code and Retry-After are kept; the server text is dropped.
@@ -769,12 +816,15 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         try await send(method, url: config.authBase.appendingPathComponent(path), query: query, body: body, token: token)
     }
 
-    private func send(_ method: Method, rest path: String, query: [URLQueryItem], token: String) async throws -> (Data, HTTPURLResponse) {
-        try await send(method, url: config.restBase.appendingPathComponent(path), query: query, body: nil, token: token)
+    private func send(_ method: Method, rest path: String, query: [URLQueryItem], body: [String: String]? = nil,
+                      token: String, headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
+        try await send(method, url: config.restBase.appendingPathComponent(path), query: query, body: body, token: token,
+                       headers: headers)
     }
 
+    /// Every auth and PostgREST request. Redirects are never followed (PCL-1): a 3xx is a failure.
     private func send(_ method: Method, url: URL, query: [URLQueryItem], body: [String: String]?,
-                      token: String?) async throws -> (Data, HTTPURLResponse) {
+                      token: String?, headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw AccountError.internal }
         if !query.isEmpty { components.queryItems = query }
         guard let requestURL = components.url else { throw AccountError.internal }
@@ -792,7 +842,10 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         }
-        let (data, response) = try await urlSession.data(for: request)
+        for (field, value) in headers {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        let (data, response) = try await urlSession.data(for: request, delegate: NoRedirectDelegate.shared)
         guard let http = response as? HTTPURLResponse else { throw AccountError.internal }
         guard (200..<300).contains(http.statusCode) else {
             throw HTTPFailure(status: http.statusCode, code: Self.errorCode(data),
@@ -902,4 +955,17 @@ struct EnrolledFactor: Decodable {
 
 struct Challenge: Decodable {
     let id: String
+}
+
+// MARK: - Redirects (PCL-1)
+
+/// Refuses every HTTP redirect of the account requests: the 3xx answer itself comes back and is treated
+/// as a failure; `Location` is never opened. Passed per task, so it also applies to a session injected in tests.
+final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = NoRedirectDelegate()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
 }

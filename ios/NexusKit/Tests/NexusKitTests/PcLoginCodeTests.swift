@@ -141,4 +141,39 @@ final class PcLoginCodeTests: XCTestCase {
         XCTAssertNotNil(PcLoginRequest.parseDate("2026-11-30T14:02:03+04:00"))
         XCTAssertNil(PcLoginRequest.parseDate("yesterday"))
     }
+
+    // MARK: Error clearing (moved from PcLoginModel)
+
+    func testErrorIsKeptUntilCodeChanges() {
+        var flow = PcLoginFlow()
+        flow.setCode("ABCDEFGH")
+        flow.failed(.offline)
+        XCTAssertEqual(flow.error, .offline)
+        flow.setCode("ABCD-EFGH")
+        XCTAssertEqual(flow.error, .offline, "same code after filtering: error stays")
+        flow.setCode("ABCDEFGJ")
+        XCTAssertNil(flow.error)
+    }
+
+    func testErrorClearedByRestartAndRetry() {
+        var flow = PcLoginFlow()
+        flow.setCode("ABCDEFGH")
+        flow.failed(.internal)
+        flow.restart()
+        XCTAssertNil(flow.error)
+        flow.setCode("ABCDEFGH")
+        flow.failed(.rateLimited(retryAfter: 5))
+        XCTAssertEqual(flow.error, .rateLimited(retryAfter: 5))
+        flow.retry()
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(flow.code, "ABCDEFGH", "retry keeps the code")
+    }
+
+    func testCodeInvalidKeepsItsErrorAfterReset() {
+        var flow = PcLoginFlow()
+        flow.setCode("ABCDEFGH")
+        flow.failed(.codeInvalid)
+        XCTAssertEqual(flow.code, "")
+        XCTAssertEqual(flow.error, .codeInvalid, "the field is cleared but the message is shown")
+    }
 }
