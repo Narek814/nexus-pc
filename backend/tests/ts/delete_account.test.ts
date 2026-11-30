@@ -218,7 +218,7 @@ test("GoTrueApi: GET /auth/v1/user with user JWT + anon apikey; admin DELETE wit
   }) as unknown as typeof fetch;
   const g = new GoTrueApi("https://p.example/", "svc-key", "anon-key", f);
   next = new Response(JSON.stringify({ id: USER_A, email: "x@example.test", last_sign_in_at: "2026-11-23T00:00:00Z" }));
-  assert.deepEqual(await g.getUser("j.w.t"), { id: USER_A, lastSignInAt: Date.parse("2026-11-23T00:00:00Z") / 1000 });
+  assert.deepEqual(await g.getUser("j.w.t"), { id: USER_A, lastSignInAt: Date.parse("2026-11-23T00:00:00Z") / 1000, hasVerifiedFactor: false });
   assert.deepEqual(seen[0], { url: "https://p.example/auth/v1/user", method: "GET",
     h: { accept: "application/json", apikey: "anon-key", authorization: "Bearer j.w.t" } });
   for (const st of [401, 403]) {
@@ -238,6 +238,48 @@ test("GoTrueApi: GET /auth/v1/user with user JWT + anon apikey; admin DELETE wit
   next = new Response("{}", { status: 500 });
   await assert.rejects(g.deleteUser(USER_A));
   await assert.rejects(g.deleteUser("../x"));
+});
+
+test("AAL2: verified TOTP factor requires aal2; unverified/no factor keeps aal1 allowed", async () => {
+  const run = async (aal: unknown, hasVerifiedFactor: boolean) => {
+    const claims: Record<string, unknown> = { sub: USER_A, iat: NOW - 5, amr: AMR("password", NOW - 5) };
+    if (aal !== undefined) claims.aal = aal;
+    const jwt = jwtOf(claims);
+    const { h, db, auth } = setup({ users: { [jwt]: { id: USER_A, lastSignInAt: NOW - 5, hasVerifiedFactor } } });
+    const res = await h(post({}, { authorization: "Bearer " + jwt }));
+    return { status: res.status, body: await res.text(), rpc: db.calls.length, auth: auth.calls };
+  };
+  // Verified factor + aal1 / missing / wrong type -> reauth.required, no hit, no rpc, no delete.
+  for (const aal of ["aal1", undefined, null, 2, ["aal2"], "AAL2", "aal3", ""]) {
+    assert.deepEqual(await run(aal, true),
+      { status: 401, body: '{"error":"reauth.required"}', rpc: 0, auth: ["getUser"] }, JSON.stringify(aal));
+  }
+  // Verified factor + aal2 + fresh sign-in -> 200.
+  assert.equal((await run("aal2", true)).status, 200);
+  // No verified factor: aal1, missing aal and aal2 all keep the previous behaviour.
+  for (const aal of ["aal1", undefined, "aal2"]) assert.equal((await run(aal, false)).status, 200, String(aal));
+  // aal2 does not replace freshness: verified factor + aal2 + stale amr -> reauth.
+  const jwt = jwtOf({ sub: USER_A, iat: NOW - 5, amr: AMR("password", NOW - 4000), aal: "aal2" });
+  const s = setup({ users: { [jwt]: { id: USER_A, lastSignInAt: NOW - 5, hasVerifiedFactor: true } } });
+  assert.equal((await s.h(post({}, { authorization: "Bearer " + jwt }))).status, 401);
+  assert.equal(s.db.calls.length, 0);
+});
+
+test("GoTrueApi: factors parsing -> hasVerifiedFactor, robust to malformed shapes", async () => {
+  let body: unknown = {};
+  const f = (async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
+  const g = new GoTrueApi("https://p.example", "svc-key", "anon-key", f);
+  const verified = async (factors: unknown) => {
+    body = factors === "__absent__" ? { id: USER_A } : { id: USER_A, factors };
+    return (await g.getUser("j.w.t"))!.hasVerifiedFactor;
+  };
+  assert.equal(await verified([{ id: "f1", factor_type: "totp", status: "verified" }]), true);
+  assert.equal(await verified([{ status: "unverified" }, { status: "verified" }]), true);
+  assert.equal(await verified([null, 1, "verified", ["verified"], { status: "verified" }]), true);
+  for (const bad of ["__absent__", null, [], "verified", { status: "verified" }, 1,
+    [{ status: "unverified" }], [null], ["verified"], [["verified"]], [{ status: "VERIFIED" }], [{ status: true }], [{}]]) {
+    assert.equal(await verified(bad), false, JSON.stringify(bad));
+  }
 });
 
 test("default logger: only fn/status/ms, no JWT, user id or IP", async () => {

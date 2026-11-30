@@ -3,7 +3,8 @@
 // 401 reauth.required | 429 rate.limited | 400 bad.request | 500 internal.
 // Order: config -> method -> JWT shape -> body -> GoTrue GET /auth/v1/user
 // (GoTrue verifies the JWT signature and expiry and returns the user id) ->
-// freshness (amr password/otp timestamp, iat and last_sign_in_at, all <= 5 min) ->
+// freshness (amr password/otp timestamp, iat and last_sign_in_at, all <= 5 min;
+// if the user has a verified MFA factor, the JWT aal must be "aal2") ->
 // per-user limit 3/h -> per-IP limit -> account_purge (service_role) ->
 // GoTrue admin DELETE /auth/v1/admin/users/{id} (3 attempts, 1 s backoff total;
 // on final failure the user-limit hit is refunded).
@@ -33,6 +34,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export interface AuthUser {
   id: string;
   lastSignInAt: number | null; // Unix seconds
+  hasVerifiedFactor: boolean; // any MFA factor with status "verified"
 }
 
 export interface AuthApi {
@@ -77,7 +79,7 @@ export class GoTrueApi implements AuthApi {
       const t = Date.parse(u.last_sign_in_at);
       if (Number.isFinite(t)) last = Math.floor(t / 1000);
     }
-    return { id: u.id, lastSignInAt: last };
+    return { id: u.id, lastSignInAt: last, hasVerifiedFactor: verifiedFactor(u.factors) };
   }
 
   async deleteUser(id: string): Promise<void> {
@@ -92,6 +94,15 @@ export class GoTrueApi implements AuthApi {
   }
 }
 
+// True if factors is an array with an object element whose status is
+// "verified". Anything else (absent, null, not an array, malformed
+// elements) counts as no verified factor.
+export function verifiedFactor(factors: unknown): boolean {
+  if (!Array.isArray(factors)) return false;
+  return factors.some((f) => f !== null && typeof f === "object" && !Array.isArray(f)
+    && (f as { status?: unknown }).status === "verified");
+}
+
 export function authFromEnv(env: EnvGet, fetchFn: typeof fetch = fetch): GoTrueApi | null {
   const url = env("SUPABASE_URL");
   const key = env("SUPABASE_SERVICE_ROLE_KEY");
@@ -100,11 +111,11 @@ export function authFromEnv(env: EnvGet, fetchFn: typeof fetch = fetch): GoTrueA
 }
 
 // Claims of a JWT that GoTrue has already accepted (signature checked there).
-// Only sub, iat and amr are read; anything malformed -> reauth.required.
-export function jwtClaims(jwt: string): { sub: unknown; iat: unknown; amr: unknown } | null {
+// Only sub, iat, amr and aal are read; anything malformed -> reauth.required.
+export function jwtClaims(jwt: string): { sub: unknown; iat: unknown; amr: unknown; aal: unknown } | null {
   try {
     const p = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b64uDecode(jwt.split(".")[1])));
-    return p && typeof p === "object" && !Array.isArray(p) ? { sub: p.sub, iat: p.iat, amr: p.amr } : null;
+    return p && typeof p === "object" && !Array.isArray(p) ? { sub: p.sub, iat: p.iat, amr: p.amr, aal: p.aal } : null;
   } catch {
     return null;
   }
@@ -172,7 +183,8 @@ export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Respo
     if (!user) throw new HttpError(401, "auth.required");
     const c = jwtClaims(jwt);
     if (!c || c.sub !== user.id || !freshAmr(c.amr, now) || !fresh(c.iat, now)
-        || !fresh(user.lastSignInAt, now)) {
+        || !fresh(user.lastSignInAt, now)
+        || (user.hasVerifiedFactor && c.aal !== "aal2")) {
       throw new HttpError(401, "reauth.required");
     }
     const ukey = await userKey(cfg.codePepper, user.id);
