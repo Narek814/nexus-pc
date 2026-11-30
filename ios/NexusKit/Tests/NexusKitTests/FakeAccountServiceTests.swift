@@ -164,6 +164,28 @@ final class FakeAccountServiceTests: XCTestCase {
     }
 }
 
+extension FakeAccountServiceTests {
+    func testPcLoginDeterministicCodes() async throws {
+        let service = fake(.success, signedIn: signedInSnapshot)
+        let first = try await service.describePcLogin(userCode: "2222-2222")
+        XCTAssertEqual(first.rebind, false)
+        try await service.approvePcLogin(userCode: "22222222")
+        let rebind = try await service.describePcLogin(userCode: "33333333")
+        XCTAssertEqual(rebind.rebind, true)
+        try await service.approvePcLogin(userCode: "33333333")
+        let limit = try await service.describePcLogin(userCode: "44444444")
+        XCTAssertNil(limit.rebind)
+        await assertThrows(.pcsLimit) { try await service.approvePcLogin(userCode: "44444444") }
+        await assertThrows(.codeInvalid) { try await service.describePcLogin(userCode: "ABCDEFGH") }
+        await assertThrows(.codeInvalid) { try await service.approvePcLogin(userCode: "ABCDEFGH") }
+    }
+
+    func testPcLoginNeedsAccount() async {
+        let service = fake(.success)
+        await assertThrows(.authRequired) { try await service.describePcLogin(userCode: "22222222") }
+    }
+}
+
 /// Stand-in for the app's paired-PC storage; counts every call.
 private final class SpyPairingStore {
     let initialIds = [UUID(), UUID()]

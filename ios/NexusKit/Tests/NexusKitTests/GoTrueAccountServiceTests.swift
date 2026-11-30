@@ -806,6 +806,123 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertEqual(GoTrueAccountService.errorCode(Data(#"{"code":400,"error_code":"weak_password","msg":"x"}"#.utf8)), "weak_password")
         XCTAssertEqual(GoTrueAccountService.errorCode(Data(#"{"error":"invalid_grant"}"#.utf8)), "invalid_grant")
     }
+
+    // MARK: A7 PC sign-in (pc-login-describe / pc-login-approve)
+
+    private func describeBody(_ extra: [String: Any] = [:]) -> [String: Any] {
+        var body: [String: Any] = ["displayName": "GAMING-PC", "requestedAt": "2026-11-30T10:02:03.123Z"]
+        for (key, value) in extra { body[key] = value }
+        return body
+    }
+
+    private func describe(_ reply: StubURLProtocol.Reply, code: String = "abcd-efgh") async throws -> PcLoginRequest {
+        StubURLProtocol.install { _ in reply }
+        return try await service(signedInStore()).describePcLogin(userCode: code)
+    }
+
+    func testDescribeRequestShape() async throws {
+        let store = signedInStore()
+        StubURLProtocol.install { _ in .json(200, self.describeBody(["rebind": false])) }
+        let result = try await service(store).describePcLogin(userCode: " abcd-efgh ")
+        XCTAssertEqual(result.displayName, "GAMING-PC")
+        XCTAssertEqual(result.requestedAt.timeIntervalSince1970, 1_796_032_923.123, accuracy: 0.001)
+        XCTAssertEqual(result.rebind, false)
+        let request = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.path, "/functions/v1/pc-login-describe")
+        XCTAssertEqual(request.json as? [String: String], ["userCode": "ABCDEFGH"])
+        assertCommonHeaders(request, bearer: Self.jwt(aal: "aal1"))
+    }
+
+    func testApproveRequestShapeAndEmptySuccess() async throws {
+        for reply in [StubURLProtocol.Reply.json(200, [String: Any]()), .json(204, NSNull()), .json(200, NSNull())] {
+            StubURLProtocol.install { _ in reply }
+            try await service(signedInStore()).approvePcLogin(userCode: "ABCD EFGH")
+            let request = try XCTUnwrap(StubURLProtocol.requests.last)
+            XCTAssertEqual(StubURLProtocol.requests.count, 1, "no automatic retry")
+            XCTAssertEqual(request.method, "POST")
+            XCTAssertEqual(request.path, "/functions/v1/pc-login-approve")
+            XCTAssertEqual(request.json as? [String: String], ["userCode": "ABCDEFGH"])
+            assertCommonHeaders(request, bearer: Self.jwt(aal: "aal1"))
+        }
+    }
+
+    func testDescribeRebindVariants() async throws {
+        let isTrue = try await describe(.json(200, describeBody(["rebind": true])))
+        XCTAssertEqual(isTrue.rebind, true)
+        XCTAssertTrue(isTrue.showsRebindWarning)
+        let isFalse = try await describe(.json(200, describeBody(["rebind": false])))
+        XCTAssertEqual(isFalse.rebind, false)
+        XCTAssertFalse(isFalse.showsRebindWarning)
+        let missing = try await describe(.json(200, describeBody()))
+        XCTAssertNil(missing.rebind)
+        XCTAssertTrue(missing.showsRebindWarning)
+        let string = try await describe(.json(200, describeBody(["rebind": "true"])))
+        XCTAssertNil(string.rebind)
+        let number = try await describe(.json(200, describeBody(["rebind": 1])))
+        XCTAssertNil(number.rebind)
+        let extra = try await describe(.json(200, describeBody(["rebind": false, "pcId": "x", "future": ["a": 1]])))
+        XCTAssertEqual(extra.displayName, "GAMING-PC")
+        XCTAssertEqual(extra.rebind, false)
+        let noFraction = try await describe(.json(200, ["displayName": "PC", "requestedAt": "2026-11-30T10:02:03Z"]))
+        XCTAssertEqual(noFraction.requestedAt, Date(timeIntervalSince1970: 1_796_032_923))
+        let micro = try await describe(.json(200, ["displayName": "PC", "requestedAt": "2026-11-30T10:02:03.500000+00:00"]))
+        XCTAssertEqual(micro.requestedAt.timeIntervalSince1970, 1_796_032_923.5, accuracy: 0.001)
+    }
+
+    func testDescribeBadAnswers() async {
+        await assertThrows(.badRequest) { _ = try await self.describe(.json(200, ["displayName": "PC", "requestedAt": "soon"])) }
+        await assertThrows(.badRequest) { _ = try await self.describe(.json(200, ["displayName": "", "requestedAt": "2026-11-30T10:02:03Z"])) }
+        await assertThrows(.badRequest) { _ = try await self.describe(.json(200, ["requestedAt": "2026-11-30T10:02:03Z"])) }
+        await assertThrows(.badRequest) { _ = try await self.describe(.json(200, NSNull())) }
+    }
+
+    func testPcLoginErrorCodes() async {
+        let cases: [(StubURLProtocol.Reply, AccountError)] = [
+            (.json(400, ["error": "code.invalid"]), .codeInvalid),
+            (.json(409, ["error": "pcs.limit"]), .pcsLimit),
+            (.json(429, ["error": "rate.limited", "retryAfter": 42]), .rateLimited(retryAfter: 42)),
+            (.json(429, ["error": "rate.limited"], headers: ["Retry-After": "17"]), .rateLimited(retryAfter: 17)),
+            (.json(429, ["error": "rate.limited", "retryAfter": 5], headers: ["Retry-After": "17"]), .rateLimited(retryAfter: 5)),
+            (.json(429, ["error": "rate.limited"]), .rateLimited(retryAfter: nil)),
+            (.json(401, ["error": "auth.required"]), .authRequired),
+            (.json(400, ["error": "bad.request"]), .badRequest),
+            (.json(500, ["error": "internal"]), .internal),
+            (.json(418, ["error": "something.new"]), .internal),
+            (.json(500, NSNull()), .internal),
+            (.json(503, ["message": "gateway"]), .internal),
+            (.failure(.notConnectedToInternet), .offline),
+        ]
+        for (reply, expected) in cases {
+            await assertThrows(expected) { _ = try await self.describe(reply) }
+            StubURLProtocol.install { _ in reply }
+            await assertThrows(expected) { try await self.service(self.signedInStore()).approvePcLogin(userCode: "ABCDEFGH") }
+            XCTAssertEqual(StubURLProtocol.requests.count, 1, "no automatic retry for \(expected)")
+        }
+    }
+
+    func testPcLoginAuthRequiredEndsSession() async {
+        let store = signedInStore()
+        StubURLProtocol.install { _ in .json(401, ["error": "auth.required"]) }
+        await assertThrows(.authRequired) { _ = try await self.service(store).describePcLogin(userCode: "ABCDEFGH") }
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems()["pc.paired"], Data("pc".utf8), "paired PCs are not touched")
+    }
+
+    func testPcLoginWithoutSessionSendsNothing() async {
+        StubURLProtocol.install { _ in .json(200, self.describeBody()) }
+        let signedOut = service(MemoryAccountSessionStore(items: paired))
+        await assertThrows(.authRequired) { _ = try await signedOut.describePcLogin(userCode: "ABCDEFGH") }
+        await assertThrows(.authRequired) { try await signedOut.approvePcLogin(userCode: "ABCDEFGH") }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testMalformedCodeIsNotSent() async {
+        StubURLProtocol.install { _ in .json(200, self.describeBody()) }
+        await assertThrows(.codeInvalid) { _ = try await self.service(self.signedInStore()).describePcLogin(userCode: "ABCD0EFG") }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
 }
 
 /// Mutable values shared with @Sendable stub handlers.

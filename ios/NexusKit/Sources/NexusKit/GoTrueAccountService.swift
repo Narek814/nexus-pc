@@ -378,6 +378,66 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         wipeLocal()
     }
 
+    // MARK: - A7 PC sign-in (pc-login-describe / pc-login-approve, docs/API.md)
+    // The code, the JWT, the PC name and `rebind` are never logged. No automatic retries.
+
+    public func describePcLogin(userCode: String) async throws -> PcLoginRequest {
+        let data = try await callPcLogin("pc-login-describe", userCode: userCode)
+        return try PcLoginRequest.parse(data)
+    }
+
+    public func approvePcLogin(userCode: String) async throws {
+        _ = try await callPcLogin("pc-login-approve", userCode: userCode) // any 2xx, `{}` or empty
+    }
+
+    private func callPcLogin(_ function: String, userCode: String) async throws -> Data {
+        guard let code = PcLoginCode.normalize(userCode) else { throw AccountError.codeInvalid }
+        let session = try await validSession() // no session → .authRequired, nothing is sent
+        let url = config.projectURL.appendingPathComponent("functions").appendingPathComponent("v1")
+            .appendingPathComponent(function)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
+                                 timeoutInterval: Self.requestTimeout)
+        request.httpMethod = Method.post.rawValue
+        request.httpShouldHandleCookies = false
+        request.setValue(config.anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["userCode": code], options: [.sortedKeys])
+        let result: (Data, URLResponse)
+        do {
+            result = try await urlSession.data(for: request)
+        } catch {
+            throw Self.accountError(for: error, userCall: true)
+        }
+        let (data, response) = result
+        guard let http = response as? HTTPURLResponse else { throw AccountError.internal }
+        if (200..<300).contains(http.statusCode) { return data }
+        let mapped = Self.functionError(status: http.statusCode, body: data,
+                                        retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
+        if mapped == .authRequired { wipeLocal() }
+        throw mapped
+    }
+
+    /// Account functions answer `{"error":"<code>"}`; the code decides, the HTTP status is secondary.
+    static func functionError(status: Int, body: Data, retryAfterHeader: String?) -> AccountError {
+        let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let code = object?["error"] as? String
+        switch code {
+        case "code.invalid": return .codeInvalid
+        case "pcs.limit": return .pcsLimit
+        case "auth.required": return .authRequired
+        case "bad.request": return .badRequest
+        case "rate.limited":
+            let fromBody: Int? = (object?["retryAfter"] as? NSNumber).flatMap { number in
+                CFGetTypeID(number) == CFBooleanGetTypeID() ? nil : max(0, min(number.intValue, 3600))
+            } ?? (object?["retryAfter"] as? String).flatMap(retryAfterSeconds)
+            return .rateLimited(retryAfter: fromBody ?? retryAfterHeader.flatMap(retryAfterSeconds))
+        default:
+            return .internal // "internal", unknown codes, 5xx and bodies without a code
+        }
+    }
+
     // MARK: - A5
 
     public func currentAccount() async throws -> AccountSnapshot? {

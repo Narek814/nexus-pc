@@ -677,6 +677,9 @@ final class AccountModel {
         case .appleCancelled: return nil
         case .authRequired: return "account.error.authRequired"
         case .internal: return "account.error.internal"
+        case .codeInvalid: return "account.error.codeInvalid"
+        case .pcsLimit: return "account.error.pcsLimit"
+        case .badRequest: return "account.error.badRequest"
         }
     }
 

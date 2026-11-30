@@ -166,6 +166,42 @@ public actor FakeAccountService: AccountService {
         return fresh
     }
 
+    // MARK: A7 PC sign-in (deterministic codes, scenario-wide failures apply first)
+
+    /// Placeholder PC name for previews; not a real PC.
+    public static let samplePcName = "GAMING-PC"
+    /// Describe → `rebind = false`.
+    public static let pcCodeFirstLink = "22222222"
+    /// Describe → `rebind = true`.
+    public static let pcCodeRebind = "33333333"
+    /// Describe succeeds (no `rebind`), approve → `.pcsLimit`.
+    public static let pcCodeLimit = "44444444"
+
+    public func describePcLogin(userCode: String) async throws -> PcLoginRequest {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        switch PcLoginCode.normalize(userCode) {
+        case Self.pcCodeFirstLink?:
+            return PcLoginRequest(displayName: Self.samplePcName, requestedAt: now(), rebind: false)
+        case Self.pcCodeRebind?:
+            return PcLoginRequest(displayName: Self.samplePcName, requestedAt: now(), rebind: true)
+        case Self.pcCodeLimit?:
+            return PcLoginRequest(displayName: Self.samplePcName, requestedAt: now(), rebind: nil)
+        default:
+            throw AccountError.codeInvalid
+        }
+    }
+
+    public func approvePcLogin(userCode: String) async throws {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        switch PcLoginCode.normalize(userCode) {
+        case Self.pcCodeFirstLink?, Self.pcCodeRebind?: return
+        case Self.pcCodeLimit?: throw AccountError.pcsLimit
+        default: throw AccountError.codeInvalid
+        }
+    }
+
     // MARK: Helpers
 
     /// Delay for the loading state, then the scenario-wide failures.

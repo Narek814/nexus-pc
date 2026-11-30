@@ -58,6 +58,13 @@ struct AccountView: View {
                 }
             }
             NavigationLink {
+                PcLoginView(account: model)
+            } label: {
+                NavRow(title: "account.pcLogin.row", systemImage: "desktopcomputer")
+            }
+            .buttonStyle(PressableButtonStyle())
+            .disabled(model.isOffline) // needs the account server; the offline card above says why
+            NavigationLink {
                 SecurityView(model: model)
             } label: {
                 NavRow(title: "account.security.row", systemImage: "lock.shield")

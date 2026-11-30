@@ -89,6 +89,12 @@ public enum AccountError: Error, Equatable, Sendable {
     /// `auth.required`: the account session ended; for `setNewPassword` — the link is no longer valid.
     case authRequired
     case `internal`
+    /// `code.invalid`: the PC sign-in code is wrong, expired or used (one text for all).
+    case codeInvalid
+    /// `pcs.limit`: the account already has the maximum number of PCs (approve).
+    case pcsLimit
+    /// `bad.request`: the server did not accept the request or its answer could not be read.
+    case badRequest
 }
 
 /// Account operations. Every call may throw `AccountError`.
@@ -114,6 +120,10 @@ public protocol AccountService: Sendable {
     func signOutEverywhere() async throws
     /// `nil` when signed out.
     func currentAccount() async throws -> AccountSnapshot?
+    /// A7 step 1 (`pc-login-describe`): what the PC with this code reported. The code is normalized first.
+    func describePcLogin(userCode: String) async throws -> PcLoginRequest
+    /// A7 step 2 (`pc-login-approve`): links the PC to the account. Call only after describing the same code.
+    func approvePcLogin(userCode: String) async throws
 }
 
 public extension AccountService {
