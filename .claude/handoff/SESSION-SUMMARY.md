@@ -1,5 +1,15 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-11-30, вечер)
+Рабочая ветка: claude/sweet-bardeen-169fay (продолжение claude/ecstatic-galileo-ocu7yc; PR Narek814/nexus-pc#11 — только CI, не сливать). iOS CI на этой ветке — ручной запуск ios.yml (workflow_dispatch).
+Сделано и ПРИНЯТО в этой сессии (QA; security где нужно): E6-ACC-2b + 2c (Мои устройства, PCL-1/2, дефис XXXX-XXXX), E6-ACC-EVENTS + EVENTS-2 (уведомления pc.rebound, SHA-256(sub)), E6-ACC-3 + 3b (удаление аккаунта A9, каркас Pro A10). Последний CI: 260 тестов, Debug/Release. Подробно — E6-PLAN.md (разделы с «E6-ACC-2b — ПРИНЯТО»), планы — E6-ACC-2-PLAN.md, E6-ACC-3-PLAN.md.
+Дальше:
+1. BE-AAL2 (backend-developer): delete-account требует aal2, если у пользователя есть проверенный TOTP-фактор (сейчас не проверяет; клиент уже проходит TOTP). Блок задания — у code-architect (кратко: backend/supabase/functions/delete-account/index.ts, проверка aal в JWT + факторы из GoTrue /user, код reauth.required или новый, тесты TS). → QA → security-auditor → деплой только с «да» владельца.
+2. Apple-reauth для удаления (BE+iOS) — БЛОКЕР РЕЛИЗА (App Review 5.1.1(v)); решение владельца: принимать свежий вход Apple ≤300 с; после Apple Developer Program. Сейчас временный текст account.delete.apple.unavailable.
+3. Хвосты release-manager/backend-developer — E6-PLAN.md; pc-login-reject — позже.
+Ручная проверка на iPhone — списки сценариев в E6-PLAN.md (2b, EVENTS, 3/3b, L2).
+Правила: коммит — после QA (push до QA ради CI разрешён); деплой/облако — только с «да».
+
 ## Старт новой сессии (точка остановки 2026-11-30, день)
 Рабочая ветка: claude/ecstatic-galileo-ocu7yc. PR Narek814/nexus-pc#11 — черновой, только для CI, НЕ сливать.
 Сделано и ПРИНЯТО: REL-BE-CI (PG17, секреты аккаунта в CI, backend-deploy.yml), W-ENT-KEY (ключ ent-2026-11 только в Debug-агенте), пробный вход ПК в облако (успешно), UX-REBIND, E6-ACC-2a (iOS «Войти на ПК»; QA + security). Подробно — E6-PLAN.md, разделы с 575 строки; план E6-ACC-2 — E6-ACC-2-PLAN.md.
