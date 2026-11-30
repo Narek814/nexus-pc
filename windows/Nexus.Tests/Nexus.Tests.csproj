@@ -23,6 +23,8 @@
     <ProjectReference Include="..\Nexus.DevClient\Nexus.DevClient.csproj" />
     <ProjectReference Include="..\Nexus.RGB\Nexus.RGB.csproj" />
     <ProjectReference Include="..\Nexus.Setup.Engine\Nexus.Setup.Engine.csproj" />
+    <!-- Build order only (net10.0-windows WinExe, not loaded by the tests): NativeLibraryLoadingTests reads NexusPC-Setup.dll from its bin folder. -->
+    <ProjectReference Include="..\Nexus.Setup\Nexus.Setup.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\shared\protocol\fixtures\**\*.json" Link="shared\fixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

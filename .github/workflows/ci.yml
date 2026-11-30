@@ -197,6 +197,7 @@ jobs:
           Check (Test-Path $uninstallKey) "Uninstall registry key created"
           Check ((Get-ItemProperty $uninstallKey).UninstallString -eq "`"$setupCopy`" --uninstall") "UninstallString points to the setup copy"
           Check (Test-Path $setupCopy) "setup copy in Program Files"
+          $acl = Get-Acl $setupCopy; Check ($acl.AreAccessRulesProtected -and $acl.Owner -match 'Administrators|Администраторы' -and -not ($acl.Access | Where-Object { $_.IdentityReference -notmatch 'SYSTEM|Administrators|Users|Администраторы|Пользователи' -or ($_.IdentityReference -match 'Users|Пользователи' -and $_.FileSystemRights.ToString() -notmatch '^ReadAndExecute') })) "installer copy has the protected install ACL"
           Check (Running) "service running"
           Check (Listening) "agent listens on 47800"
           & $agent status; Check ($LASTEXITCODE -eq 0) "agent answers the admin pipe"

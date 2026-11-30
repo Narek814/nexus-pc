@@ -623,8 +623,8 @@ public sealed class NativeLibraryLoadingTests(ITestOutputHelper output) : IDispo
         [.. new[] { "Nexus.Core", "Nexus.Agent", "Nexus.Windows", "Nexus.Monitoring", "Nexus.RGB", "Nexus.Setup.Engine", "Nexus.DevClient", "Nexus.Tests" }.Select(AssemblyPath), SetupAssembly(), .. TrayAssembly() is { } tray ? [tray] : Array.Empty<string>()];
 
     /// <summary>
-    /// NexusPC-Setup.dll (a WinForms exe since SETUP-W2, net10.0-windows: not referenced by the tests). Built with the
-    /// solution on every OS (EnableWindowsTargeting); missing means the solution was not built, which is a failure.
+    /// NexusPC-Setup.dll (a WinForms exe since SETUP-W2, net10.0-windows: not loaded by the tests). Built before them on
+    /// every OS through a build-order-only reference in Nexus.Tests.csproj (EnableWindowsTargeting on Linux); missing is a failure.
     /// </summary>
     private static string SetupAssembly()
     {
