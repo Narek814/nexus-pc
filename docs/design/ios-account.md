@@ -323,7 +323,7 @@ A5 (есть новые)                       A8a Уведомления
 │ Будут удалены навсегда:      │    │ [ Пароль               ]     │ .password
 │ • аккаунт и почта            │    │ [ код 2FA ] (если включена)  │
 │ • список ПК в аккаунте       │    │ [ Удалить аккаунт ]          │ NeonButton .destructive
-│ • тариф Pro на всех ПК       │    │  Отмена                      │
+│ • Pro на всех ПК             │    │  Отмена                      │
 │ Останется: сопряжение iPhone │    └──────────────────────────────┘
 │ с ПК и бесплатные функции.   │
 │ [⚠ подписка, если есть]      │ блок state.warning (ниже)
@@ -339,6 +339,9 @@ A5 (есть новые)                       A8a Уведомления
 - **Пользователь только с Sign in with Apple — ЖДЁТ РЕШЕНИЯ ВЛАДЕЛЬЦА** (COMMERCIAL_PLAN раздел 0, OPEN; рекомендация — принимать свежий вход Apple 300 с). Проект экрана на случай одобрения: шаг 2 = кнопка Sign in with Apple «Подтвердить через Apple» вместо пароля, затем сразу удаление. Пока решения нет, сервер такой вход не принимает (`reauth.required`), и такие пользователи не смогут удалить аккаунт в приложении — это блокер для App Review, его нельзя выпускать без решения. Тексты `account.delete.apple.*` подготовлены (раздел 4).
 - **Платная подписка (E7, текст-заглушка).** Если у аккаунта активная подписка: блок предупреждения на шаге 1. Для подписки из App Store — «Удаление аккаунта не отменяет подписку App Store. Отмените её в настройках Apple» + кнопка «Управление подписками» (системный лист `manageSubscriptionsSheet` / ссылка управления подписками Apple). Для подписки с сайта — «Подписка с сайта будет отменена при удалении аккаунта» (сервер отменяет у провайдера до удаления). Окончательные тексты — E7.
 - Ошибки: `rate.limited` → `error.rateLimited` (сервер — 3 попытки в час); `internal` → `account.delete.failed` «Не удалось удалить аккаунт. Ваши данные уже удаляются — повторите через минуту.» с «Повторить» (повтор безопасен); `auth.required` → A1; нет интернета → `account.offline`, кнопка выключена.
+- Офлайн (решение UX-ACC3): строка «Удалить аккаунт» в A5 **не выключается** — путь удаления всегда виден и открывается; проверка сети — в A9: кнопки «Продолжить»/«Удалить аккаунт» выключены, под ними `account.offline` + «Повторить» (`action.retry`).
+- Видимый список удаляемого (решение UX-ACC3): заголовок `account.delete.list.heading` + пункты `account.delete.list.account` / `.pcs` / `.pro`; группа объединена для VoiceOver (`accessibilityElement(children: .ignore)`) с меткой `account.delete.list`.
+- Временно, до решения о повторном входе Apple: пользователю только с Sign in with Apple на шаге 2 вместо пароля показывается `account.delete.apple.unavailable` + ссылка «Поддержка» (Help & Support); кнопка удаления не показывается. Блокер App Review из пункта выше остаётся.
 - После успеха: локальный выход, очистка кэша аккаунта; сопряжения и ключ Secure Enclave не трогаем. VoiceOver-объявление «Аккаунт удалён».
 
 ### 2.11 A10 Nexus PC Pro (каркас)
@@ -365,6 +368,8 @@ A5 (есть новые)                       A8a Уведомления
 ```
 
 Состояния: загрузка товаров — `LoadingState`; товары не загрузились — `ErrorCard` «Не удалось загрузить варианты подписки» + «Повторить»; уже Pro — вместо выбора строка «У вас Pro» + `Toast`-статус `grace` при необходимости + «Управление подпиской»; не владелец ПК — `pro.card.ownerHint` (`error-texts.md`, 3.2); нет интернета — `account.offline`, кнопки выключены. Пробный период и цены — заглушки до E7, в коде не хардкодятся (берутся из StoreKit). Покупка на iPhone не меняет права на ПК мгновенно: подпись под кнопкой после покупки «Pro появится на ПК в течение минуты» — текст E7.
+
+До E7 (решение UX-ACC3): «Восстановить покупки» видна, но выключена — покупать ещё нечего; общая подпись `pro.subscribe.soon` объясняет обе выключенные кнопки (для VoiceOver — `accessibilityHint` с тем же текстом на обеих). В E7 кнопка включается и вызывает `AppStore.sync()`.
 
 Экран Pro не блокирует приложение и не появляется сам (без навязчивых окон); открывается из Account, `ProCard`, `LimitNotice`.
 
@@ -502,7 +507,11 @@ A5 (есть новые)                       A8a Уведомления
 | `events.empty.title` | No notifications | Уведомлений нет | A8a |
 | `events.empty.body` | We'll show here if one of your PCs is linked to another account. | Здесь появится сообщение, если ваш ПК привяжут к другому аккаунту. | A8a |
 | `account.delete.title` | Delete account? | Удалить аккаунт? | A9 шаг 1 |
-| `account.delete.list` | These will be deleted permanently: your account and email, the list of PCs in it, and Pro on all PCs. | Будут удалены навсегда: аккаунт и почта, список ПК в нём и Pro на всех ПК. | A9 шаг 1 |
+| `account.delete.list` | These will be deleted permanently: your account and email, the list of PCs in the account, and Pro on all PCs. | Будут удалены навсегда: аккаунт и почта, список ПК в аккаунте и Pro на всех ПК. | A9 шаг 1, метка VoiceOver группы |
+| `account.delete.list.heading` | These will be deleted permanently: | Будут удалены навсегда: | A9 шаг 1, видимый заголовок |
+| `account.delete.list.account` | Your account and email | аккаунт и почта | A9 шаг 1, пункт |
+| `account.delete.list.pcs` | The list of PCs in the account | список ПК в аккаунте | A9 шаг 1, пункт |
+| `account.delete.list.pro` | Pro on all PCs | Pro на всех ПК | A9 шаг 1, пункт |
 | `account.delete.keeps` | Pairing between iPhone and PCs and free features will stay. | Сопряжение iPhone с ПК и бесплатные функции останутся. | A9 шаг 1 |
 | `account.delete.continue` | Continue | Продолжить | A9 |
 | `account.delete.reauth.title` | Confirm it's you | Подтвердите, что это вы | A9 шаг 2 |
@@ -512,6 +521,7 @@ A5 (есть новые)                       A8a Уведомления
 | `account.delete.failed` | Couldn't finish deleting the account. Your data is already being removed — try again in a minute. | Не удалось завершить удаление. Ваши данные уже удаляются — повторите через минуту. | A9 |
 | `account.delete.apple.body` | Confirm with Apple to delete the account. | Подтвердите через Apple, чтобы удалить аккаунт. | A9 шаг 2 (ждёт решения владельца) |
 | `account.delete.apple.button` | Confirm with Apple | Подтвердить через Apple | A9 шаг 2 (ждёт решения владельца) |
+| `account.delete.apple.unavailable` | Deleting an account created with Apple isn't available in the app yet. Contact support. | Удаление аккаунта, созданного через Apple, пока недоступно в приложении. Напишите в поддержку. | A9 шаг 2, **временно, до повторного входа Apple** |
 | `account.delete.sub.appstore` | Deleting the account doesn't cancel your App Store subscription. Cancel it in Apple settings. | Удаление аккаунта не отменяет подписку App Store. Отмените её в настройках Apple. | A9 (заглушка до E7) |
 | `account.delete.sub.manage` | Manage Subscriptions | Управление подписками | A9, A10 |
 | `account.delete.sub.web` | Your website subscription will be canceled when the account is deleted. | Подписка с сайта будет отменена при удалении аккаунта. | A9 (заглушка до E7) |
@@ -519,7 +529,7 @@ A5 (есть новые)                       A8a Уведомления
 | `pro.feature.files.title` | Extended file transfer | Расширенная передача файлов | A10 |
 | `pro.feature.rgb.title` | RGB Sync | RGB Sync | A10 |
 | `pro.feature.automations.title` | Automation Studio | Automation Studio | A10 |
-| `pro.feature.monitoring` | Extended monitoring | Расширенный мониторинг | A10 |
+| `pro.feature.monitoring.title` | Extended monitoring | Расширенный мониторинг | A10 |
 | `pro.plan.monthly` | Monthly | Месяц | A10 |
 | `pro.plan.yearly` | Yearly | Год | A10 |
 | `pro.plan.selected` | Selected | Выбрано | VoiceOver |
