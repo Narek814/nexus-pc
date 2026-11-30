@@ -26,13 +26,19 @@ internal static partial class Program
     private const uint LoadLibrarySearchSystem32 = 0x800;
     private const int AttachParentProcess = -1;
 
-    internal static string LogPath { get; } = Path.Combine(Path.GetTempPath(), "NexusPC-Setup.log");
+    private static string ProgramData => Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+
+    /// <summary>S-1: %ProgramData%\NexusPC-Setup\NexusPC-Setup.log (or the fallback folder SetupLogFile had to use).</summary>
+    internal static string LogPath { get; private set; } = SetupLogPolicy.LogPath(ProgramData);
 
     [STAThread]
     public static int Main(string[] args)
     {
         // T6: every DLL this process loads by name comes from System32 only (not the Downloads folder next to the exe).
         _ = SetDefaultDllDirectories(LoadLibrarySearchSystem32);
+        // S-2: hold the own exe (no delete/write sharing) for the whole run; the uninstaller copy is read from this handle.
+        using var self = SelfImage.OpenCurrent();
+        SelfImage.Current = self;
         var options = SetupOptions.Parse(args);
         var launch = SetupPlan.LaunchFor(options);
         if (launch == SetupLaunch.InvalidArguments || options is null)
@@ -49,7 +55,9 @@ internal static partial class Program
             return 1;
         }
 
-        using var log = new StreamWriter(LogPath, append: false, Encoding.UTF8) { AutoFlush = true };
+        // S-1: protected folder, no reparse point followed (SetupLogFile); not the user's %TEMP%.
+        using var log = new StreamWriter(SetupLogFile.Open(ProgramData, out var logPath), Encoding.UTF8) { AutoFlush = true };
+        LogPath = logPath;
         if (launch == SetupLaunch.Console)
         {
             return RunInConsole(options, log);

@@ -19,8 +19,8 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
       - name: Test
@@ -30,8 +30,8 @@ jobs:
     name: Schema fixtures
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - run: pip install "jsonschema>=4.18,<5"
@@ -41,11 +41,11 @@ jobs:
     name: QR decoder check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       # Independent decoder, used only to verify our encoder; never shipped.
@@ -64,7 +64,7 @@ jobs:
     env:
       PG_BIN: /usr/lib/postgresql/17/bin
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install PostgreSQL 17 binaries (PGDG apt repository)
         run: |
           sudo apt-get update -q
@@ -77,7 +77,7 @@ jobs:
           "$PG_BIN/postgres" --version | grep -E ' 17\.' || { echo "expected PostgreSQL 17"; exit 1; }
       - name: Run SQL/RLS tests
         run: bash backend/tests/run_sql_tests.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Run entitlement signing tests (Node + Python reference verifier)
@@ -93,8 +93,8 @@ jobs:
       # PawnIO_setup.exe 2.2.0, pinned: used by the download check and by Nexus.Setup (-p:PawnIoSha256).
       PAWNIO_SHA256: 1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
       - name: Build Agent and Tray (with .NET inside) into payload.zip, add OpenRGB and PawnIO
@@ -182,10 +182,15 @@ jobs:
           dotnet publish windows/Nexus.Setup -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:PawnIoSha256=$env:PAWNIO_SHA256 -p:PawnIoLeafCertSha256=8166cb6a0b4d058ecf5e499193e3ee74f1da7b3aaa6fde89ca2111e61f0af792 -p:PawnIoVersion=2.2.0 -p:Version=0.2.${{ github.run_number }} -o out
           if ($LASTEXITCODE) { exit 1 }
           Get-Item out/NexusPC-Setup.exe | Format-List Name, Length
+      - name: Setup exe imports only KnownDLLs (S-4)
+        shell: pwsh
+        run: |
+          $env:NEXUS_SETUP_EXE = (Resolve-Path out/NexusPC-Setup.exe).Path
+          dotnet test windows/Nexus.Tests -c Release --filter "FullyQualifiedName~SetupSec1Tests.Setup_exe_imports_only_known_dlls" --logger "console;verbosity=detailed"
       - name: Install, check, upgrade, uninstall
         shell: pwsh
         run: |
-          function Check($ok, $what) { if (-not $ok) { Write-Error "FAILED: $what"; Get-Content $env:TEMP\NexusPC-Setup.log -ErrorAction SilentlyContinue; exit 1 } else { "ok: $what" } }
+          function Check($ok, $what) { if (-not $ok) { Write-Error "FAILED: $what"; Get-Content "$env:ProgramData\NexusPC-Setup\NexusPC-Setup.log" -ErrorAction SilentlyContinue; exit 1 } else { "ok: $what" } }
           function Running { (Get-Service NexusPCAgent -ErrorAction SilentlyContinue).Status -eq 'Running' }
           function Listening { for ($i = 0; $i -lt 30; $i++) { if (Get-NetTCPConnection -LocalPort 47800 -State Listen -ErrorAction SilentlyContinue) { return $true }; Start-Sleep 1 }; $false }
           $agent = "$env:ProgramFiles\NexusPC\Agent\Nexus.Agent.exe"
@@ -194,6 +199,7 @@ jobs:
           $setupCopy = "$env:ProgramFiles\NexusPC\NexusPC-Setup.exe"
 
           Check ((Setup @('--quiet', '--no-tray')) -eq 0) "fresh install exit code"
+          Check (-not (Test-Path "$env:TEMP\NexusPC-Setup.log")) "setup log not in user TEMP"
           Check (Test-Path $uninstallKey) "Uninstall registry key created"
           Check ((Get-ItemProperty $uninstallKey).UninstallString -eq "`"$setupCopy`" --uninstall") "UninstallString points to the setup copy"
           Check (Test-Path $setupCopy) "setup copy in Program Files"
@@ -227,9 +233,9 @@ jobs:
           Check ($rgbState -eq 'running') "agent owns the bundled OpenRGB (state running, not conflict)"
           $pawnio = Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
           "PawnIO installed on the runner: $pawnio"
-          Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'PawnIO|OpenRGB' -Context 0,2
-          Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'Staging:', 'Unpacked into', 'PawnIO process', 'PawnIO', 'Journal:', 'Health:', 'Rolled back', 'Recovery of earlier runs' -SimpleMatch
-          Check ($null -ne (Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'Unpacked into' -SimpleMatch)) "setup log has 'Unpacked into'"
+          Get-Content "$env:ProgramData\NexusPC-Setup\NexusPC-Setup.log" | Select-String -Pattern 'PawnIO|OpenRGB' -Context 0,2
+          Get-Content "$env:ProgramData\NexusPC-Setup\NexusPC-Setup.log" | Select-String -Pattern 'Staging:', 'Unpacked into', 'PawnIO process', 'PawnIO', 'Journal:', 'Health:', 'Rolled back', 'Recovery of earlier runs' -SimpleMatch
+          Check ($null -ne (Get-Content "$env:ProgramData\NexusPC-Setup\NexusPC-Setup.log" | Select-String -Pattern 'Unpacked into' -SimpleMatch)) "setup log has 'Unpacked into'"
           function NoLeftovers($when) {
             $root = "$env:ProgramFiles\NexusPC"
             Check (-not (Test-Path -LiteralPath "$root\.install-journal.json")) "no .install-journal.json $when"
@@ -244,8 +250,8 @@ jobs:
           Check (-not $leftover.HasExited) "leftover 'Nexus.Agent.exe pair' is running before the upgrade"
           Check ((Setup @('--quiet', '--no-tray')) -eq 0) "upgrade over itself while a leftover agent process runs"
           Check (Running) "service running after upgrade"
-          Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'Staging:', 'Unpacked into', 'PawnIO process', 'PawnIO', 'Journal:', 'Health:', 'Rolled back', 'Recovery of earlier runs' -SimpleMatch
-          Check ($null -ne (Get-Content $env:TEMP\NexusPC-Setup.log | Select-String -Pattern 'Journal: committed' -SimpleMatch)) "setup log has 'Journal: committed' after upgrade"
+          Get-Content "$env:ProgramData\NexusPC-Setup\NexusPC-Setup.log" | Select-String -Pattern 'Staging:', 'Unpacked into', 'PawnIO process', 'PawnIO', 'Journal:', 'Health:', 'Rolled back', 'Recovery of earlier runs' -SimpleMatch
+          Check ($null -ne (Get-Content "$env:ProgramData\NexusPC-Setup\NexusPC-Setup.log" | Select-String -Pattern 'Journal: committed' -SimpleMatch)) "setup log has 'Journal: committed' after upgrade"
           NoLeftovers 'after upgrade'
           Check ($null -ne (OpenRgbListening)) "OpenRGB back after the upgrade (it was running, its files were replaced)"
           Check (@(Get-NetFirewallRule -DisplayName "Nexus PC Agent").Count -eq 1) "still exactly one firewall rule"
@@ -268,7 +274,7 @@ jobs:
       - name: H.264 encoder on this Windows (prints what the encoder produced, or why it is unavailable)
         shell: pwsh
         run: dotnet test windows/Nexus.Tests -c Release --filter "FullyQualifiedName~MediaFoundationEncoderTests" --logger "console;verbosity=detailed"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: NexusPC-Setup
           path: out/NexusPC-Setup.exe

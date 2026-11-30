@@ -361,8 +361,9 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
     {
         var agentExe = SetupPlan.AgentExe(Root);
         var version = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] ?? "" : "";
+        // S-2: the copy comes from the handle NexusPC-Setup.exe opened on itself at the start of Main, not from the path.
         UninstallRegistration.Write(Registry.LocalMachine, SetupPlan.UninstallKey, Root, version,
-            Environment.ProcessPath ?? throw new InvalidOperationException("installer path unknown"), log);
+            SelfImage.Current ?? throw new InvalidOperationException("installer image not held"), log);
     }
 
     private void RemoveUninstallEntry() => UninstallRegistration.Remove(Registry.LocalMachine, SetupPlan.UninstallKey, Root, Environment.ProcessPath, log);
@@ -1063,17 +1064,28 @@ internal static class UninstallRegistration
     /// rollback of a first installation removes both (<see cref="Remove"/>), a rollback of an update writes them again for
     /// the restored version.
     /// </summary>
-    public static void Write(RegistryKey hive, string keyPath, string root, string version, string self, TextWriter log)
+    public static void Write(RegistryKey hive, string keyPath, string root, string version, SelfImage self, TextWriter log)
     {
         var copy = SetupPlan.InstalledSetupExe(root);
-        if (!IsSelf(self, copy))
+        if (!IsSelf(self.Path, copy))
         {
             var fs = new WindowsInstallFileSystem();
             var temp = copy + ".new";
             fs.CheckObject(copy); // B-3: never write through a link or into a file someone else owns
             fs.CheckObject(temp);
             File.Delete(temp);
-            File.Copy(self, temp);
+            // S-2: content from the held handle (the exe cannot be renamed or replaced while it is held), never by path.
+            byte[] expected;
+            using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                expected = self.CopyTo(target);
+                target.Flush(flushToDisk: true);
+                target.Position = 0;
+                if (!System.Security.Cryptography.SHA256.HashData(target).AsSpan().SequenceEqual(expected))
+                {
+                    throw new IOException("installer copy differs from the running installer: " + temp);
+                }
+            }
             new FileInfo(temp).SetAccessControl(InstalledFileSecurity());
             File.Move(temp, copy, overwrite: true);
         }

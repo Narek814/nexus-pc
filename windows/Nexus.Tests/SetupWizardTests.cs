@@ -173,12 +173,27 @@ public sealed class SetupWizardTests
     }
 
     [Fact]
-    public void Log_opens_only_in_notepad_from_system32()
+    public void Log_opens_without_elevation_through_explorer_from_the_windows_folder()
     {
-        // The elevated installer never hands the log to ShellExecute (whatever program owns the file type would run as admin).
+        // The elevated installer never hands the log to ShellExecute (whatever program owns the file type would run as admin),
+        // and never starts a viewer itself (SETUP-SEC1 S-3: an elevated Notepad's Open dialog is an elevated Explorer).
         var sources = Directory.GetFiles(Path.Combine(WindowsFolder(), "Nexus.Setup"), "*.cs").Select(File.ReadAllText).ToList();
         Assert.DoesNotContain(sources, s => s.Contains("UseShellExecute = true", StringComparison.Ordinal));
-        Assert.Contains(sources, s => s.Contains("Path.Combine(Environment.SystemDirectory, \"notepad.exe\")", StringComparison.Ordinal));
+        Assert.DoesNotContain(sources, s => s.Contains("notepad.exe", StringComparison.OrdinalIgnoreCase));
+        var controls = File.ReadAllText(Path.Combine(WindowsFolder(), "Nexus.Setup", "WizardControls.cs"));
+        Assert.Contains("Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), \"explorer.exe\")", controls, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Setup_log_is_not_written_to_the_user_temp_folder()
+    {
+        // SETUP-SEC1 S-1: the log is opened only through SetupLogFile (protected ProgramData folder), never by a path in %TEMP%.
+        var program = File.ReadAllText(Path.Combine(WindowsFolder(), "Nexus.Setup", "Program.cs"));
+        Assert.DoesNotContain("GetTempPath", program, StringComparison.Ordinal);
+        Assert.Contains("SetupLogFile.Open(", program, StringComparison.Ordinal);
+        Assert.Contains("SelfImage.OpenCurrent()", program, StringComparison.Ordinal);
+        var installer = File.ReadAllText(Path.Combine(WindowsFolder(), "Nexus.Setup.Engine", "Installer.cs"));
+        Assert.DoesNotContain("File.Copy(self", installer, StringComparison.Ordinal);
     }
 
     [Fact]

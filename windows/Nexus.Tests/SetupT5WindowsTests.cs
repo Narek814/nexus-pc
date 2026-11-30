@@ -571,7 +571,11 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
 
         public RegistrationSnapshot Registration() => new(false, false, false);
 
-        public void Register() => UninstallRegistration.Write(Microsoft.Win32.Registry.CurrentUser, keyPath, root, "1.2.3", self, TextWriter.Null);
+        public void Register()
+        {
+            using var image = SelfImage.Open(self); // S-2: the copy is read from the held file, as NexusPC-Setup.exe does
+            UninstallRegistration.Write(Microsoft.Win32.Registry.CurrentUser, keyPath, root, "1.2.3", image, TextWriter.Null);
+        }
 
         public void Unregister(RegistrationSnapshot before)
         {
@@ -704,7 +708,10 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
         File.WriteAllBytes(copy, [0x4D, 0x5A]);
         try
         {
-            UninstallRegistration.Write(Microsoft.Win32.Registry.CurrentUser, keyPath, root, "1.0", copy, TextWriter.Null); // self = the copy: not copied over itself
+            using (var image = SelfImage.Open(copy))
+            {
+                UninstallRegistration.Write(Microsoft.Win32.Registry.CurrentUser, keyPath, root, "1.0", image, TextWriter.Null); // self = the copy: not copied over itself
+            }
             Assert.NotNull(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath));
             UninstallRegistration.Remove(Microsoft.Win32.Registry.CurrentUser, keyPath, root, copy, TextWriter.Null);
             Assert.Null(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath));

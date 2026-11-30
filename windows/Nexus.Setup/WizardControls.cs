@@ -42,20 +42,21 @@ internal static class WizardControls
     };
 
     /// <summary>
-    /// The setup log in Notepad, by its absolute System32 path: never through ShellExecute (the elevated installer would
-    /// open whatever program the file type is associated with).
+    /// S-3: the setup log through %WINDIR%\explorer.exe (absolute path, as the tray start): Explorer hands the file to the
+    /// person's own, non-elevated shell, so the program that shows it (and its Open dialog) runs with normal rights, never
+    /// as administrator. The log folder gives Users read access (<see cref="SetupLogPolicy.FolderSddl"/>).
     /// </summary>
     public static void OpenLog(TextWriter log)
     {
         try
         {
-            var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "notepad.exe")) { UseShellExecute = false };
+            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false };
             start.ArgumentList.Add(Program.LogPath);
             using var _ = Process.Start(start);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            Program.LogSafely(log, "Notepad not started: " + ex.Message);
+            Program.LogSafely(log, "Log viewer not started: " + ex.Message);
         }
     }
 
