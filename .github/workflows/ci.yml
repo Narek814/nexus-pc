@@ -120,7 +120,12 @@ jobs:
 
           # Third-party programs, unmodified, pinned by SHA-256 (windows/ThirdParty/README.md).
           function Fetch($url, $sha, $out) {
-            Invoke-WebRequest -Uri $url -OutFile $out -MaximumRetryCount 4 -RetryIntervalSec 10
+            $ok = $false
+            for ($i = 1; $i -le 4; $i++) {
+              try { Invoke-WebRequest -Uri $url -OutFile $out -ErrorAction Stop; $ok = $true; break }
+              catch { Write-Warning "Download attempt $i/4 failed for $url : $($_.Exception.Message)"; if ($i -lt 4) { Start-Sleep -Seconds 10 } }
+            }
+            if (-not $ok) { Write-Error "Download failed after 4 attempts: $url"; exit 1 }
             $actual = (Get-FileHash $out -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $sha) { Write-Error "SHA-256 mismatch for $url : $actual"; exit 1 }
             "ok: $out $actual"

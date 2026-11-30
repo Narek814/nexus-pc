@@ -77,13 +77,24 @@ internal sealed class SelfImage : IDisposable
         var headerSize = SizeOfHeaders(moduleBase);
         var loaded = new byte[headerSize];
         Marshal.Copy(moduleBase, loaded, 0, headerSize);
-        var file = new byte[headerSize];
+        CheckLoadedModule(loaded);
+    }
+
+    /// <summary>
+    /// <paramref name="loadedHeaders"/> (the header block as mapped) equal the first bytes of the held file, except
+    /// OptionalHeader.ImageBase: when the image is relocated (ASLR) the loader writes the actual base there. No other header
+    /// field is changed by the loader (the headers page is otherwise mapped from the file read-only), so everything else —
+    /// Machine, NumberOfSections, TimeDateStamp, entry point, SizeOfImage, CheckSum, data directories, section table — must match.
+    /// </summary>
+    internal void CheckLoadedModule(ReadOnlySpan<byte> loadedHeaders)
+    {
+        var file = new byte[loadedHeaders.Length];
         lock (_stream)
         {
             _stream.Position = 0;
             _stream.ReadExactly(file);
         }
-        if (!loaded.AsSpan().SequenceEqual(file))
+        if (!PeHeaderMatch.SameHeaders(loadedHeaders, file))
         {
             throw new InvalidOperationException("the installer file was replaced after it started");
         }
@@ -109,4 +120,35 @@ internal sealed class SelfImage : IDisposable
     }
 
     public void Dispose() => _stream.Dispose();
+}
+
+/// <summary>SETUP-SEC1b: header comparison without Windows calls (tested on any OS).</summary>
+internal static class PeHeaderMatch
+{
+    /// <summary>Byte equality with the ImageBase field of both buffers ignored (PE32: 4 bytes at +28, PE32+: 8 bytes at +24 of the optional header).</summary>
+    internal static bool SameHeaders(ReadOnlySpan<byte> loaded, ReadOnlySpan<byte> file)
+    {
+        if (loaded.Length != file.Length || loaded.Length < 0x40)
+        {
+            return false;
+        }
+        var pe = BitConverter.ToInt32(file[0x3C..]);
+        var optional = pe + 24;
+        if (pe <= 0 || optional + 32 > file.Length || BitConverter.ToInt32(loaded[0x3C..]) != pe)
+        {
+            return false;
+        }
+        var magic = BitConverter.ToUInt16(file[optional..]);
+        var (offset, size) = magic switch
+        {
+            0x20B => (optional + 24, 8), // PE32+
+            0x10B => (optional + 28, 4), // PE32
+            _ => (-1, 0),
+        };
+        if (offset < 0 || BitConverter.ToUInt16(loaded[optional..]) != magic)
+        {
+            return false;
+        }
+        return loaded[..offset].SequenceEqual(file[..offset]) && loaded[(offset + size)..].SequenceEqual(file[(offset + size)..]);
+    }
 }

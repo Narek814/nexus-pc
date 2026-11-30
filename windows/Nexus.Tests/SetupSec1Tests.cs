@@ -112,6 +112,81 @@ public sealed class SetupSec1Tests(ITestOutputHelper output) : IDisposable
         Assert.Contains("untrusted owner", SetupLogPolicy.CheckFile(Folder(kind: DataObjectKind.File, attributes: 0x20, owner: "S-1-5-21-1-2-3-1001"), Expected), StringComparison.Ordinal);
     }
 
+    // ---------------------------------------------------------------- S-2 header comparison (any OS), SETUP-SEC1b
+
+    private static byte[] Headers()
+    {
+        var bytes = File.ReadAllBytes(typeof(DataDirectoryPolicy).Assembly.Location);
+        var pe = BitConverter.ToInt32(bytes, 0x3C);
+        return bytes[..BitConverter.ToInt32(bytes, pe + 24 + 60)];
+    }
+
+    private static int ImageBaseOffset(byte[] h)
+    {
+        var optional = BitConverter.ToInt32(h, 0x3C) + 24;
+        return BitConverter.ToUInt16(h, optional) == 0x20B ? optional + 24 : optional + 28;
+    }
+
+    [Fact]
+    public void Relocated_image_base_alone_still_matches()
+    {
+        var file = Headers();
+        Assert.True(PeHeaderMatch.SameHeaders(file, file));
+        var loaded = (byte[])file.Clone();
+        var at = ImageBaseOffset(loaded);
+        loaded[at + 2] ^= 0x5A; // what ASLR relocation writes: the actual base
+        loaded[at + 3] ^= 0x01;
+        Assert.True(PeHeaderMatch.SameHeaders(loaded, file));
+    }
+
+    [Fact]
+    public void Changed_timestamp_or_section_table_does_not_match()
+    {
+        var file = Headers();
+        var pe = BitConverter.ToInt32(file, 0x3C);
+        var stamp = (byte[])file.Clone();
+        stamp[pe + 8] ^= 0x01; // FileHeader.TimeDateStamp
+        Assert.False(PeHeaderMatch.SameHeaders(stamp, file));
+
+        var sections = (byte[])file.Clone();
+        var table = pe + 24 + BitConverter.ToUInt16(file, pe + 20); // after the optional header
+        sections[table + 12] ^= 0x01; // first section's VirtualAddress
+        Assert.False(PeHeaderMatch.SameHeaders(sections, file));
+
+        var entry = (byte[])file.Clone();
+        entry[pe + 24 + 16] ^= 0x01; // AddressOfEntryPoint
+        Assert.False(PeHeaderMatch.SameHeaders(entry, file));
+
+        var both = (byte[])stamp.Clone();
+        both[ImageBaseOffset(both)] ^= 0x10; // ImageBase change does not hide another difference
+        Assert.False(PeHeaderMatch.SameHeaders(both, file));
+        Assert.False(PeHeaderMatch.SameHeaders(file.AsSpan(0, file.Length - 1), file));
+    }
+
+    [Fact]
+    public void Held_file_check_uses_the_header_comparison()
+    {
+        var file = Headers();
+        var path = Path.Combine(Path.GetTempPath(), "nexus-sec1b-" + Guid.NewGuid().ToString("N") + ".bin");
+        File.WriteAllBytes(path, File.ReadAllBytes(typeof(DataDirectoryPolicy).Assembly.Location));
+        try
+        {
+#pragma warning disable CA1416 // SelfImage.Open and the span overload are plain FileStream code; only OpenCurrent calls Windows
+            using var image = SelfImage.Open(path);
+            var relocated = (byte[])file.Clone();
+            relocated[ImageBaseOffset(relocated) + 2] ^= 0x33;
+            image.CheckLoadedModule(relocated);
+            var stamped = (byte[])file.Clone();
+            stamped[BitConverter.ToInt32(file, 0x3C) + 8] ^= 0x01;
+            Assert.Throws<InvalidOperationException>(() => image.CheckLoadedModule(stamped));
+#pragma warning restore CA1416
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     // ---------------------------------------------------------------- S-4 PE import parsing (any OS)
 
     [Fact]
