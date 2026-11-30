@@ -66,7 +66,9 @@ final class StubURLProtocol: URLProtocol {
             var all = headers
             all["Content-Type"] = "application/json"
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: all)!
-            let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+            // NSNull or a scalar root raises an ObjC exception that `try?` can't catch: empty body instead.
+            let data = JSONSerialization.isValidJSONObject(object)
+                ? ((try? JSONSerialization.data(withJSONObject: object)) ?? Data()) : Data()
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
