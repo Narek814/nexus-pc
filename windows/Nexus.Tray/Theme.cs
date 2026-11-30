@@ -18,6 +18,9 @@ internal static partial class Theme
     public static readonly Color Violet = Color.FromArgb(155, 92, 255);
     public static readonly Color Cyan = Color.FromArgb(0, 220, 255);
 
+    /// <summary>Logical name of the embedded logo (Nexus.Tray.csproj: Assets\NexusPC.ico).</summary>
+    internal const string LogoResource = "NexusPC.ico";
+
     private static readonly HashSet<Button> Primary = [];
 
     public static void Apply(Form form)
@@ -327,35 +330,37 @@ internal static partial class Theme
     }
 
     /// <summary>
-    /// Tray icon drawn in code, like the app icon: a neon "N" (violet→cyan) on a dark rounded tile.
-    /// Drawn at 64 px so it stays sharp at 150–200 % scaling. Grey when not connected to the service.
+    /// Tray icon: the owner's logo from the embedded NexusPC.ico (also the exe icon), at the system
+    /// small-icon size, scaled down from the 64 px frame so it stays sharp at 150–200 % scaling.
+    /// Greyscale (same logo) when not connected to the service, so the state stays visible.
     /// </summary>
     public static Icon CreateIcon(bool connected)
     {
-        const int size = 64;
+        var size = Math.Max(16, SystemInformation.SmallIconSize.Width);
+        using var stream = typeof(Theme).Assembly.GetManifestResourceStream(LogoResource)
+            ?? throw new InvalidOperationException("Embedded logo is missing.");
+        using var logo = new Icon(stream, new Size(64, 64));
+        using var source = logo.ToBitmap();
         using var bitmap = new Bitmap(size, size);
         using (var g = Graphics.FromImage(bitmap))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
-            using (var tile = Rounded(new RectangleF(2, 2, size - 4, size - 4), 14))
-            using (var fill = new SolidBrush(Color.FromArgb(16, 13, 28)))
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using var attributes = new System.Drawing.Imaging.ImageAttributes();
+            if (!connected)
             {
-                g.FillPath(fill, tile);
+                // Luminance greyscale; alpha is kept, so the rounded corners stay transparent.
+                attributes.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix(
+                [
+                    [0.30f, 0.30f, 0.30f, 0f, 0f],
+                    [0.59f, 0.59f, 0.59f, 0f, 0f],
+                    [0.11f, 0.11f, 0.11f, 0f, 0f],
+                    [0f, 0f, 0f, 1f, 0f],
+                    [0f, 0f, 0f, 0f, 1f],
+                ]));
             }
-            var start = connected ? Violet : Color.FromArgb(120, 120, 130);
-            var end = connected ? Cyan : Color.FromArgb(80, 80, 90);
-            using var brush = new LinearGradientBrush(new Rectangle(0, 0, size, size), start, end, 45f);
-            using var n = new GraphicsPath();
-            // The N as one polyline: up the left bar, down the diagonal, up the right bar.
-            n.AddLines(new PointF[] { new(18, 48), new(18, 16), new(46, 48), new(46, 16) });
-            if (connected)
-            {
-                using var glow = new Pen(Color.FromArgb(70, Cyan), 13f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
-                g.DrawPath(glow, n);
-            }
-            using var pen = new Pen(brush, 7f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawPath(pen, n);
+            g.DrawImage(source, new Rectangle(0, 0, size, size), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
         }
         var handle = bitmap.GetHicon();
         using var temporary = Icon.FromHandle(handle);

@@ -10,6 +10,8 @@
     <RootNamespace>Nexus.Setup</RootNamespace>
     <AssemblyName>NexusPC-Setup</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Same logo file as the tray (single source: Nexus.Tray/Assets/NexusPC.ico). -->
+    <ApplicationIcon>..\Nexus.Tray\Assets\NexusPC.ico</ApplicationIcon>
     <Version>0.1.0</Version>
     <!-- T5 section 6: no DOTNET_STARTUP_HOOKS code runs inside the elevated installer. -->
     <StartupHookSupport>false</StartupHookSupport>
