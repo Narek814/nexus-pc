@@ -22,6 +22,16 @@ struct RgbView: View {
     @State private var saving = false
     @State private var newName = ""
     @State private var linkTo = ""
+    /// Where `rgb.apply` goes; screen memory only (RGB-IOS-1).
+    @State private var target: RgbTarget = .all
+    /// Last look per device (`index` + `name`), screen memory only.
+    @State private var lookMemory: [RgbDeviceKey: RgbLook] = [:]
+    @State private var applyResult: RgbApplyResult?
+    @State private var effectReset = false
+    /// Which apply button is running (for its spinner).
+    @State private var applyingTarget: RgbTarget?
+    @State private var scrollRequest = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(controller: PCController) {
         self.controller = controller
@@ -39,16 +49,25 @@ struct RgbView: View {
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if let status {
-                        Text(verbatim: status).font(.footnote).foregroundStyle(Theme.cyan)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let status {
+                            Text(verbatim: status).font(.footnote).foregroundStyle(Theme.cyan)
+                        }
+                        content
                     }
-                    content
+                    .padding(20)
                 }
-                .padding(20)
+                .refreshable { await load() }
+                .onChange(of: scrollRequest) {
+                    if reduceMotion {
+                        proxy.scrollTo(Self.lookAnchor, anchor: .top)
+                    } else {
+                        withAnimation { proxy.scrollTo(Self.lookAnchor, anchor: .top) }
+                    }
+                }
             }
-            .refreshable { await load() }
         }
         .navigationTitle(Text("section.rgb"))
         .navigationBarTitleDisplayMode(.inline)
@@ -69,6 +88,7 @@ struct RgbView: View {
                 ProCard(feature: lock.text)
             }
             SectionHeader("rgb.section.look")
+                .id(Self.lookAnchor)
             lookCard
                 .disabled(syncLock != nil)
             SectionHeader("rgb.section.profiles")
@@ -105,6 +125,18 @@ struct RgbView: View {
     private var lookCard: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 14) {
+                if offersTargetChoice {
+                    Picker(selection: Binding(get: { deviceTarget == nil ? RgbTarget.all : target }, set: { selectTarget($0) })) {
+                        Text("rgb.target.all").tag(RgbTarget.all)
+                        ForEach(devices) { device in
+                            Text(verbatim: targetLabel(device)).tag(device.target)
+                        }
+                    } label: {
+                        Text("rgb.target")
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Theme.cyan)
+                }
                 ColorPicker(selection: $color, supportsOpacity: false) { Text("rgb.color") }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("rgb.brightness \(Int(brightness))")
@@ -124,28 +156,85 @@ struct RgbView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(Theme.cyan)
+                if effectReset {
+                    Text("rgb.effect.reset")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("rgb.effect.help")
                     .font(.caption2)
                     .foregroundStyle(Theme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    NeonButton(title: "rgb.apply", systemImage: "wand.and.stars") {
-                        Task { await apply() }
-                    }
-                    .disabled(busy)
-                    Button {
-                        newName = ""
-                        linkTo = ""
-                        saving = true
-                    } label: {
-                        Text("rgb.saveAsProfile")
-                    }
-                    .foregroundStyle(Theme.cyan)
-                    .disabled(!controller.can("rgb.profiles.upsert"))
+                applyButtons
+                if let applyResult {
+                    ApplyResultCard(result: applyResult)
+                        .transition(.opacity)
                 }
             }
             .font(.subheadline)
             .foregroundStyle(Theme.textPrimary)
+        }
+        .onChange(of: color) { applyResult = nil }
+        .onChange(of: brightness) { applyResult = nil }
+        .onChange(of: effect) { applyResult = nil }
+    }
+
+    @ViewBuilder
+    private var applyButtons: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            if let device = deviceTarget {
+                NeonButton(
+                    title: "rgb.apply.device \(device.name)",
+                    systemImage: "wand.and.stars",
+                    isLoading: applyingTarget == device.target
+                ) {
+                    Task { await apply(to: device.target) }
+                }
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .accessibilityLabel(Text("rgb.apply.device \(device.name)"))
+                .disabled(!canApply)
+                Button {
+                    Task { await apply(to: .all) }
+                } label: {
+                    HStack(spacing: Theme.Space.s) {
+                        if applyingTarget == RgbTarget.all {
+                            ProgressView()
+                        }
+                        Text("rgb.apply.all")
+                    }
+                    .frame(minHeight: Theme.Size.hit)
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(Theme.cyan)
+                .disabled(!canApply)
+                Text("rgb.saveAsProfile.allOnly")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                NeonButton(title: "rgb.apply", systemImage: "wand.and.stars", isLoading: applyingTarget != nil) {
+                    Task { await apply(to: .all) }
+                }
+                .disabled(!canApply)
+                Button {
+                    newName = ""
+                    linkTo = ""
+                    saving = true
+                } label: {
+                    Text("rgb.saveAsProfile")
+                        .frame(minHeight: Theme.Size.hit)
+                }
+                .foregroundStyle(Theme.cyan)
+                .disabled(!controller.can("rgb.profiles.upsert"))
+            }
+            if devices.isEmpty {
+                Text("rgb.empty.applyHint")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -210,14 +299,24 @@ struct RgbView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(devices) { device in
-                    HStack {
-                        Image(systemName: device.symbol).foregroundStyle(Theme.violet).frame(width: 24)
-                            .accessibilityHidden(true)
-                        Text(verbatim: device.name).font(.subheadline)
-                        Spacer()
-                        Text("rgb.leds \(device.leds)").font(.caption).foregroundStyle(Theme.textMuted)
+                    if offersTargetChoice, syncLock == nil {
+                        let selected = target.key == device.key
+                        Button {
+                            selectTarget(device.target)
+                            scrollRequest += 1
+                        } label: {
+                            deviceRow(device, selected: selected)
+                                .frame(minHeight: Theme.Size.hit)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint(Text("rgb.device.selectHint"))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    } else {
+                        deviceRow(device, selected: false)
+                            .accessibilityElement(children: .combine)
                     }
-                    .accessibilityElement(children: .combine)
                 }
                 Text("rgb.skydimo")
                     .font(.caption2)
@@ -273,24 +372,54 @@ struct RgbView: View {
         .presentationDetents([.medium])
     }
 
-    // MARK: - Derived
-
-    /// Device modes beyond the ones the agent handles itself (static colour, off, direct control).
-    private var deviceEffects: [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for device in devices {
-            for mode in device.modes where !["direct", "static", "off"].contains(mode.lowercased()) {
-                if seen.insert(mode.lowercased()).inserted {
-                    result.append(mode)
-                }
+    private func deviceRow(_ device: RgbDeviceInfo, selected: Bool) -> some View {
+        HStack {
+            Image(systemName: device.symbol).foregroundStyle(Theme.violet).frame(width: 24)
+                .accessibilityHidden(true)
+            Text(verbatim: device.name).font(.subheadline)
+            Spacer()
+            Text("rgb.leds \(device.leds)").font(.caption).foregroundStyle(Theme.textMuted)
+            if selected {
+                Image(systemName: "checkmark").foregroundStyle(Theme.cyan).accessibilityHidden(true)
             }
         }
-        return result
     }
 
-    private var look: [String: Any] {
-        ["color": color.hexString, "brightness": Int(brightness), "effect": effect]
+    // MARK: - Derived
+
+    private static let lookAnchor = "rgb.look"
+
+    private var rgbDevices: [RgbDevice] {
+        devices.map { RgbDevice(index: $0.id, name: $0.name, modes: $0.modes) }
+    }
+
+    private var offersTargetChoice: Bool { RgbTargeting.offersTargetChoice(rgbDevices) }
+
+    /// Device mode only with ≥ 2 devices; with 0–1 the screen works as "All".
+    private var deviceTarget: RgbDeviceInfo? {
+        guard offersTargetChoice, let key = target.key else { return nil }
+        return devices.first { $0.key == key }
+    }
+
+    /// Apply is possible unless a request runs, there are no devices or the PC is offline (Free disables the card).
+    private var canApply: Bool {
+        !busy && !devices.isEmpty && controller.state == .online
+    }
+
+    private var currentLook: RgbLook {
+        RgbLook(color: color.hexString, brightness: Int(brightness), effect: effect)
+    }
+
+    /// Picker text: the device name, with a number when several devices share it.
+    private func targetLabel(_ device: RgbDeviceInfo) -> String {
+        let same = devices.filter { $0.name == device.name }
+        guard same.count > 1, let position = same.firstIndex(where: { $0.id == device.id }) else { return device.name }
+        return String(localized: "rgb.target.duplicate \(device.name) \(position + 1)")
+    }
+
+    /// Device modes for the current target beyond the ones the agent handles itself (static colour, off, direct).
+    private var deviceEffects: [String] {
+        RgbTargeting.deviceEffects(for: deviceTarget == nil ? .all : target, devices: rgbDevices)
     }
 
     private func profileCaption(_ profile: RgbProfileInfo) -> String {
@@ -315,9 +444,16 @@ struct RgbView: View {
             loadError = nil
             devices = (result["devices"] as? [[String: Any]] ?? []).compactMap(RgbDeviceInfo.init)
             profiles = (result["profiles"] as? [[String: Any]] ?? []).compactMap(RgbProfileInfo.init)
-            if !deviceEffects.contains(effect), !["static", "off"].contains(effect) {
-                effect = "static"
+            let reconciled = RgbTargeting.reconcile(target, devices: rgbDevices)
+            if reconciled.lost {
+                target = .all
+                applyResult = nil
+                status = String(localized: "rgb.target.lost")
             }
+            if !offersTargetChoice {
+                target = .all
+            }
+            effect = RgbTargeting.effect(effect, for: target, devices: rgbDevices)
         } catch {
             rgb = nil
             loadError = message(error)
@@ -325,13 +461,57 @@ struct RgbView: View {
         loaded = true
     }
 
-    private func apply() async {
+    private func apply(to applyTarget: RgbTarget) async {
         busy = true
-        defer { busy = false }
+        applyingTarget = applyTarget
+        applyResult = nil
+        AccessibilityNotification.Announcement(String(localized: "rgb.applying")).post()
+        defer {
+            busy = false
+            applyingTarget = nil
+        }
+        let look = currentLook
+        let params = RgbTargeting.applyParams(color: look.color, brightness: look.brightness, effect: look.effect, target: applyTarget)
         do {
-            status = summary(try await controller.fetch("rgb.apply", payload: look))
+            let result = RgbApplyResult(result: try await controller.fetch("rgb.apply", payload: params))
+            status = nil
+            if let key = applyTarget.key {
+                lookMemory[key] = look
+            }
+            if reduceMotion {
+                applyResult = result
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) { applyResult = result }
+            }
+            AccessibilityNotification.Announcement(resultHeadline(result)).post()
         } catch {
             status = message(error)
+        }
+    }
+
+    /// Changes the target, remembering the look of the device left and restoring the one of the device chosen.
+    private func selectTarget(_ newTarget: RgbTarget) {
+        guard newTarget != target else { return }
+        if let key = target.key {
+            lookMemory[key] = currentLook
+        }
+        target = newTarget
+        if let key = newTarget.key, let saved = lookMemory[key] {
+            color = Color(hex: saved.color) ?? color
+            brightness = Double(saved.brightness)
+            effect = saved.effect
+        }
+        let fitted = RgbTargeting.effect(effect, for: newTarget, devices: rgbDevices)
+        effectReset = fitted != effect
+        effect = fitted
+        applyResult = nil
+    }
+
+    private func resultHeadline(_ result: RgbApplyResult) -> String {
+        switch result.outcome {
+        case .ok: String(localized: "rgb.result.ok \(result.applied) \(result.total)")
+        case .partial: String(localized: "rgb.result.partial \(result.applied) \(result.total)")
+        case .none: String(localized: "rgb.result.none")
         }
     }
 
@@ -361,7 +541,7 @@ struct RgbView: View {
             name = newName.trimmingCharacters(in: .whitespaces)
             id = Slug.make(name, taken: profiles.map(\.id) + controller.profiles.map(\.id))
         }
-        var profile = look
+        var profile = RgbTargeting.applyParams(color: color.hexString, brightness: Int(brightness), effect: effect, target: .all)
         profile["id"] = id
         profile["name"] = name
         do {
@@ -400,6 +580,72 @@ struct RgbView: View {
     }
 }
 
+/// Result of `rgb.apply` per device (ios-lighting.md, 2.4 and 3).
+private struct ApplyResultCard: View {
+    let result: RgbApplyResult
+
+    var body: some View {
+        let visible = result.visibleFailures(limit: 3)
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Label {
+                headline
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: icon).foregroundStyle(tint)
+            }
+            .font(.footnote)
+            ForEach(visible.shown, id: \.index) { item in
+                Group {
+                    if let error = item.error {
+                        Text("rgb.result.deviceError \(item.name) \(error)")
+                    } else {
+                        Text("rgb.result.deviceErrorUnknown \(item.name)")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if visible.more > 0 {
+                Text("rgb.result.more \(visible.more)")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .padding(Theme.Space.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var headline: some View {
+        switch result.outcome {
+        case .ok: Text("rgb.result.ok \(result.applied) \(result.total)")
+        case .partial: Text("rgb.result.partial \(result.applied) \(result.total)")
+        case .none: Text("rgb.result.none")
+        }
+    }
+
+    private var icon: String {
+        switch result.outcome {
+        case .ok: "checkmark.circle"
+        case .partial: "exclamationmark.triangle"
+        case .none: "xmark.octagon"
+        }
+    }
+
+    private var tint: Color {
+        switch result.outcome {
+        case .ok: Theme.Palette.stateSuccess
+        case .partial: Theme.Palette.stateWarning
+        case .none: Theme.Palette.stateDanger
+        }
+    }
+}
+
 struct RgbDeviceInfo: Identifiable {
     let id: Int
     let name: String
@@ -415,6 +661,9 @@ struct RgbDeviceInfo: Identifiable {
         leds = p["leds"] as? Int ?? 0
         modes = p["modes"] as? [String] ?? []
     }
+
+    var key: RgbDeviceKey { RgbDeviceKey(index: id, name: name) }
+    var target: RgbTarget { .device(index: id, name: name) }
 
     var symbol: String {
         switch type {
