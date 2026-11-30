@@ -29,6 +29,7 @@ public sealed class SetupWizardTests
         "SetupItemApp", "SetupItemFirewall", "SetupItemOpenRgb", "SetupItemPawnIo", "SetupItemStartMenu",
         "SetupUninstallTitle", "SetupRemove", "SetupUninstalling", "SetupUninstallDone", "SetupUninstallAfterRestart",
         "SetupUninstallPawnIoKept", "SetupUninstallFailed", "SetupUninstallBlocked", "SetupWelcomeStep",
+        "SetupLogTitle", "SetupLogLocation", "SetupCopyPath", "SetupLogUnavailable", "SetupSelfCheckFailed",
     ]);
 
     [Theory]
@@ -173,15 +174,26 @@ public sealed class SetupWizardTests
     }
 
     [Fact]
-    public void Log_opens_without_elevation_through_explorer_from_the_windows_folder()
+    public void Log_is_shown_in_a_built_in_viewer_without_starting_any_process()
     {
-        // The elevated installer never hands the log to ShellExecute (whatever program owns the file type would run as admin),
-        // and never starts a viewer itself (SETUP-SEC1 S-3: an elevated Notepad's Open dialog is an elevated Explorer).
+        // SETUP-SEC2 N-2: the elevated installer starts no outside program for the log (no ShellExecute, no Explorer, no
+        // Notepad); the log is shown in its own read-only window, read from the very file it writes.
         var sources = Directory.GetFiles(Path.Combine(WindowsFolder(), "Nexus.Setup"), "*.cs").Select(File.ReadAllText).ToList();
-        Assert.DoesNotContain(sources, s => s.Contains("UseShellExecute = true", StringComparison.Ordinal));
+        Assert.DoesNotContain(sources, s => s.Contains("UseShellExecute", StringComparison.Ordinal));
         Assert.DoesNotContain(sources, s => s.Contains("notepad.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(sources, s => s.Contains("explorer.exe", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(sources, s => s.Contains("Process.Start", StringComparison.Ordinal));
+        Assert.DoesNotContain(sources, s => s.Contains("ProcessStartInfo", StringComparison.Ordinal));
         var controls = File.ReadAllText(Path.Combine(WindowsFolder(), "Nexus.Setup", "WizardControls.cs"));
-        Assert.Contains("Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), \"explorer.exe\")", controls, StringComparison.Ordinal);
+        Assert.Contains("new LogViewerForm(path, text)", controls, StringComparison.Ordinal);
+        Assert.Contains("SetupLogFile.ReadBack(path, written)", controls, StringComparison.Ordinal);
+        var viewer = File.ReadAllText(Path.Combine(WindowsFolder(), "Nexus.Setup", "LogViewerForm.cs"));
+        Assert.Contains("ReadOnly = true", viewer, StringComparison.Ordinal);
+        Assert.Contains("Consolas", viewer, StringComparison.Ordinal);
+        Assert.Contains("Theme.Apply(this)", viewer, StringComparison.Ordinal);
+        Assert.Contains("Clipboard.SetText(path)", viewer, StringComparison.Ordinal);
+        var engine = File.ReadAllText(Path.Combine(WindowsFolder(), "Nexus.Setup.Engine", "SetupLogFile.cs"));
+        Assert.Contains("OpenForReadNoFollow(path)", engine, StringComparison.Ordinal);
     }
 
     [Fact]

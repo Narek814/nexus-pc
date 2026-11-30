@@ -70,6 +70,46 @@ internal static class SetupLogPolicy
         return CheckCommon(state, expectedPath, requireProtected: false);
     }
 
+    /// <summary>SETUP-SEC2 N-3: exactly a name <see cref="FallbackFolder"/> makes (NexusPC-Setup-&lt;32 lowercase hex&gt;).</summary>
+    public static bool IsFallbackFolderName(string? name) =>
+        name is not null && name.Length == FolderName.Length + 1 + 32
+        && name.StartsWith(FolderName + "-", StringComparison.Ordinal)
+        && name[(FolderName.Length + 1)..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    /// <summary>SETUP-SEC2 N-3: an old fallback folder may be removed only if it passes <see cref="CheckFolder"/> and is owned by Administrators.</summary>
+    public static string? CheckFallbackForRemoval(DataObjectState state, string expectedPath) =>
+        CheckFolder(state, expectedPath) ?? OwnedByAdministrators(state, expectedPath);
+
+    /// <summary>SETUP-SEC2 N-3: what may be deleted inside it: only a plain log file (one link, Administrators' own).</summary>
+    public static string? CheckFallbackFileForRemoval(DataObjectState state, string expectedPath)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (!string.Equals(Path.GetFileName(Strip(expectedPath)), FileName, StringComparison.OrdinalIgnoreCase))
+        {
+            return "unexpected entry: " + expectedPath;
+        }
+        return CheckFile(state, expectedPath) ?? OwnedByAdministrators(state, expectedPath);
+    }
+
+    /// <summary>SETUP-SEC2 N-2: log text for the read-only viewer: control characters other than tab and line breaks replaced.</summary>
+    public static string ForViewer(string text, bool truncated)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var clean = new System.Text.StringBuilder(text.Length + 8);
+        if (truncated)
+        {
+            clean.Append("…\r\n");
+        }
+        foreach (var c in text.ReplaceLineEndings("\r\n"))
+        {
+            clean.Append(char.IsControl(c) && c is not '\t' and not '\r' and not '\n' ? '�' : c);
+        }
+        return clean.ToString();
+    }
+
+    private static string? OwnedByAdministrators(DataObjectState state, string expectedPath) =>
+        state.OwnerSid == DataDirectoryPolicy.Administrators ? null : $"not owned by Administrators ({state.OwnerSid ?? "(none)"}): {expectedPath}";
+
     private static string? CheckCommon(DataObjectState state, string expectedPath, bool requireProtected)
     {
         if (state.FinalPath is null || !SamePath(state.FinalPath, expectedPath))

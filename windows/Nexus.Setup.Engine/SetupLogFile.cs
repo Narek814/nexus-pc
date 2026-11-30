@@ -78,6 +78,77 @@ internal static class SetupLogFile
         }
     }
 
+    /// <summary>
+    /// SETUP-SEC2 N-2: the text of the log this process writes, for the built-in viewer (no outside program is started).
+    /// The file is opened by <paramref name="path"/> without following links and must be the very file behind
+    /// <paramref name="written"/> (same volume and file id); otherwise <see cref="UnsafeInstallObjectException"/>.
+    /// At most the last <paramref name="maxBytes"/> bytes are read.
+    /// </summary>
+    public static string ReadBack(string path, FileStream written, int maxBytes = 4 * 1024 * 1024)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        written.Flush();
+        using var handle = ProtectedFileCreation.OpenForReadNoFollow(path)
+            ?? throw new UnsafeInstallObjectException("cannot open " + path);
+        if (!ImageIdentity.Same(ProtectedFileCreation.FileIdOf(handle), ProtectedFileCreation.FileIdOf(written.SafeFileHandle)))
+        {
+            throw new UnsafeInstallObjectException("not the log this installer writes: " + path);
+        }
+        using var read = new FileStream(handle, FileAccess.Read, 4096);
+        var start = Math.Max(0, read.Length - maxBytes);
+        read.Position = start;
+        using var reader = new StreamReader(read, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return SetupLogPolicy.ForViewer(reader.ReadToEnd(), truncated: start > 0);
+    }
+
+    /// <summary>
+    /// SETUP-SEC2 N-3: after a successful run, removes fallback log folders (%ProgramData%\NexusPC-Setup-&lt;32 hex&gt;) left by
+    /// earlier runs. Only a folder that is owned by Administrators and passes <see cref="SetupLogPolicy.CheckFolder"/> (opened
+    /// without following links) and holds nothing but plain log files is removed; anything else is left alone and logged.
+    /// <paramref name="currentFolder"/> (where this run writes) is never touched.
+    /// </summary>
+    public static void RemoveOldFallbacks(string programData, string currentFolder, TextWriter log)
+    {
+        IEnumerable<string> folders;
+        try
+        {
+            folders = Directory.EnumerateDirectories(programData, SetupLogPolicy.FolderName + "-*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false }).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        foreach (var folder in folders)
+        {
+            if (!SetupLogPolicy.IsFallbackFolderName(Path.GetFileName(folder))
+                || string.Equals(Path.TrimEndingDirectorySeparator(folder), Path.TrimEndingDirectorySeparator(currentFolder), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            try
+            {
+                var expected = new DataDirectoryFileSystem().ExpectedRootFinalPath(folder);
+                Check(folder, expected, SetupLogPolicy.CheckFallbackForRemoval);
+                // The folder is Administrators' and nobody else may write in it: its contents can no longer change under us.
+                var entries = Directory.EnumerateFileSystemEntries(folder, "*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = false }).ToList();
+                foreach (var entry in entries)
+                {
+                    Check(entry, Path.Join(expected, Path.GetFileName(entry)), SetupLogPolicy.CheckFallbackFileForRemoval);
+                }
+                foreach (var entry in entries)
+                {
+                    File.Delete(entry);
+                }
+                Directory.Delete(folder, recursive: false);
+                log.WriteLine("Old setup log folder removed: " + folder);
+            }
+            catch (Exception e) when (e is UnsafeInstallObjectException or DataAccessException or IOException or UnauthorizedAccessException)
+            {
+                log.WriteLine($"Old setup log folder left as is ({e.Message}): {folder}");
+            }
+        }
+    }
+
     private static void Check(string path, string expected, Func<DataObjectState, string, string?> policy)
     {
         try

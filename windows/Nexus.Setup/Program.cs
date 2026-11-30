@@ -37,7 +37,27 @@ internal static partial class Program
         // T6: every DLL this process loads by name comes from System32 only (not the Downloads folder next to the exe).
         _ = SetDefaultDllDirectories(LoadLibrarySearchSystem32);
         // S-2: hold the own exe (no delete/write sharing) for the whole run; the uninstaller copy is read from this handle.
-        using var self = SelfImage.OpenCurrent();
+        // N-1: refused (fail closed) when the held file is not the very file Windows started.
+        SelfImage self;
+        try
+        {
+            self = SelfImage.OpenCurrent();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            var text = SetupText.Get("SetupSelfCheckFailed");
+            if (AttachToParentConsole())
+            {
+                Console.WriteLine();
+                Console.WriteLine(text + " (" + ex.Message + ")");
+            }
+            else if (!args.Contains("--quiet", StringComparer.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(text, "NexusPC-Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            return 5;
+        }
+        using var held = self;
         SelfImage.Current = self;
         var options = SetupOptions.Parse(args);
         var launch = SetupPlan.LaunchFor(options);
@@ -56,8 +76,24 @@ internal static partial class Program
         }
 
         // S-1: protected folder, no reparse point followed (SetupLogFile); not the user's %TEMP%.
-        using var log = new StreamWriter(SetupLogFile.Open(ProgramData, out var logPath), Encoding.UTF8) { AutoFlush = true };
+        var logStream = SetupLogFile.Open(ProgramData, out var logPath);
+        using var log = new StreamWriter(logStream, Encoding.UTF8) { AutoFlush = true };
         LogPath = logPath;
+        LogStream = logStream;
+        var code = Run(launch, options, log);
+        if (code == 0)
+        {
+            // N-3: fallback log folders of earlier runs, only Administrators' own and checked; this run's folder stays.
+            SetupLogFile.RemoveOldFallbacks(ProgramData, Path.GetDirectoryName(logPath)!, log);
+        }
+        return code;
+    }
+
+    /// <summary>N-2: the open log, so the built-in viewer reads exactly this file (SetupLogFile.ReadBack).</summary>
+    internal static FileStream? LogStream { get; private set; }
+
+    private static int Run(SetupLaunch launch, SetupOptions options, StreamWriter log)
+    {
         if (launch == SetupLaunch.Console)
         {
             return RunInConsole(options, log);

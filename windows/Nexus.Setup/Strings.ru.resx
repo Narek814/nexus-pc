@@ -183,6 +183,21 @@
   <data name="SetupUninstallFailed" xml:space="preserve">
     <value>Nexus PC не удалось удалить полностью. Перезагрузите ПК и попробуйте ещё раз. Если повторяется — нажмите «Открыть журнал» и пришлите файл в поддержку.</value>
   </data>
+  <data name="SetupLogTitle" xml:space="preserve">
+    <value>Журнал установки</value>
+  </data>
+  <data name="SetupLogLocation" xml:space="preserve">
+    <value>Файл: {0}</value>
+  </data>
+  <data name="SetupCopyPath" xml:space="preserve">
+    <value>Копировать путь</value>
+  </data>
+  <data name="SetupLogUnavailable" xml:space="preserve">
+    <value>Журнал не удаётся показать здесь. Он находится по пути, указанному выше.</value>
+  </data>
+  <data name="SetupSelfCheckFailed" xml:space="preserve">
+    <value>Установщик Nexus PC не может запуститься: файл установщика изменился после запуска. Скачайте установщик заново и запустите его из папки.</value>
+  </data>
   <data name="SetupUninstallBlocked" xml:space="preserve">
     <value>Nexus PC не удалён: восстановление папки данных Nexus PC не завершено. Ничего не изменено. Инструкция: {SUPPORT_URL}.</value>
   </data>

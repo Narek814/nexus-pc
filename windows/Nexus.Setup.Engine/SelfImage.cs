@@ -10,7 +10,8 @@ namespace Nexus.Setup;
 /// FILE_SHARE_DELETE, no write sharing) and held until the process exits. While it is held nobody can rename, delete or
 /// overwrite the exe (in Downloads, writable by the non-elevated user), so the copy put in Program Files as the
 /// Settings → Apps uninstaller is read from this handle, never again by path. Opening it checks that the file behind the
-/// handle is the image Windows loaded: the PE headers of the loaded module (not relocated) must equal the file's first bytes.
+/// handle is the image Windows loaded: the same file (volume serial and file id, SETUP-SEC2 N-1), and, as an extra check,
+/// the PE headers of the loaded module (not relocated) equal the file's first bytes.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed class SelfImage : IDisposable
@@ -67,13 +68,14 @@ internal sealed class SelfImage : IDisposable
         return hash.GetHashAndReset();
     }
 
-    /// <summary>The PE headers of the module at <paramref name="moduleBase"/> equal the first bytes of the held file.</summary>
+    /// <summary>The module at <paramref name="moduleBase"/> was mapped from the held file, and its PE headers equal the file's first bytes.</summary>
     internal void CheckLoadedModule(IntPtr moduleBase)
     {
         if (moduleBase == IntPtr.Zero)
         {
             throw new InvalidOperationException("loaded image not found");
         }
+        CheckSameFile(moduleBase);
         var headerSize = SizeOfHeaders(moduleBase);
         var loaded = new byte[headerSize];
         Marshal.Copy(moduleBase, loaded, 0, headerSize);
@@ -100,6 +102,29 @@ internal sealed class SelfImage : IDisposable
         }
     }
 
+    /// <summary>
+    /// SETUP-SEC2 N-1: the held file is the very file Windows mapped as the image at <paramref name="moduleBase"/>: same
+    /// volume serial and 128-bit file id (FILE_ID_INFO). The mapped file is found by its NT name (K32GetMappedFileNameW) and
+    /// opened without following links. A file with the same headers (or the same contents) is not enough. Fails closed: if
+    /// the name or either id cannot be read, the installer refuses to run.
+    /// </summary>
+    private void CheckSameFile(IntPtr moduleBase)
+    {
+        var mapped = ProtectedFileCreation.MappedFileName(moduleBase);
+        if (!ImageIdentity.IsNtDevicePath(mapped))
+        {
+            throw new InvalidOperationException("cannot identify the installer file Windows started (mapped file name unknown)");
+        }
+        using var mappedHandle = ProtectedFileCreation.OpenNtPathForQuery(mapped!)
+            ?? throw new InvalidOperationException("cannot open the installer file Windows started");
+        var loaded = ProtectedFileCreation.FileIdOf(mappedHandle);
+        var held = ProtectedFileCreation.FileIdOf(_stream.SafeFileHandle);
+        if (!ImageIdentity.Same(held, loaded))
+        {
+            throw new InvalidOperationException("the installer file is not the one Windows started (file id differs)");
+        }
+    }
+
     private static int SizeOfHeaders(IntPtr moduleBase)
     {
         if (Marshal.ReadInt16(moduleBase) != 0x5A4D) // MZ
@@ -120,6 +145,20 @@ internal sealed class SelfImage : IDisposable
     }
 
     public void Dispose() => _stream.Dispose();
+}
+
+/// <summary>SETUP-SEC2 N-1: file identity decisions without Windows calls (tested on any OS).</summary>
+internal static class ImageIdentity
+{
+    /// <summary>An NT device name as K32GetMappedFileNameW returns it (\Device\...), with no relative parts.</summary>
+    internal static bool IsNtDevicePath(string? path) =>
+        path is not null && path.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase) && path.Length > 8
+        && !path.Contains('\0', StringComparison.Ordinal) && !path.Split('\\').Any(part => part is "." or "..");
+
+    /// <summary>Both known, same volume, same non-zero file id.</summary>
+    internal static bool Same((ulong Volume, byte[] FileId)? held, (ulong Volume, byte[] FileId)? loaded) =>
+        held is { } a && loaded is { } b && a.FileId is { Length: 16 } && b.FileId is { Length: 16 }
+        && a.Volume == b.Volume && a.FileId.AsSpan().SequenceEqual(b.FileId) && a.FileId.Any(x => x != 0);
 }
 
 /// <summary>SETUP-SEC1b: header comparison without Windows calls (tested on any OS).</summary>

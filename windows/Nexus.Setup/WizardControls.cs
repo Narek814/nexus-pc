@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.Versioning;
 
 namespace Nexus.Setup;
@@ -42,22 +41,25 @@ internal static class WizardControls
     };
 
     /// <summary>
-    /// S-3: the setup log through %WINDIR%\explorer.exe (absolute path, as the tray start): Explorer hands the file to the
-    /// person's own, non-elevated shell, so the program that shows it (and its Open dialog) runs with normal rights, never
-    /// as administrator. The log folder gives Users read access (<see cref="SetupLogPolicy.FolderSddl"/>).
+    /// SETUP-SEC2 N-2: the setup log in the installer's own read-only window (<see cref="LogViewerForm"/>). The elevated
+    /// installer starts no outside program for it. The text comes from the very file this process writes, opened without
+    /// following links (<see cref="SetupLogFile.ReadBack"/>); if that fails, the window shows the path and why not.
     /// </summary>
-    public static void OpenLog(TextWriter log)
+    public static void OpenLog(IWin32Window owner, TextWriter log)
     {
+        var path = Program.LogPath;
+        string text;
         try
         {
-            var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false };
-            start.ArgumentList.Add(Program.LogPath);
-            using var _ = Process.Start(start);
+            text = Program.LogStream is { } written ? SetupLogFile.ReadBack(path, written) : SetupText.Get("SetupLogUnavailable");
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (ex is UnsafeInstallObjectException or IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
-            Program.LogSafely(log, "Log viewer not started: " + ex.Message);
+            Program.LogSafely(log, "Log not shown: " + ex.Message);
+            text = SetupText.Get("SetupLogUnavailable");
         }
+        using var viewer = new LogViewerForm(path, text);
+        viewer.ShowDialog(owner);
     }
 
     /// <summary>The logo from the embedded NexusPC.ico (same file as the exe icon).</summary>

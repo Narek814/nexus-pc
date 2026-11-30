@@ -65,7 +65,7 @@ internal sealed class UninstallForm : Form
             }
         };
         _cancel.Click += (_, _) => Close();
-        _openLog.Click += (_, _) => WizardControls.OpenLog(_log);
+        _openLog.Click += (_, _) => WizardControls.OpenLog(this, _log);
 
         _openLog.Visible = false;
         _body.Controls.Add(WizardControls.Text(SetupText.Get("SetupUninstallConfirm"), 11f));

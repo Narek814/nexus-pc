@@ -101,7 +101,7 @@ internal sealed class WizardForm : Form
         _back.Click += (_, _) => Show(_page == Page.Contents ? Page.Licenses : Page.Welcome);
         _next.Click += (_, _) => Next();
         _cancel.Click += (_, _) => Close();
-        _openLog.Click += (_, _) => WizardControls.OpenLog(_log);
+        _openLog.Click += (_, _) => WizardControls.OpenLog(this, _log);
         _ui.StageChanged += ShowStage;
         _ui.AskNetworks = AskNetworks;
         Show(Page.Welcome);
