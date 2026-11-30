@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // A8a account notifications (docs/design/ios-account.md 2.9a, `account_events`). Read-only, own rows (RLS).
 // Events and PC names live in memory only; on disk there is one value per account: the newest `created_at` seen.
@@ -24,7 +25,7 @@ public struct AccountEvent: Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
     }
 
-    /// The PC name cleaned by `AccountPcName.sanitizedForDisplay`; `nil` when null or empty after cleaning
+    /// The PC name cleaned and cut to 64 scalars by `AccountPcName.truncatedForDisplay` (EV-4); `nil` when null or empty after cleaning
     /// (the screen then uses `events.rebound.titleUnnamed`).
     public var shownName: String? {
         guard let raw = pcDisplayName else { return nil }
@@ -32,7 +33,7 @@ public struct AccountEvent: Equatable, Sendable, Identifiable {
         scalars.append(contentsOf: raw.unicodeScalars.filter { !AccountPcName.isForbidden($0) })
         let cleaned = String(scalars)
         guard !cleaned.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        return AccountPcName.sanitizedForDisplay(raw)
+        return AccountPcName.truncatedForDisplay(raw)
     }
 
     /// PostgREST array (`id, kind, pc_display_name, created_at`). Unknown kinds and unreadable rows are skipped;
@@ -63,6 +64,19 @@ public struct AccountEvent: Equatable, Sendable, Identifiable {
         default: return nil
         }
         return AccountEvent(id: id, kind: kind, pcDisplayName: name, createdAt: createdAt)
+    }
+}
+
+extension AccountPcName {
+    /// EV-4: `sanitizedForDisplay`, then cut to `max` Unicode scalars; a cut name ends with "…" (counted in `max`).
+    public static func truncatedForDisplay(_ name: String, max: Int = maxScalars) -> String {
+        let cleaned = sanitizedForDisplay(name)
+        let scalars = cleaned.unicodeScalars
+        guard max > 0, scalars.count > max else { return cleaned }
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: scalars.prefix(max - 1))
+        view.append("\u{2026}")
+        return String(view)
     }
 }
 
@@ -119,7 +133,11 @@ public struct AccountEventsSeenStore {
         self.defaults = defaults
     }
 
-    static func key(_ accountId: String) -> String { prefix + accountId }
+    /// prefix + hex(SHA-256(sub, UTF-8)): the account id itself is not written to disk (EV-3).
+    static func key(_ accountId: String) -> String {
+        let digest = SHA256.hash(data: Data(accountId.utf8))
+        return prefix + digest.map { String(format: "%02x", $0) }.joined()
+    }
 
     public func mark(for accountId: String) -> Date? {
         guard !accountId.isEmpty, let value = defaults.object(forKey: Self.key(accountId)) as? Double else { return nil }

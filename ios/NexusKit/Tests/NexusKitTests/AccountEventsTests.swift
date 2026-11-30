@@ -131,6 +131,50 @@ final class AccountEventsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "other.setting"), "keep")
     }
 
+    func testStoreKeyHashesSubject() {
+        let sub = "3f2b8c1e-user-a"
+        let key = AccountEventsSeenStore.key(sub)
+        XCTAssertTrue(key.hasPrefix("account.events.seen."))
+        XCTAssertFalse(key.contains(sub), "sub itself is never a key")
+        XCTAssertEqual(key, AccountEventsSeenStore.key(sub), "deterministic")
+        XCTAssertNotEqual(key, AccountEventsSeenStore.key("user-b"))
+        let hex = key.dropFirst("account.events.seen.".count)
+        XCTAssertEqual(hex.count, 64)
+        XCTAssertTrue(hex.allSatisfy { "0123456789abcdef".contains($0) })
+        // SHA-256("abc")
+        XCTAssertEqual(AccountEventsSeenStore.key("abc"),
+                       "account.events.seen.ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+
+    func testClearAllRemovesHashedAndLegacyKeys() {
+        let store = AccountEventsSeenStore(defaults: defaults)
+        store.setMark(Date(), for: "user-a")
+        defaults.set(1.0, forKey: "account.events.seen.user-legacy")
+        defaults.set("keep", forKey: "other.setting")
+        store.clearAll()
+        XCTAssertTrue(defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix("account.events.seen.") }.isEmpty)
+        XCTAssertEqual(defaults.string(forKey: "other.setting"), "keep")
+    }
+
+    // MARK: Name length (EV-4)
+
+    func testTruncatedForDisplay() {
+        XCTAssertEqual(AccountPcName.truncatedForDisplay("Office PC"), "Office PC")
+        let exact = String(repeating: "a", count: 64)
+        XCTAssertEqual(AccountPcName.truncatedForDisplay(exact), exact)
+        let long = String(repeating: "b", count: 200)
+        let cut = AccountPcName.truncatedForDisplay(long)
+        XCTAssertEqual(cut.unicodeScalars.count, 64)
+        XCTAssertTrue(cut.hasSuffix("\u{2026}"))
+        XCTAssertEqual(AccountPcName.truncatedForDisplay("abcdef", max: 4), "abc\u{2026}")
+        // Cleaning comes first: forbidden scalars do not count.
+        let withControls = String(repeating: "\u{202E}", count: 100) + "PC"
+        XCTAssertEqual(AccountPcName.truncatedForDisplay(withControls), "PC")
+        XCTAssertEqual(AccountPcName.truncatedForDisplay("\u{200B}"), AccountPcName.placeholder)
+        let event = AccountEvent(id: "1", kind: .pcRebound, pcDisplayName: long, createdAt: Date())
+        XCTAssertEqual(event.shownName?.unicodeScalars.count, 64)
+    }
+
     func testSessionSubject() {
         func session(_ payload: [String: Any]) -> AccountSession {
             let body = Base64URL.encode(try! JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]))
