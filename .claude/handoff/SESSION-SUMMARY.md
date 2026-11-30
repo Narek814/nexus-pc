@@ -1,4 +1,13 @@
-# Сводка для новой сессии (2026-11-25)
+# Сводка для новой сессии
+
+## Старт новой сессии (точка остановки 2026-11-30, день)
+Рабочая ветка: claude/ecstatic-galileo-ocu7yc. PR Narek814/nexus-pc#11 — черновой, только для CI, НЕ сливать.
+Сделано и ПРИНЯТО: REL-BE-CI (PG17, секреты аккаунта в CI, backend-deploy.yml), W-ENT-KEY (ключ ent-2026-11 только в Debug-агенте), пробный вход ПК в облако (успешно), UX-REBIND, E6-ACC-2a (iOS «Войти на ПК»; QA + security). Подробно — E6-PLAN.md, разделы с 575 строки; план E6-ACC-2 — E6-ACC-2-PLAN.md.
+Облако: Supabase «Nexus PC» (uiaqkoqpubbudjnuhkvk) развёрнут, 7 функций, секреты; секреты GitHub NEXUS_ACCOUNT_URL/ANON_KEY + environment production (SUPABASE_ACCESS_TOKEN).
+На ПК владельца стоят Debug-агент и Debug-трей (Program Files; копии релиза — Agent.release/Tray.release). Ключи брать только через Get-Clipboard (чат маскирует).
+Дальше: E6-ACC-2b (ios-developer, блок — отчёт code-architect / E6-ACC-2-PLAN.md) → QA; ждут решения владельца: CodeField пробел/дефис, PCL-3 pc-login-reject; хвосты release-manager и backend-developer — E6-PLAN.md.
+Правила: коммит — после QA (push до QA ради CI разрешён); деплой/облако — только с «да»; ios.yml идёт и на PR #11.
+
 
 Рабочая ветка `claude/vigilant-gauss-za72xl` (утверждена владельцем). PR Narek814/nexus-pc#9 — черновик, НЕ сливать и не закрывать. PR Narek814/nexus-pc#10 — только для Windows CI, не сливать. Правила — `CLAUDE.md`, `.claude/AGENT_RULES.md`. К каждому вопросу давать рекомендацию.
 

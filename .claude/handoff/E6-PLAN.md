@@ -589,3 +589,9 @@ REL-BE-CI — ПРИНЯТО QA окончательно (82430d3: PG 17.12, SQL
 Уроки: (1) чат владельца маскирует длинные ключи при копировании (••••) — ключи брать через Get-Clipboard, не из текста; проверить, что секрет GitHub NEXUS_ACCOUNT_ANON_KEY не замаскирован (длина 208); (2) трей и агент — только self-contained; трей не из окна администратора.
 Хвосты: release-manager — явное «ok» сверки URL в ios.yml, сверка anon-ключа (длина) в iOS и installer, обновить actions (Node 20); backend-developer — run_sql_tests.sh:6 PG16→17, тест 56 права service_role; позже миграция perf (initplan ×6, 2 FK-индекса).
 Дальше: E6-ACC-2 (iOS: describe.rebind + подтверждение входа ПК по коду) — полный блок у code-architect → ios-developer → QA.
+
+### UX-REBIND — ПРИНЯТО (7bc5880). Решение владельца 2026-11-30: текст rebind с «получит уведомление» оставить; экран account_events (pc.rebound) в iOS — спроектировать и сделать в E6 до релиза.
+### E6-ACC-2a — ПРИНЯТО QA (6fab9cb + d84f9e3; CI 188 тестов, Debug/Release, Fake нет в Release). Security: без замечаний (Low/Info).
+Хвосты: PCL-1 Low — запретить редиректы URLSession для всех запросов аккаунта (ios-developer, + тест 302); PCL-2 Low — displayName: на iOS вырезать Cc/Cf + lineLimit (сервер уже фильтрует *_display_name_printable — сверить длину); PCL-3 Info — pc-login-reject («Это не мой ПК» гасит код) — НУЖНО РЕШЕНИЕ, изменение протокола (рек.: позже); PCL-4 Info — FakeAccountService тип в Release (экземпляр только Debug). QA: PcLoginModel без тестов (rateLimited отсчёт, retry, сброс ошибки); CodeField пробел vs дефис — НУЖНО РЕШЕНИЕ (рек.: дефис вместе с 2b).
+Ручная проверка на iPhone (Debug): 22222222/33333333/44444444/прочие; вставка с дефисом/NBSP; EN/RU, VoiceOver, AX5, офлайн; A1 при auth.required; живой вход с ПК.
+Дальше: E6-ACC-2b (блок в .claude/handoff/E6-ACC-2-PLAN.md + отчёт code-architect; ios-developer) → QA; экран account_events (ui-ux-designer → ios).
