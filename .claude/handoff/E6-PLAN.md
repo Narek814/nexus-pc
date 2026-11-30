@@ -627,3 +627,8 @@ Security: A-1 закрыт, A-2 внесён, A-3 (обновляет ли mfa/v
 Деплой: delete-account v3 через Supabase MCP (verify_jwt=false); v2 жила несколько минут с искажённой строкой в _shared/ratelimit.ts (лимит отвечал бы 500 вместо 429), исправлено в v3. Дымовой запрос из облачной сессии невозможен (прокси не пускает на supabase.co).
 Проверить на стенде/iPhone: удаление без TOTP → 200; с TOTP: пароль+TOTP → 200, только пароль → reauth.required; ответ /auth/v1/user без factors у пользователя без MFA.
 Дальше: Apple-reauth (BE+iOS, БЛОКЕР РЕЛИЗА, после Apple Developer Program).
+- 2026-11-30 владелец на iPhone (сборка ios.yml 46483561293): удаление без TOTP → OK, с TOTP (пароль + код) → OK. Деплой delete-account v3 подтверждён.
+
+### IOS-ICON + WIN-ICON — ПРИНЯТО QA (754a8c7, fe477c6)
+Логотип владельца: iOS AppIcon 1024 RGB (проверен на iPhone — ок); Windows NexusPC.ico (16..256) — ApplicationIcon трея и установщика, иконка трея из ресурса, серая без связи. Тесты 1341/1341.
+Проверить на Windows: иконки exe/ярлыка, трей цветной/серый на 100/150 %, иконки в заголовках окон (если стандартная — задать form.Icon явно).
