@@ -97,6 +97,8 @@ public enum AccountError: Error, Equatable, Sendable {
     case badRequest
     /// `pc.not_found`: the PC is not (or no longer) in this account (A8 rename / remove).
     case pcNotFound
+    /// `reauth.required`: the server wants a fresh sign-in (A9 delete); the password must be entered again.
+    case reauthRequired
 }
 
 /// Account operations. Every call may throw `AccountError`.
@@ -134,6 +136,10 @@ public protocol AccountService: Sendable {
     func unlinkPc(pcId: UUID) async throws
     /// A8a (`account_events`): the account's notifications, newest first, at most 50; unknown kinds dropped.
     func listEvents() async throws -> AccountEventList
+    /// A9 (`delete-account`, docs/API.md): a fresh sign-in with `password` (and `totpCode` when two-step
+    /// verification is on), then deletion right away. Without a needed code → `.totpRequired`, nothing deleted.
+    /// On success the account data on this iPhone is cleared; pairings with PCs and the device key are not touched.
+    func deleteAccount(password: String, totpCode: String?) async throws
 }
 
 public extension AccountService {

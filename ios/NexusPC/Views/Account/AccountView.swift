@@ -2,7 +2,7 @@ import NexusKit
 import SwiftUI
 
 /// A5 Account (docs/design/ios-account.md 2.6). The account email is shown only here.
-/// "Sign In on PC", "My Devices", "Pro" and "Delete Account" come with E6-ACC-2/3.
+/// Rows: "Sign In on PC", "My Devices", notifications, Security, "Nexus PC Pro" (A10), "Delete Account" (A9).
 struct AccountView: View {
     @Bindable var model: AccountModel
     @State private var confirmsSignOut = false
@@ -81,11 +81,23 @@ struct AccountView: View {
                 NavRow(title: "account.security.row", systemImage: "lock.shield")
             }
             .buttonStyle(PressableButtonStyle())
+            NavigationLink {
+                ProView(model: model)
+            } label: {
+                NavRow(title: "account.pro.row", systemImage: "star")
+            }
+            .buttonStyle(PressableButtonStyle())
             SecondaryButton(title: "account.signOut", systemImage: "rectangle.portrait.and.arrow.right",
                             isLoading: model.isSigningOut) {
                 confirmsSignOut = true
             }
             .padding(.top, Theme.Space.l)
+            NavigationLink {
+                DeleteAccountView(model: model)
+            } label: {
+                NavRow(title: "account.delete.row", systemImage: "trash")
+            }
+            .buttonStyle(PressableButtonStyle())
         } else if model.isOffline {
             ErrorCard(message: String(localized: "account.offline"), isRetrying: model.isLoadingAccount) {
                 Task { await model.refresh() }

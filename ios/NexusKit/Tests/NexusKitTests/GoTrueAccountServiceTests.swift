@@ -1136,6 +1136,192 @@ final class GoTrueAccountServiceTests: XCTestCase {
         installRedirect()
         await assertNotFollowed { _ = try await self.service(self.signedInStore()).listEvents() }
     }
+
+    // MARK: A9 delete-account (fresh re-sign-in, then deletion)
+
+    /// Fresh-session JWT: deterministic (sorted keys) and different from the stored one (`sid`).
+    private static func freshJwt(aal: String) -> String {
+        let claims = ["aal": aal, "sid": "fresh", "sub": "u"]
+        let payload = Base64URL.encode(try! JSONSerialization.data(withJSONObject: claims, options: [.sortedKeys]))
+        return "eyJhbGciOiJIUzI1NiJ9.\(payload).sig"
+    }
+
+    private func freshToken(aal: String = "aal1") -> [String: Any] {
+        ["access_token": Self.freshJwt(aal: aal), "refresh_token": "fresh-refresh-\(aal)", "token_type": "bearer",
+         "expires_in": 3600, "expires_at": now.timeIntervalSince1970 + 3600]
+    }
+
+    private func deleteStub(user: [String: Any]? = nil, grant: StubURLProtocol.Reply? = nil,
+                            delete: StubURLProtocol.Reply = .json(200, [String: Any]())) {
+        let user = user ?? self.user()
+        let grant = grant ?? .json(200, freshToken())
+        let aal2 = freshToken(aal: "aal2")
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            case ("POST", "/auth/v1/token"): return grant
+            case ("POST", "/auth/v1/factors/factor-1/challenge"): return .json(200, ["id": "challenge-1"])
+            case ("POST", "/auth/v1/factors/factor-1/verify"):
+                return request.json?["code"] as? String == "123456" ? .json(200, aal2) : self.error(422, "mfa_verification_failed")
+            case ("POST", "/auth/v1/logout"): return .json(204, [String: Any]())
+            case ("POST", "/functions/v1/delete-account"): return delete
+            default: return self.error(404)
+            }
+        }
+    }
+
+    private var requestLine: [String] { StubURLProtocol.requests.map { "\($0.method) \($0.path)" } }
+
+    func testDeleteAccountReauthThenDeleteOrder() async throws {
+        let store = signedInStore()
+        deleteStub()
+        try await service(store).deleteAccount(password: password, totpCode: nil)
+        XCTAssertEqual(requestLine, ["GET /auth/v1/user", "POST /auth/v1/token", "POST /functions/v1/delete-account"])
+        let requests = StubURLProtocol.requests
+        XCTAssertEqual(requests[1].query["grant_type"], "password")
+        XCTAssertEqual(requests[1].json?["email"] as? String, email)
+        XCTAssertEqual(requests[1].json?["password"] as? String, password)
+        XCTAssertEqual(requests[2].json?.isEmpty, true, "body is {}")
+        assertCommonHeaders(requests[2], bearer: Self.freshJwt(aal: "aal1"))
+    }
+
+    func testDeleteAccountUsesFreshTokenNotStored() async throws {
+        let store = signedInStore()
+        let stored = try XCTUnwrap(store.loadSession()?.accessToken)
+        deleteStub()
+        try await service(store).deleteAccount(password: password, totpCode: nil)
+        let delete = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(delete.path, "/functions/v1/delete-account")
+        XCTAssertNotEqual(delete.headers["Authorization"], "Bearer \(stored)")
+        XCTAssertEqual(delete.headers["Authorization"], "Bearer \(Self.freshJwt(aal: "aal1"))")
+        assertCommonHeaders(StubURLProtocol.requests[0], bearer: stored)
+    }
+
+    func testDeleteAccountReauthRequiredMapsAndKeepsSession() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        deleteStub(delete: .json(401, ["error": "reauth.required"]))
+        await assertThrows(.reauthRequired) { try await self.service(store).deleteAccount(password: self.password, totpCode: nil) }
+        XCTAssertEqual(store.loadSession(), before, "the stored session stays")
+        let logout = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(logout.path, "/auth/v1/logout")
+        XCTAssertEqual(logout.query["scope"], "local")
+        assertCommonHeaders(logout, bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertEqual(StubURLProtocol.requests.filter { $0.path == "/functions/v1/delete-account" }.count, 1, "no retry")
+    }
+
+    func testDeleteAccountTotpRequiredWithoutCode() async throws {
+        let store = signedInStore(aal: "aal2")
+        let before = store.loadSession()
+        deleteStub(user: user(totp: "verified"))
+        await assertThrows(.totpRequired) { try await self.service(store).deleteAccount(password: self.password, totpCode: nil) }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path.hasPrefix("/functions/") }, "delete is not called")
+        let logout = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(logout.path, "/auth/v1/logout")
+        XCTAssertEqual(logout.query["scope"], "local")
+        assertCommonHeaders(logout, bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertEqual(store.loadSession(), before)
+    }
+
+    func testDeleteAccountWithTotpUsesAal2Token() async throws {
+        let store = signedInStore(aal: "aal2")
+        deleteStub(user: user(totp: "verified"))
+        try await service(store).deleteAccount(password: password, totpCode: "123456")
+        XCTAssertEqual(requestLine, ["GET /auth/v1/user", "POST /auth/v1/token",
+                                     "POST /auth/v1/factors/factor-1/challenge", "POST /auth/v1/factors/factor-1/verify",
+                                     "POST /functions/v1/delete-account"])
+        let requests = StubURLProtocol.requests
+        assertCommonHeaders(requests[2], bearer: Self.freshJwt(aal: "aal1"))
+        assertCommonHeaders(requests[3], bearer: Self.freshJwt(aal: "aal1"))
+        assertCommonHeaders(requests[4], bearer: Self.freshJwt(aal: "aal2"))
+        XCTAssertNil(store.loadSession())
+
+        // Wrong code: .totpInvalid, nothing deleted, the stored session stays.
+        let other = signedInStore(aal: "aal2")
+        deleteStub(user: user(totp: "verified"))
+        await assertThrows(.totpInvalid) { try await self.service(other).deleteAccount(password: self.password, totpCode: "000000") }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path.hasPrefix("/functions/") })
+        XCTAssertNotNil(other.loadSession())
+    }
+
+    func testDeleteAccountWrongPasswordNoDelete() async {
+        let store = signedInStore()
+        deleteStub(grant: error(400, "invalid_credentials"))
+        await assertThrows(.credentials) { try await self.service(store).deleteAccount(password: "wrong", totpCode: nil) }
+        XCTAssertEqual(requestLine, ["GET /auth/v1/user", "POST /auth/v1/token"])
+        XCTAssertNotNil(store.loadSession())
+    }
+
+    func testDeleteAccountWipesLocalOnSuccess() async throws {
+        let store = signedInStore()
+        try store.saveSnapshot(CachedAccountSnapshot(AccountSnapshot(email: email, signInMethod: .password, plan: .free,
+                                                                     totpEnabled: false, fetchedAt: now)))
+        deleteStub()
+        let service = service(store)
+        try await service.deleteAccount(password: password, totpCode: nil)
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems()["pc.paired"], Data("pc".utf8), "paired PCs are not touched")
+        XCTAssertEqual(store.snapshotItems()["device.identity"], Data("key".utf8), "device key is not touched")
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/auth/v1/logout" })
+        let current = try await service.currentAccount()
+        XCTAssertNil(current)
+    }
+
+    func testDeleteAccountRateLimitedRetryAfter() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        deleteStub(delete: .json(429, ["error": "rate.limited", "retryAfter": 1200]))
+        await assertThrows(.rateLimited(retryAfter: 1200)) {
+            try await self.service(store).deleteAccount(password: self.password, totpCode: nil)
+        }
+        XCTAssertEqual(store.loadSession(), before)
+        XCTAssertEqual(StubURLProtocol.requests.last?.path, "/auth/v1/logout")
+    }
+
+    func testDeleteAccountInternalThenRetrySucceeds() async throws {
+        let store = signedInStore()
+        let service = service(store)
+        deleteStub(delete: .json(500, ["error": "internal"]))
+        await assertThrows(.internal) { try await service.deleteAccount(password: self.password, totpCode: nil) }
+        XCTAssertNotNil(store.loadSession())
+        XCTAssertEqual(StubURLProtocol.requests.filter { $0.path == "/functions/v1/delete-account" }.count, 1, "no automatic retry")
+        XCTAssertEqual(StubURLProtocol.requests.last?.path, "/auth/v1/logout")
+
+        deleteStub()
+        try await service.deleteAccount(password: password, totpCode: nil)
+        XCTAssertEqual(requestLine, ["GET /auth/v1/user", "POST /auth/v1/token", "POST /functions/v1/delete-account"])
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testDeleteAccountOtherErrors() async {
+        for (reply, expected) in [(StubURLProtocol.Reply.json(400, ["error": "bad.request"]), AccountError.badRequest),
+                                  (.failure(.notConnectedToInternet), .offline)] {
+            let store = signedInStore()
+            deleteStub(delete: reply)
+            await assertThrows(expected) { try await self.service(store).deleteAccount(password: self.password, totpCode: nil) }
+            XCTAssertNotNil(store.loadSession())
+        }
+        let store = signedInStore()
+        deleteStub(delete: .json(401, ["error": "auth.required"]))
+        await assertThrows(.authRequired) { try await self.service(store).deleteAccount(password: self.password, totpCode: nil) }
+        XCTAssertNil(store.loadSession())
+        XCTAssertEqual(store.snapshotItems()["pc.paired"], Data("pc".utf8))
+    }
+
+    func testDeleteAccountWithoutSessionSendsNothing() async {
+        deleteStub()
+        await assertThrows(.authRequired) {
+            try await self.service(MemoryAccountSessionStore(items: self.paired)).deleteAccount(password: self.password, totpCode: nil)
+        }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testFunctionErrorMapsReauthRequired() {
+        XCTAssertEqual(GoTrueAccountService.functionError(status: 401, body: Data(#"{"error":"reauth.required"}"#.utf8),
+                                                          retryAfterHeader: nil), .reauthRequired)
+        XCTAssertEqual(GoTrueAccountService.functionError(status: 403, body: Data(#"{"error":"reauth.required"}"#.utf8),
+                                                          retryAfterHeader: nil), .reauthRequired)
+    }
 }
 
 /// Mutable values shared with @Sendable stub handlers.

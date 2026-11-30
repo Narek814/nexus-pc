@@ -456,9 +456,84 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         }
     }
 
+    // MARK: - A9 Delete account (delete-account, docs/API.md)
+    // Password, TOTP code, JWT and email are never logged. No automatic retries. The fresh session is never stored.
+
+    public func deleteAccount(password: String, totpCode: String?) async throws {
+        let session = try await validSession() // no session → .authRequired, nothing is sent
+        let email: String
+        let factorId: String?
+        do {
+            let user = try await fetchUser(token: session.accessToken)
+            guard let value = user.email else { throw AccountError.internal }
+            email = value
+            // Same account as the fresh session: its factors decide whether a TOTP code is needed, so no extra
+            // request sits between the re-sign-in and delete-account.
+            factorId = user.verifiedTotpId
+        } catch {
+            throw userCallError(error)
+        }
+        var fresh: AccountSession
+        do {
+            fresh = try await passwordGrant(email: email, password: password)
+        } catch let failure as HTTPFailure {
+            throw Self.signInError(failure) // wrong password → .credentials, nothing deleted
+        } catch {
+            throw Self.accountError(for: error, userCall: false)
+        }
+        if let factorId, fresh.assuranceLevel != "aal2" {
+            guard let totpCode else {
+                await endFreshSession(fresh)
+                throw AccountError.totpRequired
+            }
+            let aal1 = fresh
+            do {
+                fresh = try await challengeAndVerify(factorId: factorId, code: totpCode, token: aal1.accessToken,
+                                                     isFreshSession: true)
+            } catch {
+                await endFreshSession(aal1)
+                throw error
+            }
+        }
+        // Straight to deletion: no other request between the re-sign-in and delete-account (freshness 300 s).
+        do {
+            _ = try await postFunction("delete-account", body: [:], token: fresh.accessToken)
+        } catch {
+            await endFreshSession(fresh)
+            let mapped = Self.accountError(for: error, userCall: true)
+            switch mapped {
+            case .authRequired:
+                wipeLocal()
+                throw mapped
+            case .reauthRequired, .rateLimited, .internal, .badRequest, .offline:
+                throw mapped // the stored session stays
+            default:
+                throw AccountError.internal
+            }
+        }
+        wipeLocal() // account data only: pairings, the Secure Enclave key and the PC cache are not touched
+    }
+
+    /// Ends a session made only for a check (never stored). Failures are ignored.
+    private func endFreshSession(_ session: AccountSession) async {
+        _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "local")],
+                            token: session.accessToken)
+    }
+
     /// POST to an account function with the stored session. Redirects are not followed (PCL-1).
     private func callFunction(_ function: String, body: [String: String]) async throws -> Data {
         let session = try await validSession() // no session → .authRequired, nothing is sent
+        do {
+            return try await postFunction(function, body: body, token: session.accessToken)
+        } catch AccountError.authRequired {
+            wipeLocal()
+            throw AccountError.authRequired
+        }
+    }
+
+    /// POST to an account function with an explicit token; throws `AccountError` only and never touches the
+    /// stored session. No retries; redirects are not followed (PCL-1).
+    private func postFunction(_ function: String, body: [String: String], token: String) async throws -> Data {
         let url = config.projectURL.appendingPathComponent("functions").appendingPathComponent("v1")
             .appendingPathComponent(function)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData,
@@ -466,10 +541,14 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         request.httpMethod = Method.post.rawValue
         request.httpShouldHandleCookies = false
         request.setValue(config.anonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        } catch {
+            throw AccountError.internal
+        }
         let result: (Data, URLResponse)
         do {
             result = try await urlSession.data(for: request, delegate: NoRedirectDelegate.shared)
@@ -479,10 +558,8 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         let (data, response) = result
         guard let http = response as? HTTPURLResponse else { throw AccountError.internal }
         if (200..<300).contains(http.statusCode) { return data }
-        let mapped = Self.functionError(status: http.statusCode, body: data,
-                                        retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
-        if mapped == .authRequired { wipeLocal() }
-        throw mapped
+        throw Self.functionError(status: http.statusCode, body: data,
+                                 retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
     }
 
     /// Account functions answer `{"error":"<code>"}`; the code decides, the HTTP status is secondary.
@@ -495,6 +572,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         case "auth.required": return .authRequired
         case "bad.request": return .badRequest
         case "pc.not_found": return .pcNotFound
+        case "reauth.required": return .reauthRequired
         case "rate.limited":
             let fromBody: Int? = (object?["retryAfter"] as? NSNumber).flatMap { number in
                 CFGetTypeID(number) == CFBooleanGetTypeID() ? nil : max(0, min(number.intValue, 3600))
@@ -686,10 +764,12 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
 
     /// `isRecovery`: the token is a reset-link session, not the stored one; a 401/403 then drops only `recovery`
     /// and never wipes the session stored on this iPhone (it may belong to another account).
-    private func challengeAndVerify(factorId: String, code: String, token: String,
-                                    isRecovery: Bool = false) async throws -> AccountSession {
+    /// `isFreshSession`: the token is a delete-account re-sign-in session; a 401/403 never wipes the stored one.
+    private func challengeAndVerify(factorId: String, code: String, token: String, isRecovery: Bool = false,
+                                    isFreshSession: Bool = false) async throws -> AccountSession {
         func sessionError(_ error: Error) -> AccountError {
-            isRecovery ? recoveryError(error) : userCallError(error)
+            if isFreshSession { return Self.accountError(for: error, userCall: false) }
+            return isRecovery ? recoveryError(error) : userCallError(error)
         }
         do {
             let (challengeData, _) = try await send(.post, auth: "factors/\(factorId)/challenge", body: [:], token: token)

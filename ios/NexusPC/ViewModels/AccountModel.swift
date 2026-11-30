@@ -1,3 +1,4 @@
+import Accessibility
 import AuthenticationServices
 import Foundation
 import NexusKit
@@ -122,6 +123,23 @@ final class AccountModel {
     var securityCode = ""
     private(set) var securityCodeError: LocalizedStringResource?
     private(set) var totpEnabledJustNow = false
+
+    // MARK: A9 Delete account
+    enum DeleteStep: Equatable { case overview, reauth }
+    private(set) var deleteStep: DeleteStep = .overview
+    var deletePassword = ""
+    var deleteTotpCode = ""
+    /// The server asked for a TOTP code during the re-sign-in.
+    private(set) var deleteNeedsTotp = false
+    private(set) var deleteError: LocalizedStringResource?
+    /// Error next to the code field (`.totpInvalid`).
+    private(set) var deleteTotpError: LocalizedStringResource?
+    /// `.internal`: "Try Again" sends the same password again (deletion is safe to repeat).
+    private(set) var deleteCanRetry = false
+    private(set) var isDeleteOffline = false
+    private(set) var isDeleting = false
+    /// Deletion finished; the view closes itself.
+    private(set) var accountDeleted = false
 
     /// A8a notifications and the A5 badge (memory cache for the app run).
     let events: AccountEventsModel
@@ -673,6 +691,124 @@ final class AccountModel {
         }
     }
 
+    // MARK: - A9 Delete account
+
+    /// The A9 code field is shown when the server asked for it or the account is known to have 2FA on.
+    var deleteShowsTotp: Bool { deleteNeedsTotp || (snapshot?.totpEnabled ?? false) }
+
+    var canDelete: Bool {
+        guard !isDeleting, !isRateLimited, !isDeleteOffline, !isOffline, !isAppleUser, !deletePassword.isEmpty else {
+            return false
+        }
+        return !deleteShowsTotp || AccountForms.normalizeTotp(deleteTotpCode) != nil
+    }
+
+    /// Opening A9: step 1, empty fields.
+    func beginDelete() {
+        deleteStep = .overview
+        deletePassword = ""
+        deleteTotpCode = ""
+        deleteNeedsTotp = false
+        accountDeleted = false
+        clearDeleteErrors()
+    }
+
+    func continueDelete() {
+        clearDeleteErrors()
+        deleteStep = .reauth
+    }
+
+    /// Leaving A9: nothing typed is kept.
+    func cancelDelete() {
+        beginDelete()
+    }
+
+    func deleteTotpChanged() {
+        let digits = AccountForms.totpDigits(deleteTotpCode)
+        if digits != deleteTotpCode { deleteTotpCode = digits }
+    }
+
+    /// Re-sign-in and deletion in one call (the service deletes right after the re-sign-in).
+    func deleteAccount() async {
+        guard canDelete else { return }
+        var code: String?
+        if deleteShowsTotp {
+            guard let normalized = AccountForms.normalizeTotp(deleteTotpCode) else { return }
+            code = normalized
+        }
+        clearDeleteErrors()
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await service.deleteAccount(password: deletePassword, totpCode: code)
+        } catch let error as AccountError {
+            handleDeleteError(error)
+            return
+        } catch {
+            handleDeleteError(.internal)
+            return
+        }
+        // Same path as sign-out; pairings with PCs are not touched.
+        deletePassword = ""
+        deleteTotpCode = ""
+        deleteNeedsTotp = false
+        clearAccountState()
+        events.forget()
+        snapshot = nil
+        hasLoaded = true
+        accountDeleted = true
+        deleteStep = .reauth
+        AccessibilityNotification.Announcement(String(localized: "account.delete.done")).post()
+    }
+
+    /// "Try Again" after `.internal` or offline: the same password, a new code.
+    func retryDelete() async {
+        isDeleteOffline = false
+        await deleteAccount()
+    }
+
+    private func handleDeleteError(_ error: AccountError) {
+        switch error {
+        case .totpRequired:
+            deleteNeedsTotp = true // the password stays
+            deleteTotpCode = ""
+        case .totpInvalid:
+            deleteNeedsTotp = true
+            deleteTotpCode = ""
+            deleteTotpError = "account.error.totpInvalid"
+        case .reauthRequired:
+            deletePassword = ""
+            deleteTotpCode = ""
+            deleteError = "account.error.reauthRequired"
+        case .credentials:
+            deleteError = "account.error.credentials"
+        case .rateLimited:
+            deleteError = "error.rateLimited"
+            applyRateLimit(error)
+        case .internal:
+            deleteTotpCode = ""
+            deleteError = "account.delete.failed"
+            deleteCanRetry = true
+        case .authRequired:
+            deletePassword = ""
+            deleteTotpCode = ""
+            deleteError = "account.error.authRequired"
+            clearAccountState()
+        case .offline:
+            isDeleteOffline = true
+            deleteError = "account.offline"
+        default:
+            deleteError = Self.message(for: error)
+        }
+    }
+
+    private func clearDeleteErrors() {
+        deleteError = nil
+        deleteTotpError = nil
+        deleteCanRetry = false
+        isDeleteOffline = false
+    }
+
     // MARK: - Errors
 
     /// Neutral texts (ios-account.md 2.2, error-texts.md section 4). `nil` → nothing is shown.
@@ -695,6 +831,7 @@ final class AccountModel {
         case .pcsLimit: return "account.error.pcsLimit"
         case .badRequest: return "account.error.badRequest"
         case .pcNotFound: return "account.error.pcNotFound"
+        case .reauthRequired: return "account.error.reauthRequired"
         }
     }
 

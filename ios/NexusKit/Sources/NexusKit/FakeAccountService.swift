@@ -28,7 +28,24 @@ public actor FakeAccountService: AccountService {
         case eventsMany
         /// A8a: one `pc.rebound` plus kinds the app does not know (they must not show).
         case eventsUnknownKind
+        /// A9: deletion succeeds (`success` deletes too).
+        case deleteSuccess
+        /// A9: the server wants a fresh sign-in (`reauth.required`).
+        case deleteReauthRequired
+        /// A9: `rate.limited` from delete-account.
+        case deleteRateLimited
+        /// A9: the first delete → `.internal`, the next one succeeds.
+        case deleteInternal
+        /// A9: two-step verification on: no code → `.totpRequired`, `deleteTotpCode` → success.
+        case deleteNeedsTotp
     }
+
+    /// The only code `deleteNeedsTotp` accepts.
+    public static let deleteTotpCode = "123456"
+
+    /// A9 steps in call order (`reauth`, `totp`, `delete`), for tests. No secrets are recorded.
+    public private(set) var deleteSteps: [String] = []
+    private var deleteAttempts = 0
 
     /// Placeholder account id for the A8a "seen" mark in Debug.
     public static let sampleAccountId = "00000000-0000-4000-8000-00000000fa4e"
@@ -294,6 +311,31 @@ public actor FakeAccountService: AccountService {
         }
         let data = try JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
         return AccountEventList(accountId: Self.sampleAccountId, events: try AccountEvent.parseList(data))
+    }
+
+    // MARK: A9 Delete account
+
+    public func deleteAccount(password: String, totpCode: String?) async throws {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        deleteSteps.append("reauth")
+        if scenario == .credentials || password.isEmpty { throw AccountError.credentials }
+        if scenario == .deleteNeedsTotp {
+            guard let totpCode else { throw AccountError.totpRequired }
+            deleteSteps.append("totp")
+            guard AccountForms.normalizeTotp(totpCode) == Self.deleteTotpCode else { throw AccountError.totpInvalid }
+        }
+        deleteSteps.append("delete")
+        deleteAttempts += 1
+        switch scenario {
+        case .deleteReauthRequired: throw AccountError.reauthRequired
+        case .deleteRateLimited: throw AccountError.rateLimited(retryAfter: Self.rateLimitRetryAfter)
+        case .deleteInternal where deleteAttempts == 1: throw AccountError.internal
+        default: break
+        }
+        account = nil
+        pendingEmail = nil
+        pcs = nil
     }
 
     private func currentPcs() -> [AccountPc] {

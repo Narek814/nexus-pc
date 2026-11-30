@@ -178,6 +178,56 @@ final class FakeAccountServiceTests: XCTestCase {
         await assertThrows(.offline) { _ = try await self.fake(.offline, signedIn: self.signedInSnapshot).listEvents() }
         await assertThrows(.authRequired) { _ = try await self.fake(.success).listEvents() }
     }
+
+    // MARK: A9 delete
+
+    func testDeleteSuccessSignsOut() async throws {
+        for scenario in [FakeAccountService.Scenario.success, .deleteSuccess] {
+            let service = fake(scenario, signedIn: signedInSnapshot)
+            try await service.deleteAccount(password: password, totpCode: nil)
+            let steps = await service.deleteSteps
+            XCTAssertEqual(steps, ["reauth", "delete"])
+            let after = try await service.currentAccount()
+            XCTAssertNil(after)
+        }
+    }
+
+    func testDeleteErrorsKeepAccount() async throws {
+        let reauth = fake(.deleteReauthRequired, signedIn: signedInSnapshot)
+        await assertThrows(.reauthRequired) { try await reauth.deleteAccount(password: self.password, totpCode: nil) }
+        let still = try await reauth.currentAccount()
+        XCTAssertNotNil(still)
+        let limited = fake(.deleteRateLimited, signedIn: signedInSnapshot)
+        await assertThrows(.rateLimited(retryAfter: FakeAccountService.rateLimitRetryAfter)) {
+            try await limited.deleteAccount(password: self.password, totpCode: nil)
+        }
+        await assertThrows(.offline) {
+            try await self.fake(.offline, signedIn: self.signedInSnapshot).deleteAccount(password: self.password, totpCode: nil)
+        }
+        await assertThrows(.credentials) {
+            try await self.fake(.credentials, signedIn: self.signedInSnapshot).deleteAccount(password: "wrong", totpCode: nil)
+        }
+        await assertThrows(.authRequired) { try await self.fake(.success).deleteAccount(password: self.password, totpCode: nil) }
+    }
+
+    func testDeleteInternalThenRetrySucceeds() async throws {
+        let service = fake(.deleteInternal, signedIn: signedInSnapshot)
+        await assertThrows(.internal) { try await service.deleteAccount(password: self.password, totpCode: nil) }
+        try await service.deleteAccount(password: password, totpCode: nil)
+        let steps = await service.deleteSteps
+        XCTAssertEqual(steps, ["reauth", "delete", "reauth", "delete"])
+        let after = try await service.currentAccount()
+        XCTAssertNil(after)
+    }
+
+    func testDeleteNeedsTotp() async throws {
+        let service = fake(.deleteNeedsTotp, signedIn: signedInSnapshot)
+        await assertThrows(.totpRequired) { try await service.deleteAccount(password: self.password, totpCode: nil) }
+        await assertThrows(.totpInvalid) { try await service.deleteAccount(password: self.password, totpCode: "000000") }
+        try await service.deleteAccount(password: password, totpCode: FakeAccountService.deleteTotpCode)
+        let steps = await service.deleteSteps
+        XCTAssertEqual(steps, ["reauth", "reauth", "totp", "reauth", "totp", "delete"], "no delete without a valid code")
+    }
 }
 
 extension FakeAccountServiceTests {
