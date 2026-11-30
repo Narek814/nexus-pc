@@ -14,3 +14,7 @@
 1. Текст и правило rebind (ui-ux-designer правит ios-account.md 2.8 + таблицу/раздел 7 про pcs.limit). Рек.: да, до 2a.
 2. Deep link/QR кода входа ПК — рек.: не делать в E6-ACC-2.
 3. Живые тесты iOS против облака — пока только заглушки + ручная проверка владельцем.
+
+## E6-ACC-2b — блок восстановлен code-architect (2026-11-30, сессия claude/sweet-bardeen-169fay)
+Полный текст «Задание»/«Передача в QA» — в отчёте этой сессии; ключевое: listPcs (GET my_pcs, order added_at.asc), renamePc (PATCH только display_name, [] → pcNotFound, 23514 → badRequest, ≤64 unicodeScalars без Cc/Cf/Zl/Zp), unlinkPc (POST pc-unlink {pcId lowercase}); PCL-1 (data(for:delegate:) без редиректов + тест 302 auth/rest/functions); PCL-2 (AccountPcName.sanitizedForDisplay, lineLimit(2)); RetryCountdown + тесты PcLoginFlow; MyDevicesModel/MyDevicesView, NavRow на ThisPCView без изменений; пункт 9 (дефис) — условный.
+НУЖНО РЕШЕНИЕ: ThisPCView переиспользовать vs перенос (рек.: переиспользовать, ui-ux-designer правит ios-account.md 2.9); сопоставление только по pcId (рек.: да); дефис (рек.: да); порядок списка added_at asc (рек.: да); pc-login-reject — позже.
