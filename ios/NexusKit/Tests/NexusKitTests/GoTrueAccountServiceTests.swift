@@ -16,7 +16,7 @@ final class GoTrueAccountServiceTests: XCTestCase {
     }
 
     private static func jwt(aal: String) -> String {
-        let payload = Base64URL.encode(try! JSONSerialization.data(withJSONObject: ["aal": aal, "sub": "u"]))
+        let payload = Base64URL.encode(try! JSONSerialization.data(withJSONObject: ["aal": aal, "sub": "u"], options: [.sortedKeys]))
         return "eyJhbGciOiJIUzI1NiJ9.\(payload).sig"
     }
 
