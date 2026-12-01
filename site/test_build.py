@@ -115,6 +115,25 @@ class BuildTests(unittest.TestCase):
         for p in ("security/index.html", "ru/security/index.html"):
             self.assertIn(build.REPO_SECURITY_URL, (out / p).read_text(encoding="utf-8"))
 
+    def test_header_security_links_to_page(self):
+        out = self.run_build()
+        import re
+        for page in out.rglob("index.html"):
+            rel = page.relative_to(out).as_posix()
+            lang = "ru" if rel.startswith("ru/") else "en"
+            html = page.read_text(encoding="utf-8")
+            start = html.index('<nav class="nav-desktop"')
+            nav = html[start:html.index("</nav>", start)]
+            with self.subTest(page=rel):
+                target = build.link_to(rel, build.page_path(lang, "security"))
+                m = re.search(r'<li><a href="([^"]+)"([^>]*)>[^<]*</a></li><li><a href="[^"]*#start"', nav)
+                self.assertIsNotNone(m)
+                self.assertEqual(m.group(1), target)
+                self.assertNotIn("#security", nav)
+                dest = (page.parent / target).resolve()
+                self.assertTrue((dest / "index.html").is_file() or dest.is_file())
+                self.assertEqual('aria-current="page"' in m.group(2), rel.endswith("security/index.html"))
+
     def test_footer_links_resolve_on_every_page(self):
         out = self.run_build()
         import re

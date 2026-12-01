@@ -186,7 +186,12 @@ def header(t: dict, lang: str, slug: str) -> str:
     anchor_base = "" if slug == "" else home
     items = [("features", t["navFeatures"]), ("pricing", t["navPricing"]), ("security", t["navSecurity"]),
              ("start", t["navStart"]), ("faq", t["navFaq"])]
-    links = "".join(f'<li><a href="{anchor_base}#{a}">{esc(label)}</a></li>' for a, label in items)
+    def nav_link(a: str, label: str) -> str:
+        if a == "security":  # owner decision: header Security -> dedicated page
+            cur_attr = ' aria-current="page"' if slug == "security" else ""
+            return f'<li><a href="{link_to(me, page_path(lang, "security"))}"{cur_attr}>{esc(label)}</a></li>'
+        return f'<li><a href="{anchor_base}#{a}">{esc(label)}</a></li>'
+    links = "".join(nav_link(a, label) for a, label in items)
     root = rel_root(me)
     other = "ru" if lang == "en" else "en"
     other_href = link_to(me, page_path(other, slug))
