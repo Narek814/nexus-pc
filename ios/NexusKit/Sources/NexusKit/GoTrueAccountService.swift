@@ -8,7 +8,7 @@ import Foundation
 /// - The password is kept in memory only for "I've Confirmed" (A2) and only up to 15 minutes.
 /// - Nothing here is logged: not tokens, codes, passwords, emails, response bodies or link URLs.
 /// - Server texts never reach the user: errors become neutral `AccountError` values.
-public actor GoTrueAccountService: AccountService, AccountLinkHandling {
+public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStoreVerifying {
     public static let confirmRedirect = "nexuspc://auth/confirm"
     public static let resetRedirect = "nexuspc://auth/reset"
     /// Refresh when the access token has less than this left.
@@ -576,6 +576,8 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         case "bad.request": return .badRequest
         case "pc.not_found": return .pcNotFound
         case "reauth.required": return .reauthRequired
+        case "appstore.account_mismatch": return .appStoreAccountMismatch
+        case "appstore.unavailable": return .appStoreUnavailable
         case "rate.limited":
             let fromBody: Int? = (object?["retryAfter"] as? NSNumber).flatMap { number in
                 CFGetTypeID(number) == CFBooleanGetTypeID() ? nil : max(0, min(number.intValue, 3600))
@@ -584,6 +586,22 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         default:
             return .internal // "internal", unknown codes, 5xx and bodies without a code
         }
+    }
+
+    // MARK: - A10 App Store (appstore-verify, docs/BACKEND.md)
+    // The transaction id, the JWT and the user id are never logged. No automatic retries.
+
+    /// Sends a StoreKit transaction id to `appstore-verify`; the answer is the account entitlement from the server.
+    public func verifyAppStoreTransaction(id: UInt64) async throws -> AppStoreEntitlement {
+        let data = try await callFunction("appstore-verify", body: ["transactionId": String(id)])
+        guard let entitlement = AppStoreEntitlement.parse(data) else { throw AccountError.badRequest }
+        return entitlement
+    }
+
+    /// The signed-in user id (`sub` of the stored session) for `appAccountToken`; `nil` when signed out.
+    public func accountUserId() async -> UUID? {
+        guard let session = try? await validSession(), let subject = session.subject else { return nil }
+        return UUID(uuidString: subject)
     }
 
     // MARK: - A5

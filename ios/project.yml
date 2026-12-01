@@ -17,11 +17,15 @@ targets:
         excludes:
           - "**/README.md"
           - "Info.plist"
+          # StoreKit Configuration for local testing only: referenced by the scheme, never copied into the app.
+          - "NexusPC.storekit"
       - path: Shared
     dependencies:
       - package: NexusKit
       - target: NexusWidgets
-    scheme: {}
+    scheme:
+      # Run action (Debug) uses local StoreKit products; Release/Archive talk to the real App Store.
+      storeKitConfiguration: NexusPC/NexusPC.storekit
     info:
       path: NexusPC/Info.plist
       properties:
@@ -44,6 +48,9 @@ targets:
         # values as build settings. Empty or malformed → no account server (Release hides Account).
         NexusAccountURL: "$(NEXUS_ACCOUNT_URL)"
         NexusAccountAnonKey: "$(NEXUS_ACCOUNT_ANON_KEY)"
+        # Legal links next to the purchase (App Review 3.1.2), all configurations.
+        NexusTermsURL: "https://narek814.github.io/nexus-pc/terms/"
+        NexusPrivacyURL: "https://narek814.github.io/nexus-pc/privacy/"
     settings:
       base:
         NEXUS_ACCOUNT_URL: ""

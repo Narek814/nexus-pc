@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Pro offer shown once per cold launch (owner decision IOS-LAUNCH-PAYWALL) when the plan is not known to be Pro.
 /// Content is `ProContent` (same as A10). The close button is available immediately and swipe-down
-/// dismisses the sheet (owner decision IOS-PAYWALL-CLOSE).
+/// dismisses the sheet (owner decision IOS-PAYWALL-CLOSE). Never shown to Pro users and not more than once
+/// in 24 hours (`LaunchPaywallGate`, decided in `RootTabView`).
 /// Bottom: fixed 50 pt slot for a future ad banner (`AdBannerPlaceholder`).
 struct LaunchPaywallView: View {
     let model: AccountModel?
@@ -26,6 +27,13 @@ struct LaunchPaywallView: View {
             closeButton
                 .padding(.top, Theme.Space.s)
                 .padding(.trailing, Theme.Space.l)
+        }
+        // "Sign In to Get Pro" (E7-4): A1 opens over the offer; after sign-in the offer stays to finish the purchase.
+        .sheet(isPresented: Binding(get: { model?.isSignInPresented ?? false },
+                                    set: { model?.isSignInPresented = $0 })) {
+            if let model {
+                SignInView(model: model)
+            }
         }
     }
 

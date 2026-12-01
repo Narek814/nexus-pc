@@ -99,6 +99,10 @@ public enum AccountError: Error, Equatable, Sendable {
     case pcNotFound
     /// `reauth.required`: the server wants a fresh sign-in (A9 delete); the password must be entered again.
     case reauthRequired
+    /// `appstore.account_mismatch` (appstore-verify): the App Store purchase belongs to another Nexus account.
+    case appStoreAccountMismatch
+    /// `appstore.unavailable` (appstore-verify): the App Store could not confirm the purchase right now.
+    case appStoreUnavailable
 }
 
 /// Account operations. Every call may throw `AccountError`.

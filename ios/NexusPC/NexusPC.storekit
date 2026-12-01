@@ -1,0 +1,109 @@
+{
+  "identifier" : "6A1F3C2E-7B4D-4E8A-9C11-0E5D2B7A4F01",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_applicationInternalID" : "0",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21500001",
+      "localizations" : [
+        {
+          "description" : "",
+          "displayName" : "Nexus Pro",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "",
+          "displayName" : "Nexus Pro",
+          "locale" : "ru"
+        }
+      ],
+      "name" : "Nexus Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "3.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "21500002",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Nexus PC Pro for one month",
+              "displayName" : "Nexus PC Pro Monthly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Nexus PC Pro на месяц",
+              "displayName" : "Nexus PC Pro на месяц",
+              "locale" : "ru"
+            }
+          ],
+          "productID" : "io.github.narek814.nexuspc.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Pro Monthly",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "29.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "21500003",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Nexus PC Pro for one year",
+              "displayName" : "Nexus PC Pro Yearly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Nexus PC Pro на год",
+              "displayName" : "Nexus PC Pro на год",
+              "locale" : "ru"
+            }
+          ],
+          "productID" : "io.github.narek814.nexuspc.pro.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Pro Yearly",
+          "subscriptionGroupID" : "21500001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

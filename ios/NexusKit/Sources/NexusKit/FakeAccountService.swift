@@ -38,6 +38,8 @@ public actor FakeAccountService: AccountService {
         case deleteInternal
         /// A9: two-step verification on: no code → `.totpRequired`, `deleteTotpCode` → success.
         case deleteNeedsTotp
+        /// A10: `appstore-verify` answers `appstore.account_mismatch` (`success` grants Pro).
+        case appStoreMismatch
     }
 
     /// The only code `deleteNeedsTotp` accepts.
@@ -375,6 +377,22 @@ public actor FakeAccountService: AccountService {
     private static func copy(_ account: AccountSnapshot, totp: Bool, at date: Date) -> AccountSnapshot {
         AccountSnapshot(email: account.email, signInMethod: account.signInMethod, plan: account.plan,
                         totpEnabled: totp, fetchedAt: date)
+    }
+}
+
+// A10 in Debug with `NexusPC.storekit`: verify grants Pro to the signed-in fake account (no server).
+extension FakeAccountService: AppStoreVerifying {
+    public func accountUserId() async -> UUID? {
+        account == nil ? nil : UUID(uuidString: Self.sampleAccountId)
+    }
+
+    public func verifyAppStoreTransaction(id: UInt64) async throws -> AppStoreEntitlement {
+        try await common()
+        guard let current = account else { throw AccountError.authRequired }
+        if scenario == .appStoreMismatch { throw AccountError.appStoreAccountMismatch }
+        account = AccountSnapshot(email: current.email, signInMethod: current.signInMethod, plan: .pro,
+                                  totpEnabled: current.totpEnabled, fetchedAt: now())
+        return AppStoreEntitlement(plan: .pro, state: "active", expires: nil)
     }
 }
 #endif

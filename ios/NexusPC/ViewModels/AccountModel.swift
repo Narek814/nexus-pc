@@ -144,22 +144,53 @@ final class AccountModel {
     /// A8a notifications and the A5 badge (memory cache for the app run).
     let events: AccountEventsModel
 
-    init(service: any AccountService) {
+    // MARK: A10 Pro purchase (StoreKit 2, E7-4)
+    enum ProductsState: Equatable { case idle, loading, loaded([StoreProduct]), failed }
+    private(set) var productsState: ProductsState = .idle
+    private(set) var isPurchasing = false
+    private(set) var isRestoring = false
+    /// Last purchase / restore message shown under the buttons; `nil` → nothing.
+    private(set) var purchaseMessage: LocalizedStringResource?
+    /// Ask to Buy / extra confirmation: waiting, Pro is not granted.
+    private(set) var purchasePending = false
+    /// StoreKit has a local Pro subscription. A hint only ("updating" text, the Manage link); Pro itself comes
+    /// from the server.
+    private(set) var hasLocalProHint = false
+    var isManageSubscriptionsPresented = false
+    /// `nil` when there is no StoreKit or the account service cannot verify purchases: buying is off.
+    private let purchases: PurchaseCoordinator?
+    private let store: (any StoreService)?
+    private var updatesTask: Task<Void, Never>?
+
+    init(service: any AccountService, store: (any StoreService)? = nil) {
         self.service = service
         #if DEBUG
         self.fake = service as? FakeAccountService
         #endif
         self.events = AccountEventsModel(service: service)
+        self.store = store
+        if let store, let verifier = service as? AppStoreVerifying {
+            self.purchases = PurchaseCoordinator(store: store, verifier: verifier)
+        } else {
+            self.purchases = nil
+        }
         events.account = self
     }
 
     /// The one app-wide model: More → Account and email links (`RootTabView`) use the same instance.
+    /// The StoreKit listener starts here, at app launch.
     static let shared: AccountModel? = {
         if let config = AccountFeature.config {
-            return AccountModel(service: GoTrueAccountService(config: config, store: KeychainAccountSessionStore()))
+            let model = AccountModel(service: GoTrueAccountService(config: config, store: KeychainAccountSessionStore()),
+                                     store: StoreKitStoreService())
+            model.startStoreListener()
+            return model
         }
         #if DEBUG
-        return .debug()
+        // Debug without a server: the fake grants Pro on verify (StoreKit Configuration `NexusPC.storekit`).
+        let model = AccountModel(service: FakeAccountService(), store: StoreKitStoreService())
+        model.startStoreListener()
+        return model
         #else
         return nil // Release without an account server: no Account row
         #endif
@@ -817,6 +848,130 @@ final class AccountModel {
         isDeleteOffline = false
     }
 
+    // MARK: - A10 Pro purchase (rules in `PurchaseCoordinator`, NexusKit)
+
+    /// Purchases can work in this build (StoreKit and an account server that verifies them).
+    var isPurchaseAvailable: Bool { purchases != nil }
+
+    var loadedProducts: [StoreProduct] {
+        if case let .loaded(products) = productsState { return products }
+        return []
+    }
+
+    /// Subscribe is active: signed in, products loaded, nothing in progress, online.
+    var canPurchase: Bool {
+        snapshot != nil && !loadedProducts.isEmpty && !isPurchasing && !isRestoring && !isOffline
+    }
+
+    /// `Transaction.updates` from app launch, after the transactions an earlier run left unfinished.
+    func startStoreListener() {
+        guard updatesTask == nil, let purchases, let store else { return }
+        updatesTask = Task { [weak self] in
+            if let entitlement = await purchases.processUnfinished() {
+                await self?.applyServer(entitlement)
+            }
+            for await result in store.updates() {
+                guard let outcome = await purchases.handle(result) else { continue }
+                await self?.applyUpdate(outcome)
+            }
+        }
+    }
+
+    /// A10 open and "Try Again": products from the App Store, plus the local hint.
+    func loadProducts() async {
+        guard let store else { return }
+        if case .loading = productsState { return }
+        productsState = .loading
+        do {
+            let products = try await store.loadProducts()
+            productsState = products.isEmpty ? .failed : .loaded(products)
+        } catch {
+            productsState = .failed
+        }
+        await refreshLocalHint()
+    }
+
+    func purchase(_ product: ProProduct) async {
+        guard let purchases, canPurchase else { return }
+        purchaseMessage = nil
+        isPurchasing = true
+        defer { isPurchasing = false }
+        await apply(await purchases.purchase(product))
+    }
+
+    func restorePurchases() async {
+        guard let purchases, !isPurchasing, !isRestoring else { return }
+        purchaseMessage = nil
+        isRestoring = true
+        defer { isRestoring = false }
+        await apply(await purchases.restore())
+    }
+
+    private func refreshLocalHint() async {
+        guard let purchases else { return }
+        hasLocalProHint = await purchases.hasLocalProEntitlement()
+    }
+
+    private func apply(_ outcome: PurchaseOutcome) async {
+        switch outcome {
+        case let .entitlement(entitlement):
+            purchasePending = false
+            await applyServer(entitlement)
+            if entitlement.plan != .pro { purchaseMessage = "pro.restore.inactive" }
+        case .pending:
+            purchasePending = true
+            purchaseMessage = "pro.purchase.pending"
+        case .cancelled:
+            break
+        case .nothingToRestore:
+            purchaseMessage = "pro.restore.nothing"
+        case let .failed(failure):
+            purchaseMessage = Self.message(for: failure)
+            if case let .rateLimited(retryAfter) = failure {
+                applyRateLimit(AccountError.rateLimited(retryAfter: retryAfter))
+            }
+            if failure == .signInRequired, snapshot != nil { await refresh() }
+        }
+        await refreshLocalHint()
+    }
+
+    /// From `Transaction.updates`: only the server answer and "another account" are shown; network failures stay
+    /// silent (the transaction stays unfinished and is sent again on the next launch).
+    private func applyUpdate(_ outcome: PurchaseOutcome) async {
+        switch outcome {
+        case let .entitlement(entitlement):
+            purchasePending = false
+            await applyServer(entitlement)
+        case .failed(.accountMismatch):
+            purchaseMessage = "pro.purchase.mismatch"
+        default:
+            break
+        }
+        await refreshLocalHint()
+    }
+
+    /// The server answer is the plan; then the full account is read again (A5).
+    private func applyServer(_ entitlement: AppStoreEntitlement) async {
+        if let current = snapshot {
+            snapshot = AccountSnapshot(email: current.email, signInMethod: current.signInMethod, plan: entitlement.plan,
+                                       totpEnabled: current.totpEnabled, fetchedAt: Date())
+        }
+        await refresh()
+    }
+
+    static func message(for failure: PurchaseFailure) -> LocalizedStringResource {
+        switch failure {
+        case .signInRequired: return "pro.purchase.signIn"
+        case .unverified: return "pro.purchase.unverified"
+        case .accountMismatch: return "pro.purchase.mismatch"
+        case .offline: return "account.offline"
+        case .rateLimited: return "error.rateLimited"
+        case .storeUnavailable: return "pro.purchase.storeUnavailable"
+        case .productUnavailable: return "pro.loadFailed"
+        case .server: return "account.error.internal"
+        }
+    }
+
     // MARK: - Errors
 
     /// Neutral texts (ios-account.md 2.2, error-texts.md section 4). `nil` → nothing is shown.
@@ -840,6 +995,8 @@ final class AccountModel {
         case .badRequest: return "account.error.badRequest"
         case .pcNotFound: return "account.error.pcNotFound"
         case .reauthRequired: return "account.error.reauthRequired"
+        case .appStoreAccountMismatch: return "pro.purchase.mismatch"
+        case .appStoreUnavailable: return "pro.purchase.storeUnavailable"
         }
     }
 
