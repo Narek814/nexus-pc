@@ -81,7 +81,7 @@
   "faqVerifyQ": "How do I check the download?",
   "faqVerifyA": "Open PowerShell in your Downloads folder and run `Get-FileHash .\\NexusPC-Setup.exe`. The result must match the SHA-256 shown next to the download button. If it doesn't, delete the file and download it again.",
   "faqFreeQ": "Is Nexus PC free?",
-  "faqFreeA": "Yes. The Free plan costs nothing and has no time limit. Pro adds profiles, lighting control, automations, longer monitoring history, unlimited file transfer and screen video for $3.99 a month or $29.99 a year. Pro will be available in the iPhone app; it can't be bought on this site. The Free iPhone app shows ads; Pro has no ads.",
+  "faqFreeA": "Yes. The Free plan costs nothing and has no time limit. Pro adds profiles, lighting control, automations, longer monitoring history, unlimited file transfer and screen video for $3.99 a month or $29.99 a year. Pro will be available in the iPhone app; it can't be bought on this site.",
   "faqInternetQ": "Do I need the internet?",
   "faqInternetA": "Only to download the installer. Your iPhone controls the PC over your home network — home Wi-Fi is enough, even without internet access.",
   "faqAwayQ": "Can I control my PC when I'm away from home?",
