@@ -61,6 +61,28 @@ class BuildTests(unittest.TestCase):
                 for comp in ("Qt", "libusb", "hidapi", "dxil.dll", "PawnIO_setup.exe"):
                     self.assertIn(comp, html)
 
+    def test_pricing_section(self):
+        out = self.run_build()
+        dl = CFG["DOWNLOAD_PATH"]
+        for p, lang in (("index.html", "en"), ("ru/index.html", "ru")):
+            t = json.loads((Path(build.__file__).parent / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            html = (out / p).read_text(encoding="utf-8")
+            with self.subTest(page=p):
+                i_f, i_p, i_s = (html.index(f'<section id="{s}"') for s in ("features", "pricing", "security"))
+                self.assertTrue(i_f < i_p < i_s)
+                self.assertEqual(html.count('href="#pricing"'), 3)  # desktop nav, menu, featuresNote
+                root = build.rel_root(p)
+                self.assertEqual(html.count(f'href="{root}{dl}" download'), 3)  # hero + two plans
+                for k in ("prFreeCtaA11y", "prProCtaA11y", "prProPriceA11y", "prBadge", "prPriceNote",
+                          "prFreeListLabel", "prProListLabel", "faqFreeA"):
+                    self.assertIn(build.esc(t[k]), html, k)
+                sec = html[i_p:i_s]
+                self.assertNotIn("http", sec)
+            for sub in ("privacy", "licenses"):
+                page = (out / p).parent / sub / "index.html"
+                home = build.link_to(build.page_path(lang, sub), build.page_path(lang, ""))
+                self.assertEqual(page.read_text(encoding="utf-8").count(f'href="{home}#pricing"'), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
