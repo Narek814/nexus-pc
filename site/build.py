@@ -355,17 +355,28 @@ def licenses_page(t: dict, lang: str, values: dict, versions: dict) -> str:
     me = page_path(lang, "licenses")
     root = rel_root(me)
     sources = root + esc(values["THIRD_PARTY_SOURCES_PATH"])
+    # (name, version, license, license text path or None); "@key" = text from i18n
     comps = [("OpenRGB", versions["OpenRGB"], "GPL-2.0", "assets/licenses/OpenRGB-LICENSE.txt"),
-             ("PawnIO", versions["PawnIO"], "GPL-2.0", "assets/licenses/PawnIO-LICENSE.txt")]
+             ("Qt", "6.8.3", "LGPL-3.0", None),
+             (t["licPawnDriver"], versions["PawnIO"], "@licPawnDriverLic", "assets/licenses/PawnIO-LICENSE.txt"),
+             (t["licPawnLib"], "", "LGPL-2.1", None),
+             ("libusb", "1.0.27", "LGPL-2.1", None),
+             ("hidapi", "", "@licHidapiLic", None),
+             ("DirectX Shader Compiler: dxcompiler.dll", "", "NCSA / MIT", None),
+             ("DirectX Shader Compiler: dxil.dll", "", "@licDxilLic", None),
+             ("PawnIO_setup.exe", versions["PawnIO"], "@licPawnSetupLic", None)]
     rows = ""
     for name, ver, lic, lic_path in comps:
-        a_src = esc(fill(t["licSourceA11y"], {"COMPONENT": name, "VERSION": ver}))
+        lic = t[lic[1:]] if lic.startswith("@") else lic
+        a_src = esc(fill(t["licSourceA11y"], {"COMPONENT": name, "VERSION": ver}).strip())
         a_lic = esc(fill(t["licTextA11y"], {"COMPONENT": name}))
-        rows += (f'<tr><th scope="row" data-label="{esc(t["licColComponent"])}">{name}</th>'
-                 f'<td data-label="{esc(t["licColVersion"])}">{esc(ver)}</td>'
-                 f'<td data-label="{esc(t["licColLicense"])}">{lic}</td>'
-                 f'<td data-label="{esc(t["licColLinks"])}"><a href="{sources}" aria-label="{a_src}">{esc(t["licSource"])}</a>'
-                 f' · <a href="{root}{lic_path}" aria-label="{a_lic}">{esc(t["licText"])}</a></td></tr>')
+        links = f'<a href="{sources}" aria-label="{a_src}">{esc(t["licSource"])}</a>'
+        if lic_path:
+            links += f' · <a href="{root}{lic_path}" aria-label="{a_lic}">{esc(t["licText"])}</a>'
+        rows += (f'<tr><th scope="row" data-label="{esc(t["licColComponent"])}">{esc(name)}</th>'
+                 f'<td data-label="{esc(t["licColVersion"])}">{esc(ver or "—")}</td>'
+                 f'<td data-label="{esc(t["licColLicense"])}">{esc(lic)}</td>'
+                 f'<td data-label="{esc(t["licColLinks"])}">{links}</td></tr>')
     body = f"""<main id="content" tabindex="-1">
 <div class="wrap prose">
 <h1>{esc(t["licTitle"])}</h1>
@@ -374,7 +385,9 @@ def licenses_page(t: dict, lang: str, values: dict, versions: dict) -> str:
 <thead><tr><th scope="col">{esc(t["licColComponent"])}</th><th scope="col">{esc(t["licColVersion"])}</th><th scope="col">{esc(t["licColLicense"])}</th><th scope="col">{esc(t["licColLinks"])}</th></tr></thead>
 <tbody>{rows}</tbody>
 </table>
-<p>{esc(t["licGplNote"])}</p>
+<p>{esc(t["licGplNote"])} <a href="{sources}" id="third-party-sources">{esc(t["licSourcesLink"])}</a></p>
+<p>{esc(t["licRightsNote"])}</p>
+<p>{esc(t["licTrademarks"])}</p>
 </div>
 </main>
 """

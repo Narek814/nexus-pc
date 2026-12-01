@@ -26,6 +26,17 @@ python3 -I site/test_build.py
 
 Установщик и архивы исходников в репозиторий не кладутся — их добавляет релизный процесс рядом с `dist/`.
 
+## Публикация (GitHub Pages)
+
+Адрес сайта: https://narek814.github.io/nexus-pc/.
+
+- Запуск только вручную: `.github/workflows/pages.yml` (Actions → «Pages (site + installer)», ветка `main`, параметр `version` X.Y.Z — выше любой 0.2.N, напр. `0.3.0`). Секреты не используются.
+- Один раз: Settings → Pages → Source = GitHub Actions (сделано владельцем).
+- Jobs: `check-version`, `ci` (весь `ci.yml`), `site`, `deploy`.
+- В `downloads/`: `NexusPC-Setup.exe`, `NexusPC-Setup.exe.sha256`, `third-party-sources/` (из `tools/pages/third-party-sources/`; исходники по `sources.lock` из GitHub Release, наполняется `.github/workflows/third-party-sources.yml`).
+- Публикация падает, пока в `sources.lock` есть `PENDING`.
+- Установщик не подписан: SmartScreen → «Подробнее» → «Выполнить в любом случае». SHA-256 сверять: `Get-FileHash .\NexusPC-Setup.exe -Algorithm SHA256`.
+
 ## Ограничения
 
 - `404.html` использует пути от корня сайта: при 404 на вложенном URL (`/ru/xxx/`) стили не загрузятся, текст и ссылки «на главную» остаются (без inline-стилей из-за CSP иначе не решить).
