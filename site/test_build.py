@@ -84,5 +84,81 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(page.read_text(encoding="utf-8").count(f'href="{home}#pricing"'), 2)
 
 
+    # ------------------------------------------------ SITE-LEGAL-1
+    NEW = ("terms", "support", "security")
+
+    def test_i18n_keys_match(self):
+        d = Path(build.__file__).parent / "i18n"
+        en = json.loads((d / "en.json").read_text(encoding="utf-8"))
+        ru = json.loads((d / "ru.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(en), set(ru))
+        for k in en:
+            self.assertTrue(en[k].strip() and ru[k].strip(), k)
+
+    def test_new_pages_both_languages(self):
+        out = self.run_build()
+        for slug in self.NEW:
+            for lang in ("en", "ru"):
+                p = build.page_path(lang, slug)
+                with self.subTest(page=p):
+                    html = (out / p).read_text(encoding="utf-8")
+                    self.assertIn(f'<html lang="{lang}">', html)
+                    other = "ru" if lang == "en" else "en"
+                    self.assertIn(f'href="{build.link_to(p, build.page_path(other, slug))}" hreflang="{other}"', html)
+                    self.assertIn(build.CSP, html)
+        for p in ("terms/index.html", "ru/terms/index.html"):
+            html = (out / p).read_text(encoding="utf-8")
+            self.assertIn('class="draft"', html)
+            self.assertIn(f'href="{build.APPLE_EULA_URL}"', html)
+            lang = "ru" if p.startswith("ru/") else "en"
+            self.assertIn(f'href="{build.link_to(p, build.page_path(lang, "licenses"))}"', html)
+        for p in ("security/index.html", "ru/security/index.html"):
+            self.assertIn(build.REPO_SECURITY_URL, (out / p).read_text(encoding="utf-8"))
+
+    def test_footer_links_resolve_on_every_page(self):
+        out = self.run_build()
+        import re
+        for page in out.rglob("index.html"):
+            html = page.read_text(encoding="utf-8")
+            foot = html[html.index('<ul class="footer-links">'):html.index("</ul>", html.index('<ul class="footer-links">'))]
+            hrefs = re.findall(r'href="([^"]+)"', foot)
+            with self.subTest(page=str(page.relative_to(out))):
+                self.assertEqual(len(hrefs), len(build.FOOTER_PAGES) + 1)
+                for h in hrefs:
+                    if h.startswith("https://"):
+                        continue
+                    target = (page.parent / h).resolve()
+                    self.assertTrue((target / "index.html").exists(), h)
+
+    def test_contact_on_new_pages(self):
+        out = self.run_build(CONTACT_EMAIL="a@example.org")
+        for p in ("support/index.html", "ru/support/index.html", "terms/index.html", "ru/terms/index.html"):
+            self.assertIn('href="mailto:a@example.org"', (out / p).read_text(encoding="utf-8"), p)
+        out = self.run_build(CONTACT_EMAIL="")
+        self.assertNotIn("mailto:", (out / "support/index.html").read_text(encoding="utf-8"))
+
+    def test_privacy_account_sections_no_ads(self):
+        out = self.run_build()
+        for p, words in (("privacy/index.html", ("Supabase", "Ireland", "TOTP", "App Store")),
+                         ("ru/privacy/index.html", ("Supabase", "Ирландия", "TOTP", "App Store"))):
+            html = (out / p).read_text(encoding="utf-8")
+            for w in words:
+                self.assertIn(w, html)
+            self.assertNotIn("реклам", html.lower())
+            self.assertNotIn(" ads", html.lower())
+            self.assertIn('class="draft"', html)
+
+    def test_dxil_license_label(self):
+        out = self.run_build()
+        for p, label, src in (("licenses/index.html", ">License<", "Source code"),
+                              ("ru/licenses/index.html", ">Лицензия<", "Исходный код")):
+            html = (out / p).read_text(encoding="utf-8")
+            row = html[html.index("dxil.dll"):]
+            row = row[:row.index("</tr>")]
+            self.assertIn(label, row)
+            self.assertNotIn(">" + src + "<", row)
+            self.assertIn('class="lic-sep"', html)
+
+
 if __name__ == "__main__":
     unittest.main()

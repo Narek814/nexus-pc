@@ -13,6 +13,8 @@
 | `site/test_build.py` | тесты сборки |
 | `site/dist/` | результат (в `.gitignore`) |
 
+Страницы (EN `/x/`, RU `/ru/x/`): главная, `privacy`, `licenses`, `terms`, `support`, `security`, плюс `404.html`. Текстовые страницы `terms`/`support`/`security` описаны в `DOC_PAGES` (`build.py`); в текстах i18n ссылки пишутся как `[текст](@цель)` (`@terms`, `@privacy`, `@security`, `@support`, `@licenses`, `@download`, `@repoSecurity`, `@eula`), `{CONTACT_EMAIL}` превращается в `mailto:`; при пустом `CONTACT_EMAIL` вместо адреса — `docContactPending`. Подвал всех страниц — `FOOTER_PAGES` + «Исходный код». Тексты этих страниц (SITE-LEGAL-1) написаны разработчиком сайта, не взяты из `docs/design/site.md`; `terms` и `privacy` — черновики с баннером Draft до юридической проверки.
+
 ## Сборка
 
 ```
