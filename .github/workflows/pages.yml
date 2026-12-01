@@ -59,6 +59,7 @@ jobs:
           V: ${{ inputs.version }}
           INST: ${{ runner.temp }}/installer
           ART: ${{ runner.temp }}/artifacts
+          CONTACT_EMAIL_VAR: ${{ vars.CONTACT_EMAIL }}
         run: |
           set -euo pipefail
           exe="$INST/NexusPC-Setup.exe"
@@ -76,8 +77,14 @@ jobs:
           size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
           (cd "$ART/downloads" && printf '%s  NexusPC-Setup.exe\n' "$sha" > NexusPC-Setup.exe.sha256)
           today=$(date -u +%F)
-          printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_PATH":"downloads/NexusPC-Setup.exe","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"","YEAR":"%s"}\n' \
-            "$V" "$size_mb" "$sha" "$today" "${today:0:4}" > "$RUNNER_TEMP/release.json"
+          # Public contact address: repo variable CONTACT_EMAIL, fallback = owner's site address.
+          contact="${CONTACT_EMAIL_VAR:-nhakobyan989@gmail.com}"
+          # Strict charset, so the value is safe inside the JSON string below.
+          if ! printf '%s' "$contact" | grep -Eqx '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'; then
+            echo "::error::CONTACT_EMAIL is not a plain e-mail address"; exit 1
+          fi
+          printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_PATH":"downloads/NexusPC-Setup.exe","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
+            "$V" "$size_mb" "$sha" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
           cat "$RUNNER_TEMP/release.json"
           python3 -I site/test_build.py
           python3 -I site/build.py --config "$RUNNER_TEMP/release.json" --out site/dist --artifacts "$ART"

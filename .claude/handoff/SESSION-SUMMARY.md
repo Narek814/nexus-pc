@@ -1,5 +1,13 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-12-01, вечер)
+Рабочая ветка: claude/zen-cannon-99wpp1 (вся работа слита в main через PR #13–#16; PR #11/#12 закрыты). Сайт опубликован: https://narek814.github.io/nexus-pc/ (Pages, запуск вручную, version 0.3.0; перезапуск 0.3.1 с тарифами — run 46702999626, проверить итог).
+Сделано и ПРИНЯТО (QA): REL-PAGES-1/2 (pages.yml, third-party-sources.yml, sources.lock → Release third-party-sources-v2, PawnIO.Modules 0.2.11 по коммиту OpenRGB e2d0bee), W-NOTICES (THIRD-PARTY-NOTICES.txt в установщике), SITE-LIC (лицензии), SITE-UX-2 + SITE-2 (тарифы: Pro $3.99/мес или $29.99/год, обе кнопки — скачивание), W-FILE-LIMIT (Free: 500 МиБ/сутки UTC на ПК, оба направления; действует только при закреплённых ключах прав).
+Ждёт QA: IOS-PRO-NAMES (c3d8f37, только в ветке): pro.feature.rgb/automations.title как на сайте, limit.files.* «в день», ByteCountFormatter .binary. iOS CI на push не запустился — запустить ios.yml вручную (workflow_dispatch) на ветке, потом qa-engineer, потом PR в main.
+Ждёт владельца: ручная проверка мастера по списку (скачать с сайта 0.3.1); ответ автора PawnIO (issue в namazso/PawnIO.Modules) — модули внутри PawnIO_setup 2.2.0; решение: добавить профили и видео экрана на экран Pro в iOS (ui-ux-designer → ios), рек. да.
+Хвосты: лицензия Microsoft для dxil.dll (сейчас DXIL-LICENSE-PENDING.txt); CI-проверка, что THIRD-PARTY-NOTICES.txt ставится; тесты W-FILE-LIMIT от QA (grace, сквозной plan.limit, Enforced=false в EntitlementIntegrationTests); site: подпись dxil «Лицензия» вместо «Исходный код», висящая точка на мобильном, privPermP без фото (сверить с NS…UsageDescription), тест дословности pr*; OpenRGB-служба в предупреждении установщика; SEC-CODES-REVOKE (b) — решено «нет». Apple-reauth — после Apple Developer Program (БЛОКЕР РЕЛИЗА).
+Правила: коммит — после QA (push до QA ради CI разрешён); деплой/облако/публикация — только с «да»; слияние рабочей ветки в main — разрешено владельцем (после зелёного CI); агенты с правом записи — по одному.
+
 ## Старт новой сессии (точка остановки 2026-12-01, день)
 Рабочая ветка: claude/youthful-hamilton-ac78vb (продолжение claude/sweet-bardeen-169fay). PR Narek814/nexus-pc#12 — черновой, только для CI, НЕ сливать; PR #11 — не сливать.
 Сделано и ПРИНЯТО: BE-AAL2/2b (delete-account aal2, задеплоено, проверено владельцем с TOTP и без), логотип iOS+Windows, RGB по устройствам (RGB-IOS-1), мастер установки SETUP-W1/W2/SEC1/SEC2 (QA + security, аудит без замечаний), сайт SITE-1 (QA). Подробно — E6-PLAN.md, разделы с «BE-AAL2 + BE-AAL2b» и ниже.

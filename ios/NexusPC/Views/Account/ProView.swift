@@ -3,9 +3,32 @@ import SwiftUI
 
 /// A10 Nexus PC Pro, scaffold (docs/design/ios-account.md 2.11). No purchase until E7: "Subscribe" is off with
 /// `pro.subscribe.soon`; "Restore Purchases" is visible but does nothing yet. Prices and the trial come only
-/// from StoreKit (E7), so none are shown here. Opened only from Account; never shown by itself.
+/// from StoreKit (E7), so none are shown here. Opened from Account; the same content (`ProContent`) is also
+/// shown by `LaunchPaywallView` once per cold launch for users who are not Pro.
 struct ProView: View {
     let model: AccountModel
+
+    init(model: AccountModel) {
+        self.model = model
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            ScrollView {
+                ProContent(model: model)
+                    .padding(Theme.Space.xl)
+            }
+        }
+        .navigationTitle(Text("pro.title"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Header, features, plans and buttons shared by `ProView` and `LaunchPaywallView`.
+/// `model` is `nil` when the build has no account feature: the plan is unknown, so the offer is shown.
+struct ProContent: View {
+    let model: AccountModel?
     @State private var selectedPlan: Plan = .yearly
 
     enum Plan: CaseIterable, Identifiable {
@@ -19,20 +42,18 @@ struct ProView: View {
         }
     }
 
-    init(model: AccountModel) {
+    init(model: AccountModel?) {
         self.model = model
     }
 
-    private var isPro: Bool { model.snapshot?.plan == .pro }
+    private var isPro: Bool { model?.snapshot?.plan == .pro }
+    private var isOffline: Bool { model?.isOffline ?? false }
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     header
                     features
-                    if model.isOffline {
+                    if isOffline, let model {
                         ErrorCard(message: String(localized: "account.offline"), isRetrying: model.isLoadingAccount) {
                             Task { await model.refresh() }
                         }
@@ -64,11 +85,6 @@ struct ProView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     LegalLinks()
                 }
-                .padding(Theme.Space.xl)
-            }
-        }
-        .navigationTitle(Text("pro.title"))
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var header: some View {
@@ -94,6 +110,7 @@ struct ProView: View {
             feature("pro.feature.rgb.title")
             feature("pro.feature.automations.title")
             feature("pro.feature.monitoring.title")
+            feature("pro.feature.noads.title")
         }
     }
 
@@ -116,7 +133,7 @@ struct ProView: View {
             HStack(alignment: .top, spacing: Theme.Space.m) { planCards }
             VStack(alignment: .leading, spacing: Theme.Space.m) { planCards }
         }
-        .disabled(model.isOffline)
+        .disabled(isOffline)
     }
 
     @ViewBuilder

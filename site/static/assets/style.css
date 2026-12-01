@@ -181,6 +181,7 @@ section:last-child { padding-bottom: var(--section); }
 .prose { padding-top: 3rem; padding-bottom: 4rem; }
 .prose p, .prose h2 { max-width: 70ch; }
 .prose h2 { margin-top: 2rem; font-size: 1.5rem; }
+.prose h3 { margin-top: 1.5rem; font-size: 1.125rem; max-width: 70ch; }
 .draft { border: 2px solid var(--state-warning); background: var(--bg-elevated); color: var(--text-primary); border-radius: 12px; padding: .75rem 1rem; font-weight: 600; }
 .lic { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; }
 .lic th, .lic td { text-align: left; padding: .75rem; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
@@ -191,6 +192,9 @@ section:last-child { padding-bottom: var(--section); }
   .lic, .lic tbody, .lic tr, .lic th, .lic td { display: block; }
   .lic tr { background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 16px; padding: .5rem 1rem; margin-bottom: 1rem; }
   .lic th, .lic td { border: 0; padding: .25rem 0; }
+  /* SITE-LEGAL-1: no "·" wrapping to the start of a line; second link on its own line */
+  .lic .lic-sep { display: none; }
+  .lic .lic-sep + a { display: flex; width: fit-content; }
   .lic td::before, .lic th::before { content: attr(data-label) ": "; color: var(--text-secondary); font-size: .875rem; font-weight: 400; }
 }
 .notfound img { border-radius: 14px; box-shadow: var(--glow); margin-bottom: 1rem; }

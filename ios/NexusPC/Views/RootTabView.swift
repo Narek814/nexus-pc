@@ -20,6 +20,15 @@ struct RootTabView: View {
     @State private var onboardingStep: OnboardingStep?
     /// The flow ended in this session. Session only: nothing is stored.
     @State private var onboardingDone = false
+    /// Pro offer on cold launch (IOS-LAUNCH-PAYWALL).
+    @State private var showingLaunchPaywall = false
+    /// Once per process: set when the tabs first appear.
+    @MainActor private static var launchPaywallDecided = false
+    /// A deep link arrived in this process: no paywall in this run.
+    @MainActor private static var openedByDeepLink = false
+    /// A link that arrived while the paywall was open; handled after it closes.
+    @State private var pendingURL: URL?
+    private static let launchPaywallLastShownKey = "launchPaywall.lastShown"
     @Environment(\.scenePhase) private var scenePhase
     private var a11y = DesignAccessibility()
 
@@ -85,7 +94,29 @@ struct RootTabView: View {
                 SignInView(model: account)
             }
         }
-        .onOpenURL { handle($0) }
+        .fullScreenCover(isPresented: $showingLaunchPaywall, onDismiss: {
+            // A link that closed the paywall is handled once the cover is gone, so its sheet can present.
+            if let url = pendingURL {
+                pendingURL = nil
+                handle(url)
+            }
+        }) {
+            LaunchPaywallView(model: account) { showingLaunchPaywall = false }
+        }
+        .onChange(of: account?.snapshot?.plan == .pro) { _, isPro in
+            if isPro { showingLaunchPaywall = false }
+        }
+        .onOpenURL { url in
+            // Owner decision IOS-PAYWALL-LINKS: only pairing and sign-in links cancel or close the offer.
+            let dismisses = LaunchPaywallGate.linkDismissesPaywall(url)
+            if dismisses { Self.openedByDeepLink = true }
+            if dismisses, showingLaunchPaywall {
+                pendingURL = url
+                showingLaunchPaywall = false
+            } else {
+                handle(url)
+            }
+        }
         .task { await controller.refresh() }
         .task {
             if AccountFeature.isLive {
@@ -129,7 +160,33 @@ struct RootTabView: View {
         selection = .home
     }
 
+    /// Cold launch only (the flag lives for the process). Decision: `LaunchPaywallGate` (NexusKit, tested).
+    private func decideLaunchPaywall() {
+        guard !Self.launchPaywallDecided else { return }
+        Self.launchPaywallDecided = true
+        let defaults = UserDefaults.standard
+        let now = Date()
+        let show = LaunchPaywallGate.shouldShow(
+            isPro: account?.snapshot?.plan == .pro, // unknown plan counts as not Pro
+            onboardingDone: !onboardingDone, // `onboardingDone` is true only if the flow ran in this process
+            openedByDeepLink: Self.openedByDeepLink,
+            lastShown: defaults.object(forKey: Self.launchPaywallLastShownKey) as? Date,
+            now: now)
+        guard show else { return }
+        defaults.set(now, forKey: Self.launchPaywallLastShownKey)
+        showingLaunchPaywall = true
+    }
+
     private var tabs: some View {
+        tabView
+            .task {
+                // Short grace period: a launch link (onOpenURL) and the plan usually arrive within it.
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                decideLaunchPaywall()
+            }
+    }
+
+    private var tabView: some View {
         TabView(selection: $selection) {
             NavigationStack {
                 HomeView(controller: controller, confirmPower: $confirmPower, onConnect: { openPairing() })

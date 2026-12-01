@@ -31,7 +31,12 @@ THIRD_PARTY_README = REPO / "windows" / "ThirdParty" / "README.md"
 REPO_URL = "https://github.com/Narek814/nexus-pc"
 GITHUB_PRIVACY_URL = "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 # The only external links allowed (navigation, never resource loads).
-ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL}
+APPLE_EULA_URL = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+REPO_SECURITY_URL = REPO_URL + "/security"
+ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL}
+# Footer links on every page (spec §2.2 + SITE-LEGAL-1): (slug, i18n key).
+FOOTER_PAGES = [("terms", "footerTerms"), ("privacy", "footerPrivacy"), ("security", "footerSecurity"),
+                ("support", "footerSupport"), ("licenses", "footerLicenses")]
 
 REQUIRED = ["VERSION", "SIZE_MB", "SHA256", "DOWNLOAD_PATH", "RELEASE_DATE",
             "THIRD_PARTY_SOURCES_PATH", "YEAR"]
@@ -181,7 +186,12 @@ def header(t: dict, lang: str, slug: str) -> str:
     anchor_base = "" if slug == "" else home
     items = [("features", t["navFeatures"]), ("pricing", t["navPricing"]), ("security", t["navSecurity"]),
              ("start", t["navStart"]), ("faq", t["navFaq"])]
-    links = "".join(f'<li><a href="{anchor_base}#{a}">{esc(label)}</a></li>' for a, label in items)
+    def nav_link(a: str, label: str) -> str:
+        if a == "security":  # owner decision: header Security -> dedicated page
+            cur_attr = ' aria-current="page"' if slug == "security" else ""
+            return f'<li><a href="{link_to(me, page_path(lang, "security"))}"{cur_attr}>{esc(label)}</a></li>'
+        return f'<li><a href="{anchor_base}#{a}">{esc(label)}</a></li>'
+    links = "".join(nav_link(a, label) for a, label in items)
     root = rel_root(me)
     other = "ru" if lang == "en" else "en"
     other_href = link_to(me, page_path(other, slug))
@@ -205,11 +215,14 @@ def header(t: dict, lang: str, slug: str) -> str:
 
 def footer(t: dict, lang: str, slug: str, values: dict) -> str:
     me = page_path(lang, slug)
+    links = "\n".join(
+        f'<li><a href="{link_to(me, page_path(lang, s))}"'
+        + (' aria-current="page"' if s == slug else "") + f'>{esc(t[k])}</a></li>'
+        for s, k in FOOTER_PAGES)
     return f"""<footer class="site-footer">
 <div class="wrap">
 <ul class="footer-links">
-<li><a href="{link_to(me, page_path(lang, "privacy"))}">{esc(t["footerPrivacy"])}</a></li>
-<li><a href="{link_to(me, page_path(lang, "licenses"))}">{esc(t["footerLicenses"])}</a></li>
+{links}
 <li><a href="{REPO_URL}">{esc(t["footerSource"])}</a></li>
 </ul>
 <p>© {esc(values["YEAR"])} Nexus PC. {esc(t["footerTrademarks"])}</p>
@@ -244,7 +257,7 @@ def pricing_section(t: dict, root: str, values: dict) -> str:
     free = items(["prFreePower", "prFreeStatus", "prFreeApps", "prFreeKeyboard", "prFreeTouchpad",
                   "prFreeScreen", "prFreeMonitor", "prFreeFiles"])
     pro = items(["prProAllFree", "prProProfiles", "prProRgb", "prProAuto", "prProMonitor",
-                 "prProFiles", "prProVideo"], first_strong=True)
+                 "prProFiles", "prProVideo", "prProNoAds"], first_strong=True)
     return f"""<section id="pricing" aria-labelledby="pricing-title">
 <div class="wrap">
 <h2 id="pricing-title">{esc(t["prTitle"])}</h2>
@@ -396,15 +409,113 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <p>{site_p}</p>
 <h2>{esc(t["privAppH"])}</h2>
 <p>{esc(t["privAppP"])}</p>
+<h2>{esc(t["privAccountH"])}</h2>
+<p>{esc(t["privAccountP1"])}</p>
+<p>{esc(t["privAccountP2"])}</p>
+<p>{esc(t["privAccountP3"])}</p>
+<h2>{esc(t["privProcH"])}</h2>
+<p>{esc(t["privProcP"])}</p>
+<h2>{esc(t["privBuyH"])}</h2>
+<p>{esc(t["privBuyP"])}</p>
 <h2>{esc(t["privPermH"])}</h2>
 <p>{esc(t["privPermP"])}</p>
 <h2>{esc(t["privDeleteH"])}</h2>
+<p>{esc(t["privDeleteAccountP"])}</p>
 <p>{esc(t["privDeleteP"])}</p>
 {contact}</div>
 </main>
 """
     return (head(t, lang, "privacy", f'{t["privacyTitle"]} — Nexus PC', "", root) + "<body>\n"
             + header(t, lang, "privacy") + body + footer(t, lang, "privacy", values))
+
+
+# ---------------------------------------------------------------- text pages (SITE-LEGAL-1)
+# i18n text may contain [label](@target) links; targets are resolved here only.
+LINK_RE = re.compile(r"\[([^\]]+)\]\((@[a-zA-Z]+)\)")
+
+
+def linkify(s: str, me: str, lang: str, values: dict) -> str:
+    """Escape text, fill placeholders, `code` -> <code>, [x](@target) -> link."""
+    targets = {"@" + p: link_to(me, page_path(lang, p))
+               for p in ("terms", "privacy", "security", "support", "licenses")}
+    targets.update({"@download": link_to(me, page_path(lang, "")) + "#download",
+                    "@repoSecurity": REPO_SECURITY_URL, "@eula": APPLE_EULA_URL})
+
+    def repl(m):
+        if m.group(2) not in targets:
+            raise BuildError(f"[{lang}] unknown link target {m.group(2)}")
+        return f'<a href="{targets[m.group(2)]}">{m.group(1)}</a>'
+
+    out = LINK_RE.sub(repl, rich(s))
+    mail = esc(values["CONTACT_EMAIL"])
+    out = out.replace("{CONTACT_EMAIL}", f'<a href="mailto:{mail}">{mail}</a>')
+    return fill(out, {k: esc(v) for k, v in values.items() if k != "CONTACT_EMAIL"})
+
+
+# slug -> (title key, draft banner key or None, [(heading, [paragraph keys])]).
+# Heading "@key" = <h3> (question), None = no heading; paragraph "@contact" = contact
+# sentence, or a "not published yet" sentence when CONTACT_EMAIL is empty.
+DOC_PAGES = {
+    "terms": ("termsTitle", "termsDraftBanner", [
+        (None, ["termsIntro"]),
+        ("termsServiceH", ["termsServiceP1", "termsServiceP2"]),
+        ("termsAccountH", ["termsAccountP1", "termsAccountP2", "termsAccountP3"]),
+        ("termsPlansH", ["termsPlansFree", "termsPlansPro", "termsPlansRenew", "termsPlansRefund"]),
+        ("termsUseH", ["termsUseP"]),
+        ("termsThirdH", ["termsThirdP"]),
+        ("termsAppleH", ["termsAppleP"]),
+        ("termsWarrantyH", ["termsWarrantyP"]),
+        ("termsLiabilityH", ["termsLiabilityP"]),
+        ("termsChangesH", ["termsChangesP"]),
+        ("termsContactH", ["@contact"]),
+    ]),
+    "support": ("supTitle", None, [
+        (None, ["supIntro"]),
+        ("supContactH", ["@contact", "supContactTip"]),
+        ("supFaqH", []),
+        ("@supNotFoundQ", ["supNotFoundA1", "supNotFoundA2"]),
+        ("@supPairQ", ["supPairA"]),
+        ("@supPcLoginQ", ["supPcLoginA"]),
+        ("@supResetQ", ["supResetA"]),
+        ("@supDeleteQ", ["supDeleteA1", "supDeleteA2"]),
+        ("@supSubQ", ["supSubA"]),
+        ("supDownloadH", ["supDownloadP"]),
+        ("supVulnH", ["supVulnP"]),
+    ]),
+    "security": ("secPageTitle", None, [
+        (None, ["secPageIntro"]),
+        ("secReportH", ["secReportP1", "secReportP2"]),
+        ("secConnH", ["secConnP1", "secConnP2"]),
+        ("secKeysH", ["secKeysP"]),
+        ("secPermsH", ["secPermsP"]),
+        ("secServerH", ["secServerP1", "secServerP2"]),
+        ("secAccountH", ["secAccountP"]),
+        ("secLimitsH", ["secLimitsP"]),
+    ]),
+}
+
+
+def doc_page(t: dict, lang: str, values: dict, slug: str) -> str:
+    me = page_path(lang, slug)
+    root = rel_root(me)
+    title_key, banner_key, sections = DOC_PAGES[slug]
+    parts = [f'<h1>{esc(t[title_key])}</h1>']
+    if banner_key:
+        parts.append(f'<p class="draft" role="note">{esc(t[banner_key])}</p>')
+        parts.append(f'<p class="meta">{esc(fill(t["privacyUpdated"], values))}</p>')
+    for h, ps in sections:
+        if h and h.startswith("@"):
+            parts.append(f'<h3>{esc(t[h[1:]])}</h3>')
+        elif h:
+            parts.append(f'<h2>{esc(t[h])}</h2>')
+        for k in ps:
+            if k == "@contact":
+                k = "docContactP" if values["CONTACT_EMAIL"] else "docContactPending"
+            parts.append(f'<p>{linkify(t[k], me, lang, values)}</p>')
+    body = ('<main id="content" tabindex="-1">\n<div class="wrap prose">\n'
+            + "\n".join(parts) + "\n</div>\n</main>\n")
+    return (head(t, lang, slug, f'{t[title_key]} — Nexus PC', "", root) + "<body>\n"
+            + header(t, lang, slug) + body + footer(t, lang, slug, values))
 
 
 def licenses_page(t: dict, lang: str, values: dict, versions: dict) -> str:
@@ -426,9 +537,12 @@ def licenses_page(t: dict, lang: str, values: dict, versions: dict) -> str:
         lic = t[lic[1:]] if lic.startswith("@") else lic
         a_src = esc(fill(t["licSourceA11y"], {"COMPONENT": name, "VERSION": ver}).strip())
         a_lic = esc(fill(t["licTextA11y"], {"COMPONENT": name}))
-        links = f'<a href="{sources}" aria-label="{a_src}">{esc(t["licSource"])}</a>'
+        if name.endswith("dxil.dll"):  # Microsoft binary: the link leads to its license, not source
+            links = f'<a href="{sources}" aria-label="{a_lic}">{esc(t["licLicenseLink"])}</a>'
+        else:
+            links = f'<a href="{sources}" aria-label="{a_src}">{esc(t["licSource"])}</a>'
         if lic_path:
-            links += f' · <a href="{root}{lic_path}" aria-label="{a_lic}">{esc(t["licText"])}</a>'
+            links += f'<span class="lic-sep" aria-hidden="true"> · </span><a href="{root}{lic_path}" aria-label="{a_lic}">{esc(t["licText"])}</a>'
         rows += (f'<tr><th scope="row" data-label="{esc(t["licColComponent"])}">{esc(name)}</th>'
                  f'<td data-label="{esc(t["licColVersion"])}">{esc(ver or "—")}</td>'
                  f'<td data-label="{esc(t["licColLicense"])}">{esc(lic)}</td>'
@@ -591,6 +705,8 @@ def build(cfg: dict, out: Path, artifacts: Path | None = None) -> None:
         pages[page_path(lang, "")] = home_page(t, lang, values)
         pages[page_path(lang, "privacy")] = privacy_page(t, lang, values)
         pages[page_path(lang, "licenses")] = licenses_page(t, lang, values, versions)
+        for slug in DOC_PAGES:
+            pages[page_path(lang, slug)] = doc_page(t, lang, values, slug)
     pages["404.html"] = not_found_page(en, ru)
     for rel, text in pages.items():
         dest = out / rel
