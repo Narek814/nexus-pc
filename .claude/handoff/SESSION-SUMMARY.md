@@ -1,5 +1,12 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-12-01, день)
+Рабочая ветка: claude/youthful-hamilton-ac78vb (продолжение claude/sweet-bardeen-169fay). PR Narek814/nexus-pc#12 — черновой, только для CI, НЕ сливать; PR #11 — не сливать.
+Сделано и ПРИНЯТО: BE-AAL2/2b (delete-account aal2, задеплоено, проверено владельцем с TOTP и без), логотип iOS+Windows, RGB по устройствам (RGB-IOS-1), мастер установки SETUP-W1/W2/SEC1/SEC2 (QA + security, аудит без замечаний), сайт SITE-1 (QA). Подробно — E6-PLAN.md, разделы с «BE-AAL2 + BE-AAL2b» и ниже.
+Ждёт владельца: ручная проверка мастера (артефакт CI run 46524952922); «да» на публикацию сайта (GitHub Pages) → release-manager: workflow сборки site/ + NexusPC-Setup.exe + SHA-256; подтвердить код 1602 и 5 решений по сайту (site.md §7); подпись кода — позже.
+Дальше (без владельца): SEC-CODES-REVOKE (backend), хвосты backend/release-manager/windows (OpenRGB-служба в предупреждении), ios — 2 неиспользуемые строки rgb.applied*. Apple-reauth — после Apple Developer Program (БЛОКЕР РЕЛИЗА).
+Правила: коммит — после QA (push до QA ради CI разрешён); деплой/облако/публикация — только с «да»; агенты с правом записи — по одному.
+
 ## Старт новой сессии (точка остановки 2026-11-30, вечер)
 Рабочая ветка: claude/sweet-bardeen-169fay (продолжение claude/ecstatic-galileo-ocu7yc; PR Narek814/nexus-pc#11 — только CI, не сливать). iOS CI на этой ветке — ручной запуск ios.yml (workflow_dispatch).
 Сделано и ПРИНЯТО в этой сессии (QA; security где нужно): E6-ACC-2b + 2c (Мои устройства, PCL-1/2, дефис XXXX-XXXX), E6-ACC-EVENTS + EVENTS-2 (уведомления pc.rebound, SHA-256(sub)), E6-ACC-3 + 3b (удаление аккаунта A9, каркас Pro A10). Последний CI: 260 тестов, Debug/Release. Подробно — E6-PLAN.md (разделы с «E6-ACC-2b — ПРИНЯТО»), планы — E6-ACC-2-PLAN.md, E6-ACC-3-PLAN.md.
