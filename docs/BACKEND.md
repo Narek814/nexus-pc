@@ -45,7 +45,7 @@
   **Запрещено хранить** в этой и любой другой таблице сетевые и аппаратные данные ПК: IP-адреса, MAC, имена хостов в сети, отпечатки оборудования и сертификатов, ключи и токены сопряжения. Тест `exact_columns_no_network_data` сверяет точный список колонок через `information_schema`; новая колонка — только через решение владельца.
 
   Права: `authenticated` видит и переименовывает (только `display_name`) только свои ПК (политики `my_pcs_select_own`, `my_pcs_update_own`); прямого DELETE у клиента нет (ни права, ни политики) — ПК удаляется только через `pc_release`, который отзывает refresh-токены и аннулирует живые коды входа (E3-5c); вставка клиентом запрещена — запись создаёт сервер при входе ПК (E3-5, `service_role`). У `anon` прав нет. Лимит — не больше 20 ПК на пользователя: триггер `my_pcs_limit` (BEFORE INSERT / UPDATE OF `user_id`, функция `my_pcs_enforce_limit`, SECURITY DEFINER, `search_path = ''`, advisory-блокировка по пользователю против гонок) действует для всех ролей, включая `service_role` и владельца таблицы.
-- `public.subscriptions` — подписки (заготовка под E7; данных карт нет): `id`, `user_id` → `auth.users` (каскад), `source` ∈ {`manual`,`web`,`appstore`}, `status` ∈ {`active`,`canceled`,`refunded`,`revoked`,`expired`}, `product` ∈ {`pro_monthly`,`pro_yearly`}, `current_period_end`, `revoked_at`, `created_at`, `updated_at`. `authenticated` только читает свои строки (`subscriptions_select_own`); пишет только `service_role`; у `anon` прав нет.
+- `public.subscriptions` — подписки (заготовка под E7; данных карт нет): `id`, `user_id` → `auth.users` (каскад), `source` ∈ {`manual`,`web`,`appstore`}, `status` ∈ {`active`,`canceled`,`grace`,`billing_retry`,`refunded`,`revoked`,`expired`} (E7-1: плюс App Store-столбцы, см. раздел App Store), `product` ∈ {`pro_monthly`,`pro_yearly`}, `current_period_end`, `revoked_at`, `created_at`, `updated_at`. `authenticated` только читает свои строки (`subscriptions_select_own`); пишет только `service_role`; у `anon` прав нет.
 - `public.payment_events` (`provider`, `event_id`, `received_at`; PK `(provider, event_id)`) — журнал идемпотентности webhooks для E7. Доступ только у `service_role` (select, insert), политик нет.
 
 Функция `public.entitlement_for_pc(p_pc_id uuid) → (state, plan, features[])` — SECURITY DEFINER, `search_path = ''`, EXECUTE только у `service_role`. Права считаются **по владельцу ПК** (`my_pcs.user_id`), а не по подключившемуся:
@@ -208,6 +208,28 @@ nexus-pc-login-v1|consume|{pcId}|{sha256hex(deviceCode)}|{nonceB64u}|{ts}
 Все SECURITY DEFINER, `search_path = ''`, только чтение; EXECUTE отозван у `public`, `anon`, `authenticated`.
 
 Тесты: `tests/sql/70_entitlement_for_user.sql` — 20 проверок (Pro/Free/revoked/истёкший срок/неизвестный пользователь/null; `entitlement_for_pc` совпадает с `entitlement_for_user` владельца для всех ПК всех тестов и прежний `unlinked`; SECURITY DEFINER и `search_path`; EXECUTE только у `service_role` по каталогу и отказ при вызове `anon`/`authenticated`; функции чтения: ключ есть/нет, живой код, использованный/истёкший/неизвестный — пусто). Всего `run_sql_tests.sh`: **248** проверок (228 прежних + 20; с E3-7b — 250).
+
+## App Store: подписки и журнал событий (E7-1, миграция `20261201000016_appstore.sql`)
+
+Решения владельца: семейного доступа нет, пробного периода нет, sandbox разрешён (столбец `environment`), refresh token Apple не хранится.
+
+- `subscriptions`: новые столбцы `original_transaction_id`, `environment` ∈ {`Sandbox`,`Production`}, `app_account_token` (uuid), `auto_renew`, `last_transaction_id`, `last_event_at` (signedDate последнего применённого события). Уникальный индекс `(source, original_transaction_id)` при непустом `original_transaction_id`.
+- `status` дополнен: `grace` (льготный период, `current_period_end` = gracePeriodExpiresDate) и `billing_retry` (оплата не прошла, Pro нет). `active` = оплачено; `canceled` = автопродление выключено, период идёт; `expired`/`refunded`/`revoked` без изменений.
+- `entitlement_for_user`: Pro дают `active`, `canceled`, `grace` при `current_period_end > now()`. Сигнатура и список фич прежние; `entitlement_for_pc` делегирует сюда.
+- `payment_events`: nullable `notification_type`, `environment`. `user_id` и email не добавляются (E3-8).
+- RLS и гранты таблиц не менялись: клиенты только читают свои строки `subscriptions`, пишет только `service_role`.
+
+### `apply_appstore_event(...) → 'applied' | 'duplicate' | 'stale'`
+
+Параметры: `p_event_id, p_env, p_type, p_user, p_otid, p_product, p_status, p_period_end, p_revoked_at, p_auto_renew, p_signed_at, p_txid` (`p_txid text default null` — transactionId, пишется в `last_transaction_id`; null оставляет прежнее значение). SECURITY DEFINER, `search_path = ''`, EXECUTE только у `service_role`. Один вызов — одна транзакция:
+1. insert в `payment_events` (`provider='appstore'`); конфликт → `duplicate`, ничего не меняется.
+2. `p_otid = null` (уведомление TEST) → только журнал, `applied`.
+3. Advisory-lock по `original_transaction_id`, затем поиск строки `source='appstore'`. Есть строка и `p_signed_at < last_event_at` → `stale` (строка не меняется, событие остаётся в журнале). Иначе обновление статуса, продукта, срока, `environment`, `auto_renew`, `last_event_at`. Владелец (`user_id`) существующей строки событием не меняется.
+4. Строки нет: при `p_user = null` — исключение `no_data_found` (откатывается и запись журнала, Apple сможет повторить); иначе создаётся строка с `user_id = app_account_token = p_user`.
+
+Владелец существующей подписки событием App Store не меняется, даже если appAccountToken другой (решение владельца E7-1). Событие без пользователя для неизвестной подписки даёт исключение, Edge отвечает 500, Apple повторяет (решение E7-1). `account_delete` не менялся: строки `subscriptions` удаляются, как раньше.
+
+Тесты: `tests/sql/75_appstore.sql` — 25 проверок (`p_txid`: запись, обновление, сохранение при null; гранты и SECURITY DEFINER; отказ `authenticated` в EXECUTE и в записи `subscriptions`/`payment_events`; новая строка и журнал; `duplicate` без изменений; обновление; `stale` без изменений; владелец не меняется; `p_user=null` без строки — нет строки и нет журнала; TEST — только журнал; неверный `environment`; уникальность; `grace` → pro, истёкший `grace` и `billing_retry` → free; refunded и revoked → `revoked`; RLS — чужие строки не видны). Всего `run_sql_tests.sh` после E7-1: **383** проверок.
 
 ## Edge Functions (E3-7a: `pc-login-start`, `pc-login-poll`, `pc-token`)
 
