@@ -27,7 +27,7 @@ import { hmac } from "../_shared/codes.ts";
 import { endpoint, HttpError, jsonResponse, readJsonObject } from "../_shared/http.ts";
 import { bearerJwt } from "../_shared/auth.ts";
 import { clientIp, hit, ipKey, type Bucket } from "../_shared/ratelimit.ts";
-import { APPLE_CODE_RE, hasAppleIdentity, revokeWithCode, siwaKeyFromEnv, type SiwaKey } from "../_shared/apple_auth.ts";
+import { APPLE_CODE_RE, appleIdentity, revokeWithCode, siwaKeyFromEnv, type SiwaKey } from "../_shared/apple_auth.ts";
 
 export const REAUTH_MAX_AGE_SEC = 300;
 // Allowed clock skew for timestamps in the future.
@@ -45,6 +45,8 @@ export interface AuthUser {
   lastSignInAt: number | null; // Unix seconds
   hasVerifiedFactor: boolean; // any MFA factor with status "verified"
   apple?: boolean; // has an identity with provider "apple" (E7-3)
+  appleSub?: string | null; // sub of that identity (provider_id / identity_data.sub)
+  appleLastSignInAt?: number | null; // last_sign_in_at of that identity, Unix seconds
 }
 
 export interface AuthApi {
@@ -92,7 +94,9 @@ export class GoTrueApi implements AuthApi {
       const t = Date.parse(u.last_sign_in_at);
       if (Number.isFinite(t)) last = Math.floor(t / 1000);
     }
-    return { id: u.id, lastSignInAt: last, hasVerifiedFactor: verifiedFactor(u.factors), apple: hasAppleIdentity(u) };
+    const ai = appleIdentity(u);
+    return { id: u.id, lastSignInAt: last, hasVerifiedFactor: verifiedFactor(u.factors), apple: ai !== null,
+      appleSub: ai?.sub ?? null, appleLastSignInAt: ai?.lastSignInAt ?? null };
   }
 
   async deleteUser(id: string): Promise<void> {
@@ -143,7 +147,9 @@ export const REAUTH_METHODS: ReadonlySet<string> = new Set(["password", "otp"]);
 // E7-3: amr methods GoTrue writes for a Sign in with Apple id_token grant.
 // supabase/auth internal/api/token_oidc.go issues the session with
 // models.OAuth -> amr method "oauth". Accepted only for users that have an
-// identity with provider "apple" (the product enables no other oauth provider).
+// identity with provider "apple" whose own last_sign_in_at is fresh (<= 300 s)
+// (the product enables no other oauth provider and no identity linking;
+// revisit if either is enabled).
 export const APPLE_REAUTH_METHODS: ReadonlySet<string> = new Set(["oauth"]);
 
 // Freshness of the session itself (S-1): amr entries are fixed per session
@@ -205,7 +211,7 @@ export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Respo
     const user = await deps.auth.getUser(jwt);
     if (!user) throw new HttpError(401, "auth.required");
     const c = jwtClaims(jwt);
-    if (!c || c.sub !== user.id || !freshAmr(c.amr, now, user.apple ? APPLE_USER_METHODS : REAUTH_METHODS)
+    if (!c || c.sub !== user.id || !freshAmr(c.amr, now, user.apple && fresh(user.appleLastSignInAt, now) ? APPLE_USER_METHODS : REAUTH_METHODS)
         || !fresh(c.iat, now) || !fresh(user.lastSignInAt, now)
         || (user.hasVerifiedFactor && c.aal !== "aal2")) {
       throw new HttpError(401, "reauth.required");
@@ -222,7 +228,7 @@ export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Respo
     const subActive = (await db.rpc("account_subscription_active", { p_user_id: user.id })) === true;
     const out: Record<string, unknown> = {};
     if (siwa && code !== null) {
-      const r = await revokeWithCode(deps.fetchFn ?? fetch, siwa, code, now);
+      const r = await revokeWithCode(deps.fetchFn ?? fetch, siwa, code, now, user.appleSub ?? "");
       // Owner decision E7-3: rejected code -> 400, account kept, client signs in again.
       if (r.kind === "code_invalid") throw new HttpError(400, "apple.code_invalid");
       out.apple_revoke = r.kind;

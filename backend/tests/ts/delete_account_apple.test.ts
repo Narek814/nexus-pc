@@ -5,7 +5,7 @@ import {
   APPLE_REAUTH_METHODS, createHandler, GoTrueApi, type AuthApi, type AuthUser,
 } from "../../supabase/functions/delete-account/index.ts";
 import {
-  APPLE_REVOKE_URL, APPLE_TOKEN_URL, hasAppleIdentity, revokeWithCode, SIWA_SECRET_TTL_SEC, siwaClientSecret,
+  APPLE_REVOKE_URL, APPLE_TOKEN_URL, hasAppleIdentity, readLimited, revokeWithCode, SIWA_SECRET_TTL_SEC, siwaClientSecret,
   siwaKeyFromEnv, type SiwaKey,
 } from "../../supabase/functions/_shared/apple_auth.ts";
 import { captureConsole, deps, FakeDb, NOW, post, USER_A } from "./_helpers.ts";
@@ -42,7 +42,10 @@ function appleFetch(token: () => Response | Promise<Response>, revoke: () => Res
   return { f, seen };
 }
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
-const okToken = () => json({ access_token: ACCESS, refresh_token: REFRESH, id_token: "x.y.z", token_type: "Bearer", expires_in: 3600 });
+const APPLE_SUB = "001234.0123456789abcdef0123456789abcdef.1234";
+const idTok = (over: Record<string, unknown> = {}) => jwtOf({ iss: "https://appleid.apple.com", aud: "com.example.nexus",
+  sub: APPLE_SUB, iat: NOW - 1, exp: NOW + 600, ...over });
+const okToken = () => json({ access_token: ACCESS, refresh_token: REFRESH, id_token: idTok(), token_type: "Bearer", expires_in: 3600 });
 
 class FakeAuth implements AuthApi {
   calls: string[] = [];
@@ -52,10 +55,11 @@ class FakeAuth implements AuthApi {
   async deleteUser(id: string) { this.calls.push("delete:" + id); }
 }
 
-function setup(o: { jwt: string; apple?: boolean; last?: number; sub?: boolean; siwa?: SiwaKey | null;
+function setup(o: { jwt: string; apple?: boolean; appleLast?: number | null; last?: number; sub?: boolean; siwa?: SiwaKey | null;
   fetch?: ReturnType<typeof appleFetch>; useConsole?: boolean } ) {
   const db = new FakeDb({ account_purge: () => "ok", account_subscription_active: () => o.sub ?? false });
-  const auth = new FakeAuth({ [o.jwt]: { id: USER_A, lastSignInAt: o.last ?? NOW - 10, hasVerifiedFactor: false, apple: o.apple ?? true } });
+  const auth = new FakeAuth({ [o.jwt]: { id: USER_A, lastSignInAt: o.last ?? NOW - 10, hasVerifiedFactor: false, apple: o.apple ?? true,
+    appleSub: APPLE_SUB, appleLastSignInAt: o.appleLast === undefined ? NOW - 10 : o.appleLast } });
   const af = o.fetch ?? appleFetch(okToken, () => new Response(null, { status: 200 }));
   const base = deps(db);
   const secLines: string[] = [];
@@ -136,7 +140,7 @@ test("Apple user, fresh + code -> token, revoke (refresh_token), then purge and 
 
 test("no refresh_token in Apple answer -> revoke the access_token", async () => {
   const jwt = fresh("oauth");
-  const af = appleFetch(() => json({ access_token: ACCESS, token_type: "Bearer" }), () => new Response(null, { status: 200 }));
+  const af = appleFetch(() => json({ access_token: ACCESS, token_type: "Bearer", id_token: idTok() }), () => new Response(null, { status: 200 }));
   const s = setup({ jwt, fetch: af });
   assert.deepEqual(await (await s.h(req(jwt))).json(), { apple_revoke: "ok" });
   assert.equal(af.seen[1].form.get("token"), ACCESS);
@@ -238,7 +242,7 @@ test("Apple user without SIWA config -> 500 before limits, purge and Apple calls
     assert.equal(s.seen.length, 0);
   }
   const db = new FakeDb({});
-  const auth = new FakeAuth({ [jwt]: { id: USER_A, lastSignInAt: NOW - 10, hasVerifiedFactor: false, apple: true } });
+  const auth = new FakeAuth({ [jwt]: { id: USER_A, lastSignInAt: NOW - 10, hasVerifiedFactor: false, apple: true, appleLastSignInAt: NOW - 10 } });
   assert.equal((await createHandler({ ...deps(db), auth })(req(jwt))).status, 500); // no siwaKey dep
   assert.equal(db.calls.length, 0);
 });
@@ -270,7 +274,7 @@ test("siwaKeyFromEnv: missing / malformed values -> null", async () => {
 
 test("revokeWithCode: only fixed appleid.apple.com hosts, no redirects followed", async () => {
   const af = appleFetch(okToken, () => new Response(null, { status: 200 }));
-  assert.deepEqual(await revokeWithCode(af.f, SIWA, CODE, NOW), { kind: "ok" });
+  assert.deepEqual(await revokeWithCode(af.f, SIWA, CODE, NOW, APPLE_SUB), { kind: "ok" });
   for (const x of af.seen) {
     assert.ok(x.url.startsWith("https://appleid.apple.com/auth/"));
     assert.equal(x.init.redirect, "error");
@@ -300,4 +304,123 @@ test("default console: one access line + one security line; no code, Apple token
   for (const x of [CODE, REFRESH, ACCESS, secret, secret.split(".")[2], jwt, USER_A, "BEGIN PRIVATE KEY", DER.slice(10, 40)]) {
     assert.ok(!all.includes(x), "leak");
   }
+});
+
+test("F1: id_token from Apple must match the user's Apple sub, aud, iss, exp; else 400 code_invalid, no revoke, no delete", async () => {
+  const bad: [string, () => Response][] = [
+    ["other sub", () => json({ refresh_token: REFRESH, id_token: idTok({ sub: "009999.other.0001" }) })],
+    ["wrong aud", () => json({ refresh_token: REFRESH, id_token: idTok({ aud: "com.other.app" }) })],
+    ["aud array of 2", () => json({ refresh_token: REFRESH, id_token: idTok({ aud: ["com.example.nexus", "x"] }) })],
+    ["wrong iss", () => json({ refresh_token: REFRESH, id_token: idTok({ iss: "https://evil.example" }) })],
+    ["expired", () => json({ refresh_token: REFRESH, id_token: idTok({ exp: NOW }) })],
+    ["no exp", () => json({ refresh_token: REFRESH, id_token: idTok({ exp: undefined }) })],
+    ["no id_token", () => json({ refresh_token: REFRESH })],
+    ["garbage id_token", () => json({ refresh_token: REFRESH, id_token: "a.%%%.c" })],
+    ["id_token not string", () => json({ refresh_token: REFRESH, id_token: 5 })],
+  ];
+  for (const [name, tok] of bad) {
+    const jwt = fresh("oauth");
+    const af = appleFetch(tok, () => new Response(null));
+    const s = setup({ jwt, fetch: af });
+    const r = await s.h(req(jwt));
+    assert.equal(r.status, 400, name);
+    assert.deepEqual(await r.json(), { error: "apple.code_invalid" }, name);
+    assert.deepEqual(af.seen.map((x) => x.url), [APPLE_TOKEN_URL], name);
+    assert.ok(!s.db.names().includes("account_purge"), name);
+    assert.deepEqual(s.auth.calls, ["getUser"], name);
+  }
+  // User without a usable Apple sub -> never matches.
+  const jwt = fresh("oauth");
+  const db = new FakeDb({ account_purge: () => "ok", account_subscription_active: () => false });
+  const auth = new FakeAuth({ [jwt]: { id: USER_A, lastSignInAt: NOW - 10, hasVerifiedFactor: false, apple: true,
+    appleSub: null, appleLastSignInAt: NOW - 10 } });
+  const af = appleFetch(okToken, () => new Response(null));
+  const h = createHandler({ ...deps(db), auth, siwaKey: async () => SIWA, fetchFn: af.f });
+  assert.equal((await h(req(jwt))).status, 400);
+  assert.equal(af.seen.length, 1);
+  assert.ok(!db.names().includes("account_purge"));
+  // aud as a one-element array is accepted.
+  const ok = setup({ jwt, fetch: appleFetch(() => json({ refresh_token: REFRESH, id_token: idTok({ aud: ["com.example.nexus"] }) }),
+    () => new Response(null)) });
+  assert.deepEqual(await (await ok.h(req(jwt))).json(), { apple_revoke: "ok" });
+});
+
+test("F2: fresh oauth amr but stale Apple identity last_sign_in_at -> 401 reauth.required", async () => {
+  for (const appleLast of [NOW - 301, NOW - 4000, null]) {
+    const jwt = fresh("oauth");
+    const s = setup({ jwt, appleLast });
+    const r = await s.h(req(jwt));
+    assert.equal(r.status, 401, String(appleLast));
+    assert.deepEqual(await r.json(), { error: "reauth.required" });
+    assert.equal(s.db.calls.length, 0);
+    assert.equal(s.seen.length, 0);
+  }
+  // Password re-auth of an Apple user does not depend on the Apple identity time.
+  const pw = fresh("password");
+  assert.equal((await setup({ jwt: pw, appleLast: NOW - 4000 }).h(req(pw))).status, 200);
+  // Boundary: identity signed in exactly 300 s ago.
+  const jwt = fresh("oauth");
+  assert.equal((await setup({ jwt, appleLast: NOW - 300 }).h(req(jwt))).status, 200);
+});
+
+test("F2: GoTrueApi reads Apple sub (provider_id / identity_data.sub) and identity last_sign_in_at", async () => {
+  const run = async (identities: unknown) => {
+    const f = (async () => json({ id: USER_A, identities })) as unknown as typeof fetch;
+    return (await new GoTrueApi("https://p.example", "s", "a", f).getUser("j.w.t"))!;
+  };
+  const t = "2026-11-23T00:00:00Z";
+  const u = await run([{ provider: "email", provider_id: "e", last_sign_in_at: t },
+    { provider: "apple", provider_id: APPLE_SUB, identity_data: { sub: APPLE_SUB }, last_sign_in_at: t }]);
+  assert.deepEqual([u.apple, u.appleSub, u.appleLastSignInAt], [true, APPLE_SUB, Date.parse(t) / 1000]);
+  assert.equal((await run([{ provider: "apple", identity_data: { sub: APPLE_SUB } }])).appleSub, APPLE_SUB);
+  assert.equal((await run([{ provider: "apple", provider_id: APPLE_SUB, identity_data: { sub: "other" } }])).appleSub, null);
+  assert.equal((await run([{ provider: "apple" }])).appleLastSignInAt, null);
+  const none = await run(null);
+  assert.deepEqual([none.apple, none.appleSub], [false, null]);
+});
+
+test("F3: purge fails after revoke -> 500; retry with a new code revokes again and deletes", async () => {
+  const jwt = fresh("oauth");
+  let purge = "fail";
+  const db = new FakeDb({ account_subscription_active: () => false,
+    account_purge: () => { if (purge === "fail") throw new Error("db down"); return "ok"; } });
+  const auth = new FakeAuth({ [jwt]: { id: USER_A, lastSignInAt: NOW - 10, hasVerifiedFactor: false, apple: true,
+    appleSub: APPLE_SUB, appleLastSignInAt: NOW - 10 } });
+  const af = appleFetch(okToken, () => new Response(null, { status: 200 }));
+  const h = createHandler({ ...deps(db), auth, sleep: async () => {}, siwaKey: async () => SIWA, fetchFn: af.f });
+  const r1 = await h(req(jwt));
+  assert.equal(r1.status, 500);
+  assert.deepEqual(auth.calls, ["getUser"]); // no admin delete
+  assert.deepEqual(af.seen.map((x) => x.url), [APPLE_TOKEN_URL, APPLE_REVOKE_URL]);
+  purge = "ok";
+  const r2 = await h(req(jwt, { apple_authorization_code: "c0de.second" }));
+  assert.equal(r2.status, 200);
+  assert.deepEqual(await r2.json(), { apple_revoke: "ok" });
+  assert.equal(af.seen[2].form.get("code"), "c0de.second");
+  assert.equal(af.seen.length, 4);
+  assert.deepEqual(auth.calls, ["getUser", "getUser", "delete:" + USER_A]);
+});
+
+test("F5: Apple body read as a bounded stream (no content-length) -> oversized = failed", async () => {
+  const big = () => {
+    let n = 0;
+    const s = new ReadableStream<Uint8Array>({ pull(c) { n++; if (n > 100) { c.close(); return; } c.enqueue(new Uint8Array(1024).fill(32)); } });
+    return new Response(s, { status: 200 });
+  };
+  const jwt = fresh("oauth");
+  const af = appleFetch(big, () => new Response(null));
+  const s = setup({ jwt, fetch: af });
+  const r = await s.h(req(jwt));
+  assert.deepEqual(await r.json(), { apple_revoke: "failed" });
+  assert.equal(af.seen.length, 1);
+});
+
+test("F5: readLimited stops pulling past the limit; content-length over limit -> not read", async () => {
+  let pulled = 0;
+  const s = new ReadableStream<Uint8Array>({ pull(c) { pulled++; c.enqueue(new Uint8Array(1024)); } }); // endless
+  assert.equal(await readLimited(new Response(s), 16384), null);
+  assert.ok(pulled <= 18, String(pulled));
+  assert.equal(await readLimited(new Response("x".repeat(10), { headers: { "content-length": "999999" } }), 16384), null);
+  assert.equal(await readLimited(new Response('{"a":1}'), 16384), '{"a":1}');
+  assert.equal(await readLimited(new Response(new Uint8Array([0xff, 0xfe])), 16384), null);
 });
