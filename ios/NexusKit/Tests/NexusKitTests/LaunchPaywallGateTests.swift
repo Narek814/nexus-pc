@@ -23,6 +23,16 @@ final class LaunchPaywallGateTests: XCTestCase {
         XCTAssertTrue(show(lastShown: now.addingTimeInterval(-day * 3)))
     }
 
+    func testOnlyPairAndAuthLinksDismiss() {
+        func dismisses(_ s: String) -> Bool { LaunchPaywallGate.linkDismissesPaywall(URL(string: s)!) }
+        XCTAssertTrue(dismisses("nexuspc://pair?h=1"))
+        XCTAssertTrue(dismisses("nexuspc://auth?code=x"))
+        XCTAssertFalse(dismisses("nexuspc://action/lock"))
+        XCTAssertFalse(dismisses("nexuspc://other"))
+        XCTAssertFalse(dismisses("https://pair"))
+        XCTAssertFalse(dismisses("nexuspc:pair"))
+    }
+
     func testClockMovedBack() {
         XCTAssertFalse(show(lastShown: now.addingTimeInterval(60)))
         XCTAssertTrue(show(lastShown: now.addingTimeInterval(day * 2)), "stored time far in the future is ignored")

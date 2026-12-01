@@ -107,8 +107,10 @@ struct RootTabView: View {
             if isPro { showingLaunchPaywall = false }
         }
         .onOpenURL { url in
-            Self.openedByDeepLink = true
-            if showingLaunchPaywall {
+            // Owner decision IOS-PAYWALL-LINKS: only pairing and sign-in links cancel or close the offer.
+            let dismisses = LaunchPaywallGate.linkDismissesPaywall(url)
+            if dismisses { Self.openedByDeepLink = true }
+            if dismisses, showingLaunchPaywall {
                 pendingURL = url
                 showingLaunchPaywall = false
             } else {
