@@ -119,7 +119,8 @@ ICONS = {
           '<rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2"/>',
     "lock": '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     "check": '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
-    "download": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    "tick": '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    "download":'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
 }
 
 
@@ -178,7 +179,7 @@ def header(t: dict, lang: str, slug: str) -> str:
     me = page_path(lang, slug)
     home = link_to(me, page_path(lang, ""))
     anchor_base = "" if slug == "" else home
-    items = [("features", t["navFeatures"]), ("security", t["navSecurity"]),
+    items = [("features", t["navFeatures"]), ("pricing", t["navPricing"]), ("security", t["navSecurity"]),
              ("start", t["navStart"]), ("faq", t["navFaq"])]
     links = "".join(f'<li><a href="{anchor_base}#{a}">{esc(label)}</a></li>' for a, label in items)
     root = rel_root(me)
@@ -216,6 +217,61 @@ def footer(t: dict, lang: str, slug: str, values: dict) -> str:
 </footer>
 </body>
 </html>
+"""
+
+
+def features_note(t: dict) -> str:
+    """featuresNote with the word Pricing/Тарифы linked to #pricing (spec §4.3)."""
+    note = esc(t["featuresNote"])
+    word = esc(t["navPricing"])
+    i = note.rfind(word)
+    if i < 0:
+        raise BuildError("navPricing word not found in featuresNote")
+    return note[:i] + f'<a href="#pricing">{word}</a>' + note[i + len(word):]
+
+
+def pricing_section(t: dict, root: str, values: dict) -> str:
+    """Free / Pro plan cards (spec §4.11). No purchase on the site."""
+    dl = root + esc(values["DOWNLOAD_PATH"])
+
+    def items(keys, first_strong=False):
+        out = ""
+        for n, k in enumerate(keys):
+            cls = ' class="plan-strong"' if first_strong and n == 0 else ""
+            out += f'<li{cls}>{icon("tick", "tick")}<span>{esc(t[k])}</span></li>'
+        return out
+
+    free = items(["prFreePower", "prFreeStatus", "prFreeApps", "prFreeKeyboard", "prFreeTouchpad",
+                  "prFreeScreen", "prFreeMonitor", "prFreeFiles"])
+    pro = items(["prProAllFree", "prProProfiles", "prProRgb", "prProAuto", "prProMonitor",
+                 "prProFiles", "prProVideo"], first_strong=True)
+    return f"""<section id="pricing" aria-labelledby="pricing-title">
+<div class="wrap">
+<h2 id="pricing-title">{esc(t["prTitle"])}</h2>
+<p class="section-sub">{esc(t["prSubtitle"])}</p>
+<ul class="plans">
+<li><article class="plan" aria-labelledby="plan-free">
+<h3 id="plan-free">{esc(t["prFreeName"])}</h3>
+<p class="plan-tagline">{esc(t["prFreeTagline"])}</p>
+<p class="plan-price"><span class="price">{esc(t["prFreePrice"])}</span></p>
+<p class="plan-sub">{esc(t["prFreePriceNote"])}</p>
+<div class="plan-cta"><a class="btn-plan" href="{dl}" download aria-label="{esc(t["prFreeCtaA11y"])}">{esc(t["prFreeCta"])}</a></div>
+<ul class="plan-list" aria-label="{esc(t["prFreeListLabel"])}">{free}</ul>
+</article></li>
+<li><article class="plan plan-pro" aria-labelledby="plan-pro">
+<p class="plan-badge">{esc(t["prBadge"])}</p>
+<h3 id="plan-pro">{esc(t["prProName"])}</h3>
+<p class="plan-tagline">{esc(t["prProTagline"])}</p>
+<p class="plan-price"><span class="sr-only">{esc(t["prProPriceA11y"])}</span><span aria-hidden="true"><span class="price">{esc(t["prProPrice"])}</span> <span class="per">{esc(t["prProPer"])}</span></span></p>
+<p class="plan-sub" aria-hidden="true">{esc(t["prProYearly"])}</p>
+<div class="plan-cta"><a class="btn-primary btn-plan-pro" href="{dl}" download aria-label="{esc(t["prProCtaA11y"])}">{esc(t["prProCta"])}</a>
+<p class="plan-note">{esc(t["prProNote"])}</p></div>
+<ul class="plan-list" aria-label="{esc(t["prProListLabel"])}">{pro}</ul>
+</article></li>
+</ul>
+<p class="note price-note">{esc(t["prPriceNote"])}</p>
+</div>
+</section>
 """
 
 
@@ -287,10 +343,10 @@ def home_page(t: dict, lang: str, values: dict) -> str:
 <div class="wrap">
 <h2 id="features-title">{esc(t["featuresTitle"])}</h2>
 <ul class="grid grid-3">{fcards}</ul>
-<p class="note">{esc(t["featuresNote"])}</p>
+<p class="note">{features_note(t)}</p>
 </div>
 </section>
-<section id="security" aria-labelledby="security-title">
+{pricing_section(t, root, values)}<section id="security" aria-labelledby="security-title">
 <div class="wrap">
 <h2 id="security-title">{esc(t["securityTitle"])}</h2>
 <ul class="grid grid-2">{scards}</ul>

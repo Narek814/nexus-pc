@@ -130,6 +130,33 @@ section:last-child { padding-bottom: var(--section); }
 }
 .badge-soon { display: inline-block; border: 1px solid var(--border-subtle); background: var(--bg-sunken); color: var(--text-primary); border-radius: 999px; padding: .25rem .75rem; }
 
+/* Pricing (§4.11) */
+.section-sub { color: var(--text-secondary); max-width: 60ch; }
+.plans { list-style: none; display: grid; gap: 1rem; grid-template-columns: 1fr; margin-top: 1.5rem; }
+@media (min-width: 768px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; } }
+.plans > li { display: flex; min-width: 0; }
+.plan { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 1.5rem; overflow-wrap: break-word; animation: appear .2s ease-out both; }
+@media (min-width: 1024px) { .plan { padding: 2rem; } }
+.plan-pro { border: 2px solid var(--accent-primary); box-shadow: 0 0 24px rgb(155 92 255 / .35); }
+.plan h3 { font-size: 1.5rem; margin: 0 0 .25rem; }
+.plan-tagline { color: var(--text-secondary); margin: 0 0 1.25rem; }
+.plan-badge { align-self: flex-start; margin: 0 0 .75rem; padding: .25rem .75rem; border-radius: 999px; background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary)); color: var(--text-on-accent); font-size: .875rem; font-weight: 600; }
+.plan-price { margin: 0; line-height: 1.1; }
+.plan-price .price { font-size: 2.5rem; font-weight: 700; color: var(--text-primary); }
+.plan-price .per { font-size: 1rem; color: var(--text-secondary); }
+.plan-sub { color: var(--text-secondary); font-size: .9375rem; margin: .5rem 0 1.25rem; }
+.plan-cta { padding-bottom: 1.25rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle); }
+.btn-plan, .btn-plan-pro { display: flex; width: 100%; min-height: 44px; justify-content: center; align-items: center; text-align: center; padding: .625rem 1rem; }
+.btn-plan { border: 1.5px solid var(--accent-secondary); border-radius: 14px; background: transparent; color: var(--text-primary); font-weight: 600; text-decoration: none; transition: background-color .2s; }
+.btn-plan:hover { background: rgb(0 220 255 / .12); text-decoration: none; }
+.btn-plan-pro { font-size: 1rem; }
+.plan-note { color: var(--text-secondary); font-size: .875rem; margin: .75rem 0 0; }
+.plan-list { list-style: none; margin: 0; padding: 0; }
+.plan-list li { display: flex; gap: .5rem; align-items: flex-start; margin-bottom: .5rem; }
+.plan-list .tick { flex: none; width: 20px; height: 20px; margin-top: .15em; color: var(--state-success); }
+.plan-strong { font-weight: 600; }
+.price-note { text-align: center; max-width: 70ch; margin-left: auto; margin-right: auto; margin-top: 1.5rem; font-size: .875rem; }
+
 /* Requirements */
 .req { width: 100%; border-collapse: collapse; background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: 16px; overflow: hidden; }
 .req th, .req td { text-align: left; vertical-align: top; padding: 1rem 1.25rem; border-top: 1px solid var(--border-subtle); }
@@ -184,5 +211,9 @@ section:last-child { padding-bottom: var(--section); }
   body { background: Canvas; }
   .btn-primary, .step-num { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; box-shadow: none; }
   .hero-logo, .notfound img { box-shadow: none; }
-  .card, .faq, .download-card, .soon, .draft { border: 1px solid CanvasText; }
+  .card, .faq, .download-card, .soon, .draft, .plan { border: 1px solid CanvasText; }
+  .plan-pro { border: 2px solid Highlight; box-shadow: none; }
+  .plan-badge { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
+  .btn-plan { border-color: ButtonText; color: ButtonText; }
+  .plan-list .tick { color: CanvasText; }
 }

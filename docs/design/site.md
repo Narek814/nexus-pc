@@ -1,6 +1,6 @@
 # Сайт Nexus PC (EN/RU) — спецификация
 
-Статус: SITE-UX-1. Исполнитель вёрстки — `web-developer` (`site/**`).
+Статус: SITE-UX-1, SITE-UX-2 (тарифы, §4.11). Исполнитель вёрстки — `web-developer` (`site/**`).
 Опора: `docs/USER_GUIDE.md` (функции), `docs/design/foundations.md` (токены), `docs/design/windows.md` §7.3 (сторонние компоненты), `ios/project.yml` (iOS 17.0).
 Пометка **[по умолчанию]** — рекомендация дизайнера, ждёт подтверждения владельца (§7).
 
@@ -14,7 +14,7 @@
 - статический сайт, GitHub Pages (`narek814.github.io/nexus-pc`, позже свой домен — все ссылки только относительные);
 - установщик `NexusPC-Setup.exe` лежит на самом сайте (`{DOWNLOAD_PATH}`);
 - iPhone-приложение: только блок «Скоро в App Store», **без** ссылок на сайдлоад, Sideloadly, IPA, GitHub Actions;
-- нет аккаунтов, входа, оплаты, тарифов, Pro, цен;
+- нет аккаунтов, входа и оплаты на сайте. Тарифы Free / Pro и цены **показываются** в блоке `#pricing` (SITE-UX-2, решение владельца 2026-12-01; заменяет прежнее «без Pro и цен»). Купить Pro на сайте нельзя: обе кнопки тарифов ведут на скачивание установщика, Pro оформляется в iPhone-приложении;
 - нет внешних трекеров, аналитики, CDN-шрифтов, внешних скриптов, iframe, cookie, `localStorage`.
 
 Плейсхолдеры (подставляются при сборке релиза): `{VERSION}`, `{SIZE_MB}`, `{SHA256}`, `{DOWNLOAD_PATH}`, `{RELEASE_DATE}`, `{THIRD_PARTY_SOURCES_PATH}`, `{CONTACT_EMAIL}`, `{YEAR}`. Все, кроме `{CONTACT_EMAIL}`, обязательны: если остались неподставленными — сборка падает. `{CONTACT_EMAIL}` пустой → блок «Связь» на странице конфиденциальности не выводится.
@@ -34,14 +34,14 @@
 
 Язык по умолчанию — EN. Автоперенаправления по языку браузера **нет**; есть переключатель. `<html lang="en">` / `<html lang="ru">`, `<link rel="alternate" hreflang="en|ru|x-default">` на парные страницы.
 
-Якоря главной: `#download`, `#features`, `#security`, `#start`, `#requirements`, `#faq`, вопросы — `#faq-smartscreen`, `#faq-verify`, `#faq-free`, `#faq-internet`, `#faq-away`, `#faq-iphone`, `#faq-installs`, `#faq-update`, `#faq-uninstall`.
+Якоря главной: `#download`, `#features`, `#pricing`, `#security`, `#start`, `#requirements`, `#faq`, вопросы — `#faq-smartscreen`, `#faq-verify`, `#faq-free`, `#faq-internet`, `#faq-away`, `#faq-iphone`, `#faq-installs`, `#faq-update`, `#faq-uninstall`.
 
 ### 2.2 Шапка и подвал (все страницы)
 
 ```
 десктоп (≥ 1024 px):
 ┌──────────────────────────────────────────────────────────────┐
-│ [N] Nexus PC   Features  Security  Get started  FAQ   EN | RU │
+│ [N] Nexus PC  Features Pricing Security Get started FAQ EN|RU │
 └──────────────────────────────────────────────────────────────┘
 мобильная (< 1024 px):
 ┌──────────────────────────────┐
@@ -78,6 +78,9 @@
 ┌──────────────── FEATURES (#features) ───────────────────────┐
 │ 9 карточек FeatureCard: 3×3 (≥1024), 2 столбца (768–1023),   │
 │ 1 столбец (<768). Под сеткой — featuresNote.                 │
+└──────────────────────────────────────────────────────────────┘
+┌──────────────── PRICING (#pricing) — §4.11 ─────────────────┐
+│ 2 карточки PlanCard рядом (≥768), друг под другом (<768)     │
 └──────────────────────────────────────────────────────────────┘
 ┌──────────────── SECURITY (#security) ───────────────────────┐
 │ 4 пункта: домашняя сеть · QR + код · шифрование · разрешения │
@@ -151,6 +154,8 @@
 | `FaqItem` | `<details id="faq-…"><summary>` + ответ |
 | `LangSwitch` | две ссылки EN / RU в `<nav aria-label="langSwitchLabel">` |
 | `DraftBanner` | плашка-предупреждение на privacy |
+| `PlanCard` | карточка тарифа (§4.11): H3 + подзаголовок + цена + кнопка + список «что входит»; вариант `recommended` с меткой `RecommendedBadge` |
+| `RecommendedBadge` | текстовая метка «Рекомендуем» над заголовком Pro; градиент `accent.gradient`, текст `text.onAccent`, 0.875rem/600, радиус 999 px; не интерактивна |
 
 Изображения: логотип — SVG, перерисованный с `windows/Nexus.Tray/Assets/NexusPC.ico` / iOS AppIcon (неоновая «N»); `favicon.ico` — копия `NexusPC.ico`; `apple-touch-icon.png` 180 px. Скриншоты не обязательны; если будут — только реальные экраны текущей версии, с `alt`.
 
@@ -226,7 +231,9 @@
 | `fSiriText` | “Lock my PC with Nexus PC.” Voice commands in English and Russian, Shortcuts and Home Screen widgets. | «Заблокируй компьютер в Nexus PC». Голосовые команды на русском и английском, «Команды» и виджеты на экране «Домой». |
 | `featuresNote` | Some features need a separate permission that you turn on on your PC. Some work only with compatible hardware. | Часть возможностей включается отдельным разрешением на ПК. Некоторые работают только с совместимым оборудованием. |
 
-Не упоминать: Skydimo, доступ через интернет, Android, Mac, аккаунты, Pro, цены, сайдлоад.
+Не упоминать: Skydimo, доступ через интернет, Android, Mac, аккаунты, вход, покупку на сайте, сроки выхода Pro/App Store, сайдлоад. Pro и цены — только в блоке `#pricing` (§4.11) и в `faqFreeA`; в карточках возможностей метки Pro не ставятся, вместо этого `featuresNote` дополнен (см. ниже).
+
+`featuresNote` (замена, SITE-UX-2): en «Some features need a separate permission that you turn on on your PC. Some work only with compatible hardware. Some are part of Pro — see Pricing.» · ru «Часть возможностей включается отдельным разрешением на ПК. Некоторые работают только с совместимым оборудованием. Некоторые входят в Pro — см. «Тарифы».» Слово «Pricing»/«Тарифы» — ссылка на `#pricing`.
 
 ### 4.4 Безопасность (`#security`)
 
@@ -282,7 +289,7 @@
 | `faqVerifyQ` | How do I check the download? | Как проверить скачанный файл? |
 | `faqVerifyA` | Open PowerShell in your Downloads folder and run `Get-FileHash .\NexusPC-Setup.exe`. The result must match the SHA-256 shown next to the download button. If it doesn't, delete the file and download it again. | Откройте PowerShell в папке «Загрузки» и выполните `Get-FileHash .\NexusPC-Setup.exe`. Результат должен совпасть с SHA-256 рядом с кнопкой скачивания. Если не совпадает — удалите файл и скачайте снова. |
 | `faqFreeQ` | Is Nexus PC free? | Nexus PC бесплатный? |
-| `faqFreeA` | Yes, the current version is free to download and use. | Да, текущая версия бесплатна — скачивайте и пользуйтесь. |
+| `faqFreeA` | Yes. The Free plan costs nothing and has no time limit. Pro adds profiles, lighting control, automations, longer monitoring history, unlimited file transfer and screen video for $3.99 a month or $29.99 a year. Pro will be available in the iPhone app; it can't be bought on this site. | Да. Тариф Free бесплатный и без ограничения по времени. Pro добавляет профили, управление подсветкой, автоматизации, более долгую историю мониторинга, передачу файлов без ограничений и видео экрана — $3.99 в месяц или $29.99 в год. Pro можно будет оформить в приложении для iPhone; на сайте он не продаётся. |
 | `faqInternetQ` | Do I need the internet? | Нужен ли интернет? |
 | `faqInternetA` | Only to download the installer. Your iPhone controls the PC over your home network — home Wi-Fi is enough, even without internet access. | Только чтобы скачать установщик. iPhone управляет ПК по домашней сети — достаточно домашнего Wi-Fi, даже без выхода в интернет. |
 | `faqAwayQ` | Can I control my PC when I'm away from home? | Можно управлять ПК не из дома? |
@@ -297,7 +304,7 @@
 | `faqUninstallA` | Open Windows Settings → Apps → Installed apps, find Nexus PC and choose Uninstall. | Откройте «Параметры» Windows → «Приложения» → «Установленные приложения», найдите Nexus PC и выберите «Удалить». |
 
 Заметки:
-- `faqFreeA` — [по умолчанию] «текущая версия бесплатна»; без цен и упоминаний платных функций.
+- `faqFreeA` — переписан в SITE-UX-2 (тарифы Free/Pro, решение владельца 2026-12-01); цены те же, что в §4.11.
 - `faqUninstallA` — [по умолчанию] включён. Запись в «Параметры → Приложения» появится с новым мастером установки (`windows.md` §8). Публиковать пункт в той же версии сайта, где выкладывается установщик с этой записью; команду `--uninstall` на сайте не давать.
 - `faqVerifyA` — единственная команда на сайте, допустима (решение координатора): иначе проверить хеш нельзя; пункт необязательный.
 
@@ -375,6 +382,120 @@ Nexus PC includes these components. Their licenses and links to the source code:
 | `notFoundTitle` | Page not found | Страница не найдена |
 | `notFoundHome` | Go to the home page | На главную |
 
+### 4.11 Тарифы (`#pricing`) — SITE-UX-2
+
+Решение владельца 2026-12-01. Цель блока: честно показать, что входит бесплатно, что даёт Pro и сколько он стоит; купить на сайте нельзя.
+
+**Размещение.** Сразу после `#features`, перед `#security`: пользователь сначала видит возможности, затем — что из них бесплатно. Пункт навигации `navPricing` между «Возможности» и «Безопасность» (шапка и меню ☰); на privacy/licenses — `../#pricing`.
+
+**Цена.** Без переключателя «Месяц / Год» (нужен был бы JS или CSS-хак с радиокнопками — лишнее). Обе цены текстом: крупно `$3.99` + «/мес», ниже строка «или $29.99/год — выгода 37 %». Расчёт: 3.99×12 = 47.88; 29.99/47.88 = 0.626 → экономия 37 %. Цены одинаковы на EN и RU (в долларах); фактическая цена в App Store может отличаться по стране — сноска `prPriceNote`.
+
+```
+десктоп / планшет (≥ 768 px): две колонки равной ширины, равной высоты, gap 24 px
+┌───────────────────────────┐  ┌───────────────────────────┐
+│                           │  │ [ Recommended ]           │
+│ H3 Free                   │  │ H3 Pro                    │
+│ Everything you need to    │  │ For power users and       │
+│ control your PC           │  │ setups with lighting      │
+│                           │  │                           │
+│ $0                        │  │ $3.99 /month              │
+│ free forever              │  │ or $29.99/year — save 37% │
+│                           │  │                           │
+│ [ Download for Windows ]  │  │ [ Download for Windows ]  │
+│  (вторичная кнопка)       │  │  (основная, градиент)     │
+│                           │  │ Pro is purchased in the   │
+│                           │  │ iPhone app once it's out. │
+│ ─────────────             │  │ ─────────────             │
+│ ✓ Power: on, off, sleep,  │  │ ✓ Everything in Free      │
+│   restart                 │  │ ✓ App profiles            │
+│ ✓ PC status               │  │ ✓ RGB lighting control    │
+│ ✓ Launching apps          │  │   and lighting profiles   │
+│ ✓ Keyboard                │  │ ✓ Automations             │
+│ ✓ Mouse and touchpad      │  │ ✓ Monitoring history:     │
+│ ✓ PC screen               │  │   1 hour and 24 hours     │
+│ ✓ Monitoring, 10-minute   │  │ ✓ Unlimited file transfer │
+│   history                 │  │ ✓ Screen video            │
+│ ✓ File transfer (limited) │  │                           │
+└───────────────────────────┘  └───────────────────────────┘
+               prPriceNote (мелко, по центру под карточками)
+
+мобильная (< 768 px): Free сверху, Pro снизу (порядок DOM = порядок чтения:
+Free → Pro). Ширина 100 %, отступ между карточками 16 px.
+```
+
+Почему Free первой и на мобильном: порядок «от меньшего к большему» привычен и совпадает с порядком в DOM; Pro выделена меткой, рамкой и основной кнопкой, а не позицией.
+
+**Состояния и стили**
+
+| Элемент | Стиль / состояние |
+|---------|-------------------|
+| `PlanCard` Free | `bg.elevated`, рамка 1 px `border.subtle`, радиус 16 px, padding 24 px (32 px на ≥1024) |
+| `PlanCard` Pro (`recommended`) | то же + рамка 2 px `accent.primary` и свечение `0 0 24px rgb(155 92 255 / .35)`; при `forced-colors` — рамка `Highlight`, без тени |
+| Цена | `$0` / `$3.99` — 2.5rem/700, `text.primary`; «/мес» — 1rem `text.secondary`; годовая строка — 0.9375rem `text.secondary` |
+| Кнопка Free | вторичная: прозрачный фон, рамка 1.5 px `accent.secondary`, текст `text.primary`; hover — фон `accent.secondary` 12 %; focus/active — как основная (§2.4) |
+| Кнопка Pro | основная (как «Скачать» в герое, §2.4) |
+| Обе кнопки | `<a href="{DOWNLOAD_PATH}" download>`, высота ≥ 44 px, ширина 100 % карточки; плейсхолдер не подставлен — сборка падает |
+| Галочка | inline-SVG `aria-hidden`, цвет `state.success`, 20 px; смысл передаёт текст пункта и сам список, не цвет |
+| Строка «Everything in Free» | вес 600 |
+| `prProNote` | 0.875rem `text.secondary`, сразу под кнопкой Pro |
+| Анимации | только общее появление карточек (§3); reduced motion — без них |
+
+Нет «перечёркнутых» цен, таймеров, «осталось N мест» и прочих приёмов давления. Ограничение файлов во Free — без числа, пока лимит не закреплён в продукте (см. §7 №7).
+
+**Тексты**
+
+Названия сверены с приложением (`pro.feature.*.body`, `monitor.range.*`, `USER_GUIDE.md` §5). Маркетинговые заголовки приложения «RGB Sync» и «Automation Studio» на сайте не используются: обычному читателю понятнее «Управление RGB-подсветкой» и «Автоматизации» (так же раздел называется в приложении и в `fAutoTitle`). Расхождение — см. §7 №8.
+
+| Ключ | en | ru | Где |
+|------|----|----|-----|
+| `navPricing` | Pricing | Тарифы | шапка, меню ☰ |
+| `prTitle` | Free and Pro | Free и Pro | H2 |
+| `prSubtitle` | Start free. Upgrade to Pro if you want more. | Начните бесплатно. Pro — если захочется большего. | под H2 |
+| `prFreeName` | Free | Free | H3 |
+| `prFreeTagline` | Everything you need to control your PC | Всё, чтобы управлять компьютером | подзаголовок |
+| `prFreePrice` | $0 | $0 | цена |
+| `prFreePriceNote` | Free, no time limit | Бесплатно и без ограничения по времени | под ценой |
+| `prFreeCta` | Download for Windows | Скачать для Windows | кнопка |
+| `prFreeCtaA11y` | Download Nexus PC for Windows — Free plan | Скачать Nexus PC для Windows — тариф Free | `aria-label` |
+| `prFreeListLabel` | Included in Free | Входит в Free | `aria-label` списка |
+| `prFreePower` | Power: turn on, shut down, sleep, restart | Питание: включение, выключение, сон, перезагрузка | пункт |
+| `prFreeStatus` | PC status | Состояние ПК | пункт |
+| `prFreeApps` | Launching apps | Запуск программ | пункт |
+| `prFreeKeyboard` | Keyboard | Клавиатура | пункт |
+| `prFreeTouchpad` | Mouse and touchpad | Мышь и тачпад | пункт |
+| `prFreeScreen` | PC screen | Экран ПК | пункт |
+| `prFreeMonitor` | Monitoring with 10-minute history | Мониторинг с историей за 10 минут | пункт |
+| `prFreeFiles` | File transfer (with limits) | Передача файлов (с ограничениями) | пункт |
+| `prBadge` | Recommended | Рекомендуем | `RecommendedBadge` |
+| `prProName` | Pro | Pro | H3 |
+| `prProTagline` | More control, lighting and automation | Больше управления, подсветка и автоматизации | подзаголовок |
+| `prProPrice` | $3.99 | $3.99 | цена |
+| `prProPer` | /month | /мес | рядом с ценой |
+| `prProYearly` | or $29.99/year — save 37% | или $29.99/год — выгода 37 % | под ценой |
+| `prProPriceA11y` | $3.99 per month, or $29.99 per year, which saves 37% | $3.99 в месяц или $29.99 в год, выгода 37 % | `aria-label`/скрытый текст блока цены (чтобы «/мес» не читалось как «слэш») |
+| `prProCta` | Download for Windows | Скачать для Windows | кнопка |
+| `prProCtaA11y` | Download Nexus PC for Windows. Pro is purchased later in the iPhone app | Скачать Nexus PC для Windows. Pro оформляется позже в приложении для iPhone | `aria-label` |
+| `prProNote` | Pro will be available as a subscription in the iPhone app once it's released. It can't be bought on this site. | Pro можно будет оформить подпиской в приложении для iPhone, когда оно выйдет. На сайте Pro не продаётся. | под кнопкой Pro |
+| `prProListLabel` | Included in Pro | Входит в Pro | `aria-label` списка |
+| `prProAllFree` | Everything in Free | Всё из Free | пункт 1 |
+| `prProProfiles` | App profiles — open several apps with one tap | Профили программ — несколько программ одним касанием | пункт |
+| `prProRgb` | RGB lighting control and lighting profiles | Управление RGB-подсветкой и профили подсветки | пункт |
+| `prProAuto` | Automations — your PC does things on schedule | Автоматизации — ПК сам выполняет действия по расписанию | пункт |
+| `prProMonitor` | Monitoring history for 1 hour and 24 hours | История мониторинга за 1 час и 24 часа | пункт |
+| `prProFiles` | Unlimited file transfer | Передача файлов без ограничений | пункт |
+| `prProVideo` | Smooth video of the PC screen | Плавное видео экрана ПК | пункт |
+| `prPriceNote` | Prices in US dollars. The final price in the App Store may differ by country and include taxes. Subscriptions renew automatically until you cancel them in Apple settings. | Цены в долларах США. Итоговая цена в App Store может отличаться в зависимости от страны и включать налоги. Подписка продлевается автоматически, пока вы не отмените её в настройках Apple. | под карточками |
+
+**Доступность блока**
+- `<section id="pricing" aria-labelledby="pricing-title">`; карточки — `<ul>` из двух `<li>`, каждая `<article aria-labelledby="plan-free|plan-pro">` с H3.
+- Метка «Рекомендуем» — видимый текст внутри `<article>` перед H3 (читается как текст, не только цвет/рамка); выделение Pro не только цветом: метка + толщина рамки.
+- Списки «что входит» — `<ul aria-label="prFreeListLabel|prProListLabel">`; галочки `aria-hidden="true"`; в forced-colors остаются видимы (`currentColor`).
+- Цена: визуальная разметка `$3.99<span>/мес</span>` + `prProPriceA11y` как `visually-hidden` текст, визуальные части — `aria-hidden`.
+- Две кнопки с одинаковым видимым текстом различаются `aria-label` (`prFreeCtaA11y`, `prProCtaA11y`), WCAG 2.4.4/2.5.3: `aria-label` начинается с видимого текста.
+- Контраст: `text.secondary` #9696AA на `bg.elevated` #16161E ≈ 6.4:1; `state.success` галочка на `bg.elevated` > 3:1 (нетекстовый элемент, 1.4.11); метка `text.onAccent` на градиенте — проверить на обоих концах (≥ 4.5:1 для 14 px/600).
+- Карточки без фиксированной высоты; 320 px и 200 % — без обрезки; длинные RU-строки переносятся.
+- Порядок фокуса: кнопка Free → кнопка Pro.
+
 ---
 
 ## 5. Доступность
@@ -408,6 +529,16 @@ Nexus PC includes these components. Their licenses and links to the source code:
 Тесты: проверка ссылок и плейсхолдеров в CI; axe/Lighthouse Accessibility без ошибок (локально).
 Зависит от: SITE-UX-1; для публикации faqUninstall — мастер установки с записью в «Параметры → Приложения» (windows.md §8).
 
+ЗАДАНИЕ SITE-2: блок тарифов Free / Pro на сайте
+Исполнитель: web-developer
+Файлы: site/** (главная EN и RU, стили, i18n, навигация), docs/SITE.md
+Контекст/решения владельца: docs/design/site.md §4.11 (решение 2026-12-01): две карточки, Pro $3.99/мес или $29.99/год, Free $0, обе кнопки — скачивание установщика, оплаты на сайте нет; без JS-переключателя цены.
+Сделать: раздел #pricing между #features и #security по §4.11 (PlanCard ×2, RecommendedBadge, списки с галочками, prPriceNote); пункт navPricing в шапке, меню ☰ и ссылки ../#pricing на privacy/licenses; заменить featuresNote (§4.3, со ссылкой на #pricing) и faqFreeA (§4.7); EN и RU.
+Не трогать: ios/**, windows/**, docs/design/**; остальные разделы сайта.
+Критерии приёмки: тексты pr* и изменённые featuresNote/faqFreeA дословно из спецификации в EN и RU; ≥768 px карточки рядом равной высоты, <768 px Free над Pro; кнопки — <a href="{DOWNLOAD_PATH}" download> с разными aria-label; метка «Рекомендуем» — видимый текст; галочки aria-hidden, пункты — текстом в <ul aria-label>; цена Pro озвучивается prProPriceA11y; ни одного inline-скрипта/стиля, CSP §5 без изменений, работает без JS; 320 px и 200 % без горизонтальной прокрутки; контраст AA; forced-colors — рамка Pro видна; нет ссылок на оплату/вход и обещаний дат.
+Тесты: проверка ссылок и плейсхолдеров в CI; axe/Lighthouse Accessibility без ошибок (локально) для / и /ru/.
+Зависит от: SITE-1; SITE-UX-2.
+
 ---
 
 ## 7. Решения [по умолчанию] — ждут подтверждения владельца
@@ -415,8 +546,11 @@ Nexus PC includes these components. Their licenses and links to the source code:
 | № | Вопрос | По умолчанию в спецификации |
 |---|--------|------------------------------|
 | 1 | Политика конфиденциальности (`PRIVACY_POLICY_DRAFT.md` нет) | черновик §4.8 с баннером «Черновик» |
-| 2 | «Бесплатно ли?» | «Текущая версия бесплатна» |
+| 2 | «Бесплатно ли?» | закрыт решением 2026-12-01: Free + Pro, `faqFreeA` переписан (§4.7) |
 | 3 | «Как удалить?» | включён: «Параметры → Приложения»; появится с новым мастером установки |
 | 4 | Почта для связи | плейсхолдер `{CONTACT_EMAIL}`; пусто → блок скрыт |
 | 5 | Шаг 3 «Сопряжение по QR» до App Store | оставлен с пометкой «скоро» (`step3Note`) |
 | 6 | Срок хранения исходников GPL на сайте | в текст не включён; исходники каждой версии не удалять |
+| 7 | Конкретный лимит передачи файлов во Free | без числа: «с ограничениями»; число добавить, когда лимит закреплён в продукте и в `pro.feature.files.*` |
+| 8 | Названия Pro-функций: в приложении `pro.feature.rgb.title` = «RGB Sync», `automations.title` = «Automation Studio»; заголовков для профилей и видео экрана в каталоге нет | на сайте простые названия («Управление RGB-подсветкой», «Автоматизации», «Профили программ», «Видео экрана»); рекомендуется привести заголовки приложения к ним же (отдельное задание ios-developer после решения владельца) |
+| 9 | Цена в рублях на RU-странице | только доллары + `prPriceNote` про цену по стране в App Store |
