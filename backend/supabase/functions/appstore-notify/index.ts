@@ -1,6 +1,7 @@
 // POST /functions/v1/appstore-notify (E7-2): App Store Server Notifications v2.
 // Called by Apple (verify_jwt = false). Body: {"signedPayload": "<JWS>"}.
-// Order: config -> body (<= 64 KiB, strict JSON) -> outer JWS (x5c chain to
+// Order: config -> per-IP limit (edge_ip_appstore_notify, 300/min, high:
+// Apple retries) -> body (<= 64 KiB, strict JSON) -> outer JWS (x5c chain to
 // the pinned Apple root) -> bundleId, environment (Sandbox only with
 // APPSTORE_ALLOW_SANDBOX=true), appAppleId for Production -> signed
 // transaction / renewal info (same checks) -> product -> status mapping ->
@@ -16,8 +17,11 @@
 // 500 {"error":"internal"} on configuration or database failure (Apple retries).
 // Logs: only fn/status/ms.
 
-import { dbFromEnv, type Db } from "../_shared/db.ts";
+import { configOnce, dbFromEnv, type Config, type Db } from "../_shared/db.ts";
 import { badRequest, endpoint, jsonResponse, parseStrictJson } from "../_shared/http.ts";
+import { clientIp, hit, ipKey, type Bucket } from "../_shared/ratelimit.ts";
+
+export const NOTIFY_IP_BUCKET: Bucket = { name: "edge_ip_appstore_notify", limit: 300, windowSec: 60 };
 import {
   accountToken, APPLE_ROOT_CA_G3_SHA256, appStoreConfig, type AppStoreConfig, environmentAllowed, isoMs,
   JwsError, mapNotification, productFor, verifyAppleJws,
@@ -29,6 +33,7 @@ export const MAX_NOTIFY_BYTES = 65536;
 
 export interface NotifyDeps {
   db: Db | null;
+  config: () => Promise<Config | null>; // CODE_HASH_PEPPER for the IP key
   appstore: AppStoreConfig | null;
   now?: () => number; // Unix seconds
   log?: (line: string) => void;
@@ -60,7 +65,9 @@ export function createHandler(deps: NotifyDeps): (req: Request) => Promise<Respo
   return endpoint("appstore-notify", async (req) => {
     const db = deps.db;
     const cfg = deps.appstore;
-    if (!db || !cfg) throw new Error("not configured");
+    const conf = await deps.config();
+    if (!db || !cfg || !conf) throw new Error("not configured");
+    await hit(db, NOTIFY_IP_BUCKET, await ipKey(conf.codePepper, clientIp(req)));
     const now = deps.now ? deps.now() : Math.floor(Date.now() / 1000);
     const root = deps.rootSha256 ?? APPLE_ROOT_CA_G3_SHA256;
     const b = await readJson(req);
@@ -141,5 +148,5 @@ interface DenoLike {
 const D = (globalThis as { Deno?: DenoLike }).Deno;
 if (D) {
   const env = (n: string) => D.env.get(n);
-  D.serve(createHandler({ db: dbFromEnv(env), appstore: appStoreConfig(env) }));
+  D.serve(createHandler({ db: dbFromEnv(env), config: configOnce(env), appstore: appStoreConfig(env) }));
 }

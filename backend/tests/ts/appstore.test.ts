@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   APPLE_ROOT_CA_G3_SHA256, appStoreConfig, ascJwt, ascKeyFromEnv, mapNotification, productFor, verifyAppleJws,
-  JwsError, ASC_JWT_TTL_SEC, type AppStoreConfig, type AscKey,
+  JwsError, ASC_JWT_TTL_SEC, CHAIN_CACHE_MAX, chainCacheSize, type AppStoreConfig, type AscKey,
 } from "../../supabase/functions/_shared/appstore.ts";
-import { createHandler as notifyHandler } from "../../supabase/functions/appstore-notify/index.ts";
+import { createHandler as notifyHandler, NOTIFY_IP_BUCKET } from "../../supabase/functions/appstore-notify/index.ts";
 import { createHandler as verifyHandler, VERIFY_BUCKETS } from "../../supabase/functions/appstore-verify/index.ts";
 import { makeChain, signJws, type Chain } from "./_appstore_chain.ts";
 import { captureConsole, deps, FakeDb, NOW, post, USER_A, USER_B } from "./_helpers.ts";
@@ -78,6 +78,32 @@ test("jws: bad header (alg, x5c length/type) and malformed input -> rejected", a
   // Garbage certificate bytes.
   await rejects(verifyAppleJws(hdr({ alg: "ES256", x5c: ["AAAA", "AAAA", "AAAA"] }) + "." + p + ".AAAA",
     NOW, chain.rootSha256));
+});
+
+test("jws: basicConstraints cA required on root/intermediate, forbidden on leaf; unknown critical ext rejected", async () => {
+  for (const ca of [{ root: false }, { root: null }, { intermediate: false }, { intermediate: null }, { leaf: true }]) {
+    const c = await makeChain({ now: NOW, ca });
+    await rejects(verifyAppleJws(await signJws({}, c), NOW, c.rootSha256), /basicConstraints/);
+  }
+  // Leaf without basicConstraints is accepted (cA absent).
+  const ok = await makeChain({ now: NOW, ca: { leaf: null } });
+  assert.deepEqual(await verifyAppleJws(await signJws({ x: 1 }, ok), NOW, ok.rootSha256), { x: 1 });
+  for (const w of ["leaf", "intermediate", "root"] as const) {
+    const c = await makeChain({ now: NOW, criticalUnknown: w });
+    await rejects(verifyAppleJws(await signJws({}, c), NOW, c.rootSha256), /unknown critical/);
+  }
+});
+
+test("jws: chain cache is bounded and does not skip time / JWS signature checks", async () => {
+  const c = await makeChain({ now: NOW });
+  await verifyAppleJws(await signJws({}, c), NOW, c.rootSha256); // cached now
+  await rejects(verifyAppleJws(await signJws({}, c), NOW + 400 * 86400, c.rootSha256), /cert time/);
+  await rejects(verifyAppleJws(await signJws({}, other, c.x5c), NOW, c.rootSha256), /jws signature/);
+  for (let i = 0; i < CHAIN_CACHE_MAX + 3; i++) {
+    const x = await makeChain({ now: NOW });
+    await verifyAppleJws(await signJws({}, x), NOW, x.rootSha256);
+  }
+  assert.ok(chainCacheSize() <= CHAIN_CACHE_MAX);
 });
 
 // ---------- mapping ----------
@@ -208,7 +234,7 @@ function ledgerDb(result?: (a: Record<string, unknown>) => unknown) {
 
 function notify(db: FakeDb | null = ledgerDb(), cfg: AppStoreConfig | null = CFG, root = chain.rootSha256) {
   const lines: string[] = [];
-  return { h: notifyHandler({ db, appstore: cfg, now: () => NOW, log: (l) => lines.push(l), rootSha256: root }), db, lines };
+  return { h: notifyHandler({ db, config: deps(null).config, appstore: cfg, now: () => NOW, log: (l) => lines.push(l), rootSha256: root }), db, lines };
 }
 
 test("notify: SUBSCRIBED -> apply with values only from verified JWS; 200 {}", async () => {
@@ -216,14 +242,14 @@ test("notify: SUBSCRIBED -> apply with values only from verified JWS; 200 {}", a
   const res = await h(post({ signedPayload: await notification({ ri: { autoRenewStatus: 1 } }) }));
   assert.equal(res.status, 200);
   assert.equal(await res.text(), "{}");
-  assert.equal(db!.calls.length, 1);
-  assert.deepEqual(db!.calls[0].args, {
+  assert.equal(db!.writes().length, 1);
+  assert.deepEqual(db!.writes()[0].args, {
     p_event_id: "6c0c9a5c-1f0e-4b1d-9a1e-0d3b8e1f2a3b", p_env: "Production", p_type: "SUBSCRIBED",
     p_signed_at: new Date(NOW_MS).toISOString(), p_user: USER_A, p_otid: OTID, p_product: "pro_monthly",
     p_status: "active", p_period_end: new Date(NOW_MS + 30 * DAY).toISOString(), p_revoked_at: null,
     p_auto_renew: true, p_txid: TXID,
   });
-  assert.equal(db!.calls[0].opts, undefined); // service_role
+  assert.equal(db!.writes()[0].opts, undefined); // service_role
   assert.deepEqual(Object.keys(JSON.parse(lines[0])).sort(), ["fn", "ms", "status"]);
 });
 
@@ -234,7 +260,7 @@ test("notify: duplicate notificationUUID -> 200, second call 'duplicate' only", 
   const r2 = await h(post(body));
   assert.equal(r2.status, 200);
   assert.equal(await r2.text(), "{}");
-  assert.equal(db!.calls.length, 2);
+  assert.equal(db!.writes().length, 2);
 });
 
 test("notify: forged signature, foreign root, bad bundleId, appAppleId -> 400, no write", async () => {
@@ -255,12 +281,12 @@ test("notify: forged signature, foreign root, bad bundleId, appAppleId -> 400, n
     const res = await h(post({ signedPayload: sp }));
     assert.equal(res.status, 400);
     assert.deepEqual(await res.json(), { error: "bad.request" });
-    assert.equal(db!.calls.length, 0);
+    assert.equal(db!.writes().length, 0);
   }
   // Default (production) pin rejects the test chain as well.
   const { h, db } = notify(ledgerDb(), CFG, APPLE_ROOT_CA_G3_SHA256);
   assert.equal((await h(post({ signedPayload: good }))).status, 400);
-  assert.equal(db!.calls.length, 0);
+  assert.equal(db!.writes().length, 0);
 });
 
 test("notify: forged inner transaction (other chain) inside a valid outer JWS -> 400, no write", async () => {
@@ -269,17 +295,17 @@ test("notify: forged inner transaction (other chain) inside a valid outer JWS ->
     data: { appAppleId: APP_ID, bundleId: BUNDLE, environment: "Production", signedTransactionInfo: forgedTx } }, chain);
   const { h, db } = notify();
   assert.equal((await h(post({ signedPayload: sp }))).status, 400);
-  assert.equal(db!.calls.length, 0);
+  assert.equal(db!.writes().length, 0);
 });
 
 test("notify: Sandbox rejected unless APPSTORE_ALLOW_SANDBOX; allowed -> applied with env Sandbox", async () => {
   const sp = await notification({ env: "Sandbox", data: { appAppleId: undefined } });
   const a = notify();
   assert.equal((await a.h(post({ signedPayload: sp }))).status, 400);
-  assert.equal(a.db!.calls.length, 0);
+  assert.equal(a.db!.writes().length, 0);
   const b = notify(ledgerDb(), SANDBOX_CFG);
   assert.equal((await b.h(post({ signedPayload: sp }))).status, 200);
-  assert.equal(b.db!.calls[0].args.p_env, "Sandbox");
+  assert.equal(b.db!.writes()[0].args.p_env, "Sandbox");
   const x = await notification({ env: "Xcode" });
   const c = notify(ledgerDb(), SANDBOX_CFG);
   assert.equal((await c.h(post({ signedPayload: x }))).status, 400);
@@ -289,7 +315,7 @@ test("notify: Production without APPLE_APP_APPLE_ID -> 500 (Apple retries), no w
   const { h, db } = notify(ledgerDb(), { ...CFG, appAppleId: null });
   const res = await h(post({ signedPayload: await notification() }));
   assert.equal(res.status, 500);
-  assert.equal(db!.calls.length, 0);
+  assert.equal(db!.writes().length, 0);
 });
 
 test("notify: grace -> period_end = gracePeriodExpiresDate; REFUND -> refunded + revocationDate", async () => {
@@ -297,48 +323,82 @@ test("notify: grace -> period_end = gracePeriodExpiresDate; REFUND -> refunded +
   const a = notify();
   await a.h(post({ signedPayload: await notification({ type: "DID_FAIL_TO_RENEW", subtype: "GRACE_PERIOD",
     tx: { expiresDate: NOW_MS - DAY }, ri: { gracePeriodExpiresDate: g, autoRenewStatus: 1 } }) }));
-  assert.equal(a.db!.calls[0].args.p_status, "grace");
-  assert.equal(a.db!.calls[0].args.p_period_end, new Date(g).toISOString());
+  assert.equal(a.db!.writes()[0].args.p_status, "grace");
+  assert.equal(a.db!.writes()[0].args.p_period_end, new Date(g).toISOString());
   const b = notify();
   await b.h(post({ signedPayload: await notification({ type: "REFUND", tx: { revocationDate: NOW_MS - 1000 } }) }));
-  assert.equal(b.db!.calls[0].args.p_status, "refunded");
-  assert.equal(b.db!.calls[0].args.p_revoked_at, new Date(NOW_MS - 1000).toISOString());
-  assert.equal(b.db!.calls[0].args.p_auto_renew, null);
+  assert.equal(b.db!.writes()[0].args.p_status, "refunded");
+  assert.equal(b.db!.writes()[0].args.p_revoked_at, new Date(NOW_MS - 1000).toISOString());
+  assert.equal(b.db!.writes()[0].args.p_auto_renew, null);
 });
 
 test("notify: DID_CHANGE_RENEWAL_PREF -> p_status/p_period_end null, product from JWS; RENEWAL_EXTENDED -> active", async () => {
   const a = notify();
   await a.h(post({ signedPayload: await notification({ type: "DID_CHANGE_RENEWAL_PREF", subtype: "UPGRADE",
     tx: { productId: BUNDLE + ".pro.yearly" }, ri: { autoRenewStatus: 1 } }) }));
-  const x = a.db!.calls[0].args;
+  const x = a.db!.writes()[0].args;
   assert.equal(x.p_status, null);
   assert.equal(x.p_period_end, null);
   assert.equal(x.p_product, "pro_yearly");
   const b = notify();
   await b.h(post({ signedPayload: await notification({ type: "RENEWAL_EXTENDED", tx: { expiresDate: NOW_MS + 40 * DAY } }) }));
-  assert.equal(b.db!.calls[0].args.p_status, "active");
-  assert.equal(b.db!.calls[0].args.p_period_end, new Date(NOW_MS + 40 * DAY).toISOString());
+  assert.equal(b.db!.writes()[0].args.p_status, "active");
+  assert.equal(b.db!.writes()[0].args.p_period_end, new Date(NOW_MS + 40 * DAY).toISOString());
+});
+
+test("notify: IP limit (300/min) checked first; limited -> 429 without write", async () => {
+  assert.deepEqual(NOTIFY_IP_BUCKET, { name: "edge_ip_appstore_notify", limit: 300, windowSec: 60 });
+  const ok = notify();
+  await ok.h(post({ signedPayload: await notification() }));
+  assert.deepEqual(ok.db!.names(), ["rate_limit_hit", "apply_appstore_event"]);
+  assert.equal(ok.db!.calls[0].args.p_bucket, NOTIFY_IP_BUCKET.name);
+  assert.ok(!String(ok.db!.calls[0].args.p_key).includes("198.51.100.7"));
+  const db = new FakeDb({ rate_limit_hit: () => false, apply_appstore_event: () => "applied" });
+  const { h } = notify(db);
+  assert.equal((await h(post({ signedPayload: await notification() }))).status, 429);
+  assert.equal(db.writes().length, 0);
+});
+
+test("logs (default console): bad payload / bad ASC key leak no JWT, txid, uid, PEM, signedPayload", async () => {
+  const sp = await notification();
+  const broken = sp.slice(0, -10) + "AAAAAAAAAA";
+  const n = notifyHandler({ db: ledgerDb(), config: deps(null).config, appstore: CFG, now: () => NOW,
+    rootSha256: chain.rootSha256 });
+  const a = await captureConsole(() => n(post({ signedPayload: broken })));
+  assert.equal(a.result.status, 400);
+  const badEnv = { ...ASC_ENV, ASC_PRIVATE_KEY_P8: ASC.pem.replace(/[A-Za-z]{10}/, "!!!!!!!!!!") } as Record<string, string>;
+  const v = verifyHandler({ ...deps(new FakeDb({ apply_appstore_event: () => "applied", entitlement_for_user: () => ENT_PRO })),
+    log: undefined, user: async () => USER_A, appstore: CFG, ascKey: () => ascKeyFromEnv((k) => badEnv[k]),
+    fetchFn: appleFetch({ [PROD]: json(200, await signedTx()) }).f, rootSha256: chain.rootSha256 });
+  const b = await captureConsole(() => v(post({ transactionId: TXID }, BEARER)));
+  assert.equal(b.result.status, 500);
+  const all = [...a.out, ...b.out].map((o) => o.line).join("\n") + (await a.result.text()) + (await b.result.text());
+  assert.equal(a.out.length + b.out.length, 2);
+  for (const s of [JWT, TXID, OTID, USER_A, sp.slice(0, 40), broken.slice(-40), ASC.pem.split("\n")[1],
+    badEnv.ASC_PRIVATE_KEY_P8.split("\n")[1], "BEGIN PRIVATE KEY"]) {
+    assert.ok(!all.includes(s), "leak");
+  }
 });
 
 test("notify: no appAccountToken -> p_user null (row found by otid in SQL)", async () => {
   const { h, db } = notify();
   await h(post({ signedPayload: await notification({ type: "DID_RENEW", tx: { appAccountToken: undefined } }) }));
-  assert.equal(db!.calls[0].args.p_user, null);
-  assert.equal(db!.calls[0].args.p_otid, OTID);
+  assert.equal(db!.writes()[0].args.p_user, null);
+  assert.equal(db!.writes()[0].args.p_otid, OTID);
 });
 
 test("notify: TEST -> ledger only; unknown product / type / no data -> 200 without write", async () => {
   const t = notify();
   assert.equal((await t.h(post({ signedPayload: await notification({ type: "TEST", tx: null }) }))).status, 200);
-  assert.equal(t.db!.calls[0].args.p_otid, null);
-  assert.equal(t.db!.calls[0].args.p_status, null);
+  assert.equal(t.db!.writes()[0].args.p_otid, null);
+  assert.equal(t.db!.writes()[0].args.p_status, null);
   for (const sp of [await notification({ tx: { productId: BUNDLE + ".coins" } }),
     await notification({ type: "PRICE_INCREASE" }), await notification({ tx: null }),
     await signJws({ notificationType: "SUBSCRIBED", notificationUUID: "u", signedDate: NOW_MS, summary: {} }, chain)]) {
     const { h, db } = notify();
     const res = await h(post({ signedPayload: sp }));
     assert.equal(res.status, 200);
-    assert.equal(db!.calls.length, 0);
+    assert.equal(db!.writes().length, 0);
   }
 });
 
@@ -360,7 +420,7 @@ test("notify: bad body (shape, extra field, not JSON, too large) -> 400/413; not
   for (const b of [{}, { signedPayload: 1 }, { signedPayload: sp, x: 1 }, "nope", '{"signedPayload":"a","signedPayload":"b"}']) {
     const { h, db } = notify();
     assert.equal((await h(post(b))).status, 400);
-    assert.equal(db!.calls.length, 0);
+    assert.equal(db!.writes().length, 0);
   }
   const { h } = notify();
   assert.equal((await h(post({ signedPayload: "a".repeat(70000) }))).status, 413);
@@ -423,7 +483,8 @@ test("verify: production 200 -> applied with token user, returns plan from entit
   assert.notEqual(asc, JWT);
   assert.equal(JSON.parse(Buffer.from(asc.split(".")[1], "base64url").toString()).aud, "appstoreconnect-v1");
   assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "apply_appstore_event", "entitlement_for_user"]);
-  assert.equal(db.calls[0].args.p_bucket, VERIFY_BUCKETS.user.name);
+  assert.equal(db.calls[0].args.p_bucket, VERIFY_BUCKETS.ip.name);
+  assert.equal(db.calls[1].args.p_bucket, VERIFY_BUCKETS.user.name);
   assert.deepEqual(db.calls[2].args, {
     p_event_id: `verify:${TXID}:${NOW_MS}`, p_env: "Production", p_type: "VERIFY", p_user: USER_A, p_otid: OTID,
     p_product: "pro_monthly", p_status: "active", p_period_end: new Date(NOW_MS + 30 * DAY).toISOString(),
@@ -482,19 +543,42 @@ test("verify: Apple errors / forged response -> 503 appstore.unavailable; wrong 
   }
 });
 
-test("verify: expired transaction not applied (no downgrade); refunded applied as refunded", async () => {
-  const db = new FakeDb({ apply_appstore_event: () => "applied",
-    entitlement_for_user: () => [{ state: "active", plan: "free", features: [] }] });
-  const a = await verifySetup({ answers: { [PROD]: json(200, await signedTx({ expiresDate: NOW_MS - 1 })) }, db });
-  const ra = await a.h(post({ transactionId: TXID }, BEARER));
-  assert.deepEqual(await ra.json(), { plan: "free", state: "active", expires: null });
-  assert.ok(!db.names().includes("apply_appstore_event"));
-  const db2 = new FakeDb({ apply_appstore_event: () => "applied",
-    entitlement_for_user: () => [{ state: "revoked", plan: "free", features: [] }] });
-  const b = await verifySetup({ answers: { [PROD]: json(200, await signedTx({ revocationDate: NOW_MS - 5 })) }, db: db2 });
-  const rb = await b.h(post({ transactionId: TXID }, BEARER));
-  assert.deepEqual(await rb.json(), { plan: "free", state: "revoked", expires: null });
-  assert.equal(db2.calls.find((c) => c.name === "apply_appstore_event")!.args.p_status, "refunded");
+test("verify never downgrades: old (expired), upgraded, revoked txid -> nothing applied, Pro kept", async () => {
+  for (const over of [{ expiresDate: NOW_MS - 1 }, { isUpgraded: true }, { revocationDate: NOW_MS - 5 },
+    { revocationDate: NOW_MS - 5, revocationReason: 1 }]) {
+    const db = new FakeDb({ apply_appstore_event: () => "applied", entitlement_for_user: () => ENT_PRO });
+    const { h } = await verifySetup({ answers: { [PROD]: json(200, await signedTx(over)) }, db });
+    const res = await h(post({ transactionId: TXID }, BEARER));
+    assert.equal(res.status, 200);
+    // Current entitlement from SQL: Pro stays (expires null: this txid is not the active one).
+    assert.deepEqual(await res.json(), { plan: "pro", state: "active", expires: null });
+    assert.ok(!db.names().includes("apply_appstore_event"), JSON.stringify(over));
+  }
+});
+
+test("verify: SQL orphan (caller deleted meanwhile) -> 401 auth.required", async () => {
+  const db = new FakeDb({ apply_appstore_event: () => "orphan", entitlement_for_user: () => ENT_PRO });
+  const { h } = await verifySetup({ answers: { [PROD]: json(200, await signedTx()) }, db });
+  const res = await h(post({ transactionId: TXID }, BEARER));
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: "auth.required" });
+});
+
+test("verify: IP limit before GoTrue lookup, user limit after", async () => {
+  let looked = 0;
+  const run = async (limited: string | null) => {
+    const db = new FakeDb({ rate_limit_hit: (a) => a.p_bucket !== limited,
+      apply_appstore_event: () => "applied", entitlement_for_user: () => ENT_PRO });
+    const d = deps(db);
+    const key = await ascKeyFromEnv((n) => (ASC_ENV as Record<string, string>)[n]);
+    const h = verifyHandler({ ...d, user: async () => { looked++; return USER_A; }, appstore: CFG,
+      ascKey: async () => key, fetchFn: appleFetch({ [PROD]: json(200, await signedTx()) }).f, rootSha256: chain.rootSha256 });
+    return (await h(post({ transactionId: TXID }, BEARER))).status;
+  };
+  assert.equal(await run(VERIFY_BUCKETS.ip.name), 429);
+  assert.equal(looked, 0);
+  assert.equal(await run(VERIFY_BUCKETS.user.name), 429);
+  assert.equal(looked, 1);
 });
 
 test("verify: auth, body, rate limit, config", async () => {
@@ -504,7 +588,8 @@ test("verify: auth, body, rate limit, config", async () => {
   for (const b of [{}, { transactionId: 1 }, { transactionId: "abc" }, { transactionId: TXID, userId: USER_B }]) {
     assert.equal((await h(post(b, BEARER))).status, 400);
   }
-  assert.equal(db.calls.length, 0);
+  // Only the IP limit ran (for the JWT rejected by GoTrue); nothing else.
+  assert.deepEqual(db.names(), ["rate_limit_hit"]);
   const rl = new FakeDb({ rate_limit_hit: () => false });
   const r = await verifySetup({ db: rl });
   const res = await r.h(post({ transactionId: TXID }, BEARER));

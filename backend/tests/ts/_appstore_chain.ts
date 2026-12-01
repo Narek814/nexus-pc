@@ -53,14 +53,17 @@ function p1363ToDer(sig: Uint8Array): Uint8Array {
 export interface Node { cert: Uint8Array; key: CryptoKeyPair; curve: Curve; subject: Uint8Array }
 
 async function makeCert(cn: string, curve: Curve, issuer: Node | null, opts: {
-  notBefore: number; notAfter: number; extOids?: string[]; sigCurveOverride?: Curve;
+  notBefore: number; notAfter: number; extOids?: string[]; ca?: boolean | null; criticalOid?: string;
 }): Promise<Node> {
   const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: curve }, true, ["sign", "verify"]);
   const spki = new Uint8Array(await crypto.subtle.exportKey("spki", key.publicKey));
   const subject = name(cn);
   const signer = issuer ?? { key, curve, subject };
   const alg = seq(oid(SIG_OID[signer.curve]));
-  const exts = (opts.extOids ?? []).map((o) => seq(oid(o), tlv(0x04, new Uint8Array([0x05, 0x00]))));
+  const bc = opts.ca === undefined || opts.ca === null ? [] : [seq(oid("2.5.29.19"), tlv(0x01, new Uint8Array([0xff])),
+    tlv(0x04, opts.ca ? seq(tlv(0x01, new Uint8Array([0xff]))) : seq()))];
+  const crit = opts.criticalOid ? [seq(oid(opts.criticalOid), tlv(0x01, new Uint8Array([0xff])), tlv(0x04, new Uint8Array([0x05, 0x00])))] : [];
+  const exts = [...bc, ...crit, ...(opts.extOids ?? []).map((o) => seq(oid(o), tlv(0x04, new Uint8Array([0x05, 0x00]))))];
   const tbs = seq(
     tlv(0xa0, int(new Uint8Array([2]))),
     int(crypto.getRandomValues(new Uint8Array(8))),
@@ -80,6 +83,10 @@ export interface ChainOpts {
   intermediateOid?: string; // default: Apple WWDR marker
   leafOid?: string; // default: Apple leaf marker
   expired?: "leaf" | "intermediate" | "root";
+  // basicConstraints cA per certificate (null: extension absent).
+  // Defaults: root true, intermediate true, leaf false.
+  ca?: { root?: boolean | null; intermediate?: boolean | null; leaf?: boolean | null };
+  criticalUnknown?: "leaf" | "intermediate" | "root"; // adds critical OID 1.2.3.4.5
 }
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
@@ -88,11 +95,15 @@ export async function makeChain(o: ChainOpts): Promise<Chain> {
   const v = (which: string) => o.expired === which
     ? { notBefore: o.now - 86400 * 400, notAfter: o.now - 60 }
     : { notBefore: o.now - 86400, notAfter: o.now + 86400 * 365 };
-  const root = await makeCert("Test Root CA G3", "P-384", null, v("root"));
+  const ca = (w: "root" | "intermediate" | "leaf", d: boolean) => (o.ca && w in o.ca ? o.ca[w] : d);
+  const cr = (w: string) => (o.criticalUnknown === w ? "1.2.3.4.5" : undefined);
+  const root = await makeCert("Test Root CA G3", "P-384", null,
+    { ...v("root"), ca: ca("root", true), criticalOid: cr("root") });
   const inter = await makeCert("Test WWDR G6", "P-384", root,
-    { ...v("intermediate"), extOids: [o.intermediateOid ?? OID_APPLE_INTERMEDIATE] });
+    { ...v("intermediate"), extOids: [o.intermediateOid ?? OID_APPLE_INTERMEDIATE],
+      ca: ca("intermediate", true), criticalOid: cr("intermediate") });
   const leaf = await makeCert("Test StoreKit Leaf", "P-256", inter,
-    { ...v("leaf"), extOids: [o.leafOid ?? OID_APPLE_LEAF] });
+    { ...v("leaf"), extOids: [o.leafOid ?? OID_APPLE_LEAF], ca: ca("leaf", false), criticalOid: cr("leaf") });
   const rootSha256 = Buffer.from(await crypto.subtle.digest("SHA-256", root.cert)).toString("hex");
   return { x5c: [b64(leaf.cert), b64(inter.cert), b64(root.cert)], leaf, rootSha256 };
 }

@@ -1,16 +1,18 @@
 // POST /functions/v1/appstore-verify (E7-2): the signed-in user reports a
 // StoreKit 2 transaction. Body: {"transactionId": "<digits>"} (strict JSON).
 // Order: config -> method -> JWT shape -> body -> GoTrue GET /auth/v1/user
-// (verifies the JWT, returns the user id) -> per-user and per-IP limits ->
-// App Store Server API Get Transaction Info (Production; on 4040010 Sandbox,
+// per-IP limit -> GoTrue GET /auth/v1/user (verifies the JWT, returns the
+// user id) -> per-user limit -> App Store Server API Get Transaction Info (Production; on 4040010 Sandbox,
 // only with APPSTORE_ALLOW_SANDBOX=true) -> JWS check (pinned Apple root) ->
 // bundleId / environment -> appAccountToken == caller -> apply_appstore_event
 // (service_role, event_id 'verify:<transactionId>:<signedDate>') ->
 // entitlement_for_user.
 // The user passed to SQL is ONLY the appAccountToken of the verified
 // transaction; the caller's id (from GoTrue) is used only for the comparison.
-// verify never downgrades: an expired, unrevoked transaction (e.g. an old
-// one) is not applied, only the current entitlement is returned.
+// verify never downgrades: a transaction with revocationDate, isUpgraded=true
+// or a past expiresDate is not applied (only the current entitlement is
+// returned); refunds and revocations come only from REFUND/REVOKE
+// notifications. SQL 'orphan' (caller deleted meanwhile) -> 401 auth.required.
 // Answers: 200 {"plan","state","expires"} | 400 bad.request | 401 auth.required |
 // 403 appstore.account_mismatch | 429 rate.limited | 503 appstore.unavailable |
 // 500 internal. Logs: only fn/status/ms (no JWT, ids, tokens).
@@ -79,10 +81,11 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
     const jwt = bearerJwt(req);
     const { transactionId } = await readJsonObject(req, { transactionId: "string" });
     if (typeof transactionId !== "string" || !/^\d{1,32}$/.test(transactionId)) throw bad();
+    // IP limit before GoTrue (no auth lookups for floods), user limit after.
+    await hit(db, VERIFY_BUCKETS.ip, await ipKey(cfg.codePepper, clientIp(req)));
     const uid = await deps.user(jwt);
     if (!uid) throw new HttpError(401, "auth.required");
     await hit(db, VERIFY_BUCKETS.user, b64uEncode(await hmac(cfg.codePepper, "nexus-user-v1|" + uid)));
-    await hit(db, VERIFY_BUCKETS.ip, await ipKey(cfg.codePepper, clientIp(req)));
 
     const fetchFn = deps.fetchFn ?? fetch;
     const token = await ascJwt(key, as.bundleId, now);
@@ -112,18 +115,20 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
     if (!product || typeof otid !== "string" || !/^\d{1,32}$/.test(otid) || signedAt === null || exp === null) {
       throw bad();
     }
-    const revokedAt = typeof tx.revocationDate === "number" && Number.isSafeInteger(tx.revocationDate)
-      ? tx.revocationDate : null;
-    const status = revokedAt !== null ? "refunded" : exp > now * 1000 ? "active" : null;
-    if (status !== null) {
+    // Only an unrevoked, not upgraded, unexpired transaction is applied (as
+    // 'active'). Revocation/refund comes only from REFUND/REVOKE notifications.
+    const applies = tx.revocationDate === undefined && tx.isUpgraded !== true && exp > now * 1000;
+    if (applies) {
       const res = await db.rpc("apply_appstore_event", {
         p_event_id: `verify:${transactionId}:${signedAt}`, p_env: env, p_type: "VERIFY",
-        p_user: owner, p_otid: otid, p_product: product, p_status: status,
-        p_period_end: isoMs(exp), p_revoked_at: isoMs(revokedAt), p_auto_renew: null,
+        p_user: owner, p_otid: otid, p_product: product, p_status: "active",
+        p_period_end: isoMs(exp), p_revoked_at: null, p_auto_renew: null,
         p_signed_at: isoMs(signedAt), p_txid: transactionId,
       });
       if (res === "owner_mismatch") throw mismatch();
       if (res === "rejected") throw bad();
+      // The caller's account vanished between GoTrue and SQL.
+      if (res === "orphan") throw new HttpError(401, "auth.required");
       if (res !== "applied" && res !== "duplicate" && res !== "stale") throw new Error("unexpected apply result");
     }
     const e = firstRow(await db.rpc("entitlement_for_user", { p_user_id: uid }));
@@ -132,7 +137,7 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
     }
     return jsonResponse(200, {
       plan: e.plan, state: e.state,
-      expires: e.plan === "pro" && status === "active" ? isoMs(exp) : null,
+      expires: e.plan === "pro" && applies ? isoMs(exp) : null,
     });
   }, deps.log);
 }

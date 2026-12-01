@@ -144,7 +144,16 @@ export interface Cert {
   spki: Uint8Array;
   curve: { name: "P-256" | "P-384"; size: number };
   extOids: Set<string>;
+  ca: boolean | null; // basicConstraints cA; null if the extension is absent
 }
+
+const OID_BASIC_CONSTRAINTS = "2.5.29.19";
+// Critical extensions this verifier understands (RFC 5280: an unknown
+// critical extension makes the certificate invalid).
+const KNOWN_CRITICAL: ReadonlySet<string> = new Set([
+  OID_BASIC_CONSTRAINTS, "2.5.29.15" /* keyUsage */, "2.5.29.37" /* extKeyUsage */,
+  OID_APPLE_INTERMEDIATE, OID_APPLE_LEAF,
+]);
 
 export function parseCert(der: Uint8Array): Cert {
   const top = readTlv(der, 0);
@@ -170,15 +179,41 @@ export function parseCert(der: Uint8Array): Cert {
   if (oidOf(der, algId[0]) !== OID_EC_PUBLIC_KEY || !algId[1]) fail("key type");
   const curve = CURVES[oidOf(der, algId[1])] ?? fail("curve");
   const extOids = new Set<string>();
+  let ca: boolean | null = null; // null: no basicConstraints
   for (; i < f.length; i++) {
     if (f[i].tag !== 0xa3) continue;
     const exts = children(der, expect(children(der, f[i])[0], 0x30));
-    for (const e of exts) extOids.add(oidOf(der, children(der, expect(e, 0x30))[0]));
+    for (const e of exts) {
+      const parts = children(der, expect(e, 0x30));
+      const id = oidOf(der, parts[0]);
+      if (extOids.has(id)) fail("duplicate extension");
+      extOids.add(id);
+      let k = 1;
+      let critical = false;
+      if (parts[k]?.tag === 0x01) {
+        const v = body(der, parts[k++]);
+        if (v.length !== 1) fail("bool");
+        critical = v[0] !== 0;
+      }
+      const value = body(der, expect(parts[k], 0x04));
+      if (critical && !KNOWN_CRITICAL.has(id)) fail("unknown critical extension");
+      if (id === OID_BASIC_CONSTRAINTS) {
+        const bc = readTlv(value, 0);
+        if (bc.tag !== 0x30 || bc.end !== value.length) fail("basicConstraints");
+        const first = children(value, bc)[0];
+        ca = false;
+        if (first?.tag === 0x01) {
+          const v = body(value, first);
+          if (v.length !== 1) fail("bool");
+          ca = v[0] !== 0;
+        }
+      }
+    }
   }
   return {
     der, tbs: raw(der, tbsT), sigHash, sig: sigBits.subarray(1), issuer, subject,
     notBefore: timeOf(der, val[0]), notAfter: timeOf(der, val[1]),
-    spki: raw(der, spkiT), curve, extOids,
+    spki: raw(der, spkiT), curve, extOids, ca,
   };
 }
 
@@ -210,6 +245,10 @@ async function signedBy(child: Cert, parent: Cert): Promise<boolean> {
     derSigToP1363(child.sig, parent.curve.size), child.tbs);
 }
 
+export const CHAIN_CACHE_MAX = 64;
+const chainCache = new Set<string>(); // insertion order = eviction order
+export const chainCacheSize = (): number => chainCache.size;
+
 // Verifies an Apple JWS (signedPayload, signedTransactionInfo,
 // signedRenewalInfo, Server API responses) and returns its payload.
 // x5c = [leaf, intermediate, root]: root DER pinned by SHA-256; every
@@ -230,8 +269,18 @@ export async function verifyAppleJws(jws: string, now: number,
   for (const c of [leaf, inter, root]) if (now < c.notBefore || now > c.notAfter) fail("cert time");
   if (!inter.extOids.has(OID_APPLE_INTERMEDIATE)) fail("intermediate oid");
   if (!leaf.extOids.has(OID_APPLE_LEAF)) fail("leaf oid");
-  if (!(await signedBy(root, root)) || !(await signedBy(inter, root)) || !(await signedBy(leaf, inter))) {
-    fail("chain");
+  if (root.ca !== true || inter.ca !== true || leaf.ca === true) fail("basicConstraints");
+  // Chain signatures are cached per exact x5c bytes + root pin (process
+  // lifetime, bounded). Times, OIDs, constraints and the JWS signature are
+  // still checked on every call.
+  const cacheKey = rootSha256.toLowerCase() + ":" + hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256",
+    new TextEncoder().encode((header.x5c as string[]).join(".")))));
+  if (!chainCache.has(cacheKey)) {
+    if (!(await signedBy(root, root)) || !(await signedBy(inter, root)) || !(await signedBy(leaf, inter))) {
+      fail("chain");
+    }
+    if (chainCache.size >= CHAIN_CACHE_MAX) chainCache.delete(chainCache.values().next().value as string);
+    chainCache.add(cacheKey);
   }
   if (leaf.curve.name !== "P-256") fail("leaf curve");
   const sig = b64uDecode(parts[2]);
