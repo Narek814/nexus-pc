@@ -126,14 +126,21 @@ begin
   end if;
   insert into _results values ('applied_update'), ('stale');
 
-  -- Owner of an existing row is never changed by an event's user.
+  -- Owner of an existing row is never changed by an event's user (E7-2 B):
+  -- 'owner_mismatch', ledger row kept, subscription row (incl. token) unchanged.
+  select x::text into snap from public.subscriptions x where original_transaction_id = 'otid-1';
   r := public.apply_appstore_event('ev-4', 'Production', 'DID_RENEW', u2, 'otid-1',
-         'pro_monthly', 'active', now() + interval '30 days', null, true, t0 + interval '30 minutes');
-  if (select user_id from public.subscriptions where original_transaction_id = 'otid-1') <> u1
+         'pro_monthly', 'active', now() + interval '90 days', null, true, t0 + interval '30 minutes');
+  if r <> 'owner_mismatch'
+     or (select x::text from public.subscriptions x where original_transaction_id = 'otid-1') <> snap
+     or (select app_account_token from public.subscriptions where original_transaction_id = 'otid-1') <> u1
      or exists (select 1 from public.subscriptions where user_id = u2) then
-    raise exception 'FAIL owner_kept';
+    raise exception 'FAIL owner_kept (%)', r;
   end if;
-  insert into _results values ('owner_kept');
+  if not exists (select 1 from public.payment_events where event_id = 'ev-4') then
+    raise exception 'FAIL owner_mismatch_ledger';
+  end if;
+  insert into _results values ('owner_kept'), ('owner_mismatch_ledger');
 
   -- p_txid: stored on insert and update; omitted (default null) keeps the last one.
   perform public.apply_appstore_event('ev-tx1', 'Production', 'SUBSCRIBED', u5, 'otid-tx',
@@ -154,18 +161,77 @@ begin
   delete from public.subscriptions where original_transaction_id = 'otid-tx';
   insert into _results values ('txid_insert'), ('txid_update'), ('txid_kept');
 
-  -- p_user null and no row: no row created, ledger rolled back (retry possible).
-  begin
-    perform public.apply_appstore_event('ev-5', 'Production', 'DID_RENEW', null, 'otid-none',
-      'pro_monthly', 'active', now() + interval '30 days', null, true, now());
-    raise exception 'FAIL no_user_no_row (no error)';
-  exception when no_data_found then null;
-  end;
-  if exists (select 1 from public.subscriptions where original_transaction_id = 'otid-none')
-     or exists (select 1 from public.payment_events where event_id = 'ev-5') then
-    raise exception 'FAIL no_user_no_row';
+  -- p_user null and no row (E7-2 C): 'orphan', no row, ledger row kept.
+  r := public.apply_appstore_event('ev-5', 'Production', 'DID_RENEW', null, 'otid-none',
+    'pro_monthly', 'active', now() + interval '30 days', null, true, now());
+  if r <> 'orphan'
+     or exists (select 1 from public.subscriptions where original_transaction_id = 'otid-none')
+     or not exists (select 1 from public.payment_events where event_id = 'ev-5') then
+    raise exception 'FAIL no_user_no_row (%)', r;
   end if;
-  insert into _results values ('no_user_no_row');
+  -- User absent from auth.users (deleted account): 'orphan', no FK error.
+  r := public.apply_appstore_event('ev-5b', 'Production', 'DID_RENEW',
+    '75000000-0000-0000-0000-0000000000ff', 'otid-gone',
+    'pro_monthly', 'active', now() + interval '30 days', null, true, now());
+  if r <> 'orphan'
+     or exists (select 1 from public.subscriptions where original_transaction_id = 'otid-gone')
+     or not exists (select 1 from public.payment_events where event_id = 'ev-5b') then
+    raise exception 'FAIL orphan_deleted_user (%)', r;
+  end if;
+  -- Repeat of an orphan event: 'duplicate'.
+  r := public.apply_appstore_event('ev-5b', 'Production', 'DID_RENEW', null, 'otid-gone',
+    'pro_monthly', 'active', now() + interval '30 days', null, true, now());
+  if r <> 'duplicate' then raise exception 'FAIL orphan_duplicate (%)', r; end if;
+  insert into _results values ('no_user_no_row'), ('orphan_deleted_user'), ('orphan_duplicate');
+
+  -- auto_renew null (verify) keeps the stored value; p_status null
+  -- (DID_CHANGE_RENEWAL_PREF) keeps status/period/revoked_at, updates product;
+  -- p_status null never creates a row.
+  perform public.apply_appstore_event('ev-ar1', 'Production', 'SUBSCRIBED', u5, 'otid-ar',
+    'pro_monthly', 'active', now() + interval '30 days', null, true, now());
+  perform public.apply_appstore_event('ev-ar2', 'Production', 'VERIFY', u5, 'otid-ar',
+    'pro_monthly', 'active', now() + interval '31 days', null, null, now() + interval '1 minute');
+  if (select auto_renew from public.subscriptions where original_transaction_id = 'otid-ar') is not true then
+    raise exception 'FAIL auto_renew_kept';
+  end if;
+  select * into s from public.subscriptions where original_transaction_id = 'otid-ar';
+  r := public.apply_appstore_event('ev-ar3', 'Production', 'DID_CHANGE_RENEWAL_PREF', u5, 'otid-ar',
+    'pro_yearly', null, null, null, false, now() + interval '2 minutes');
+  if r <> 'applied' or (select status from public.subscriptions where original_transaction_id = 'otid-ar') <> 'active'
+     or (select current_period_end from public.subscriptions where original_transaction_id = 'otid-ar') <> s.current_period_end
+     or (select product from public.subscriptions where original_transaction_id = 'otid-ar') <> 'pro_yearly' then
+    raise exception 'FAIL pref_keeps_status (%)', r;
+  end if;
+  r := public.apply_appstore_event('ev-ar4', 'Production', 'DID_CHANGE_RENEWAL_PREF', u5, 'otid-ar-new',
+    'pro_yearly', null, null, null, true, now());
+  if r <> 'orphan' or exists (select 1 from public.subscriptions where original_transaction_id = 'otid-ar-new') then
+    raise exception 'FAIL pref_no_insert (%)', r;
+  end if;
+  delete from public.subscriptions where original_transaction_id = 'otid-ar';
+  insert into _results values ('auto_renew_kept'), ('pref_keeps_status'), ('pref_no_insert');
+
+  -- period_end beyond now() + 400 days (E7-2 D): 'rejected', nothing written,
+  -- for a new and for an existing subscription; 399 days is accepted.
+  select x::text into snap from public.subscriptions x where original_transaction_id = 'otid-1';
+  r := public.apply_appstore_event('ev-far1', 'Production', 'DID_RENEW', u1, 'otid-1',
+    'pro_yearly', 'active', now() + interval '401 days', null, true, now() + interval '1 day');
+  if r <> 'rejected'
+     or (select x::text from public.subscriptions x where original_transaction_id = 'otid-1') <> snap
+     or exists (select 1 from public.payment_events where event_id = 'ev-far1') then
+    raise exception 'FAIL period_limit_existing (%)', r;
+  end if;
+  r := public.apply_appstore_event('ev-far2', 'Production', 'SUBSCRIBED', u5, 'otid-far',
+    'pro_yearly', 'active', now() + interval '401 days', null, true, now());
+  if r <> 'rejected'
+     or exists (select 1 from public.subscriptions where original_transaction_id = 'otid-far')
+     or exists (select 1 from public.payment_events where event_id = 'ev-far2') then
+    raise exception 'FAIL period_limit_new (%)', r;
+  end if;
+  r := public.apply_appstore_event('ev-far3', 'Production', 'SUBSCRIBED', u5, 'otid-far',
+    'pro_yearly', 'active', now() + interval '399 days', null, true, now());
+  if r <> 'applied' then raise exception 'FAIL period_limit_399 (%)', r; end if;
+  delete from public.subscriptions where original_transaction_id = 'otid-far';
+  insert into _results values ('period_limit_existing'), ('period_limit_new'), ('period_limit_399');
 
   -- TEST notification without transaction: ledger only.
   select count(*) into n from public.subscriptions;

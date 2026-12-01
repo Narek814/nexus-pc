@@ -29,3 +29,13 @@ verify_jwt = false
 
 [functions.delete-account]
 verify_jwt = false
+
+# E7-2: called by Apple (no Supabase JWT); authenticity = JWS signed by the
+# pinned Apple root, checked inside the function.
+[functions.appstore-notify]
+verify_jwt = false
+
+# E7-2: user JWT is verified inside the function via GoTrue (same decision as
+# above for user endpoints).
+[functions.appstore-verify]
+verify_jwt = false
