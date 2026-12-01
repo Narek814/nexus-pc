@@ -9,22 +9,75 @@
 <body>
 <main>
 <h1>Third-party source code / Исходный код сторонних компонентов</h1>
-<p>NexusPC-Setup.exe contains these third-party programs, unmodified. Nexus PC does not compile them in.
-Установщик содержит эти программы без изменений; в код Nexus PC они не встраиваются.</p>
+<p>NexusPC-Setup.exe contains the third-party programs below, unmodified. Nexus PC does not compile them in.
+Source copies are provided here for as long as this installer version is offered.<br>
+Установщик содержит перечисленные ниже программы без изменений; в код Nexus PC они не встраиваются.
+Копии исходного кода доступны здесь, пока предлагается эта версия установщика.</p>
+<p>SHA-256 of every source copy / SHA-256 всех копий: <a href="src/SHA256SUMS">src/SHA256SUMS</a>.
+Check / проверка: <code>sha256sum -c SHA256SUMS</code>. SBOM (SPDX 2.3): <a href="src/sbom.spdx.json">sbom.spdx.json</a>.</p>
+
 <h2>OpenRGB 1.1 (8e16de2) — GPL-2.0</h2>
 <ul>
-<li>Source tag / тег исходников: <a href="https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1">codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1</a></li>
-<li>Source archive / архив: <a href="https://codeberg.org/OpenRGB/OpenRGB/archive/release_1.1.tar.gz">release_1.1.tar.gz</a></li>
-<li>Binary shipped / поставляемый файл: OpenRGB_1.1_Windows_64_8e16de2.zip, SHA-256 63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a</li>
-<li>License / лицензия: <a href="../../assets/licenses/OpenRGB-LICENSE.txt">GPL-2.0</a></li>
+<li>Source copy / копия исходников: <a href="src/OpenRGB-release_1.1.tar.gz">OpenRGB-release_1.1.tar.gz</a>,
+SHA-256 <code>8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107</code>
+(includes bundled libusb, hidapi, mbedtls / включает libusb, hidapi, mbedtls)</li>
+<li>License / лицензия: <a href="licenses/GPL-2.0.txt">GPL-2.0</a></li>
+<li>Binary shipped / поставляемый файл: OpenRGB_1.1_Windows_64_8e16de2.zip, SHA-256
+<code>63291726c6fc84eb479ef2ee752e97e1187f6ce9c49fd27eee40ded588a8172a</code></li>
+<li>Upstream / первоисточник: <a href="https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1">codeberg.org/OpenRGB/OpenRGB (release_1.1)</a></li>
 </ul>
-<h2>PawnIO 2.2.0 — GPL-2.0</h2>
+
+<h2>Qt 6.8.3 (inside OpenRGB) — LGPL-3.0</h2>
+<p>Qt6Core, Qt6Gui, Qt6Widgets, Qt6OpenGL, Qt6Core5Compat; plugins qwindows, qmodernwindowsstyle, qgif, qico, qjpeg.
+Unmodified DLLs; you may replace them with your own build. / DLL без изменений; их можно заменить своей сборкой.</p>
 <ul>
-<li>Driver source / исходники драйвера: <a href="https://github.com/namazso/PawnIO">github.com/namazso/PawnIO</a></li>
-<li>Installer source / исходники установщика: <a href="https://github.com/namazso/PawnIO.Setup/tree/2.2.0">github.com/namazso/PawnIO.Setup (2.2.0)</a></li>
-<li>Binary shipped / поставляемый файл: PawnIO_setup.exe 2.2.0, SHA-256 1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032</li>
-<li>License / лицензия: <a href="../../assets/licenses/PawnIO-LICENSE.txt">GPL-2.0</a></li>
+<li>Source copies / копии исходников: <a href="src/qtbase-everywhere-src-6.8.3.tar.xz">qtbase-everywhere-src-6.8.3.tar.xz</a>,
+<a href="src/qt5compat-everywhere-src-6.8.3.tar.xz">qt5compat-everywhere-src-6.8.3.tar.xz</a> (SHA-256: <a href="src/SHA256SUMS">SHA256SUMS</a>)</li>
+<li>License / лицензия: <a href="licenses/LGPL-3.0.txt">LGPL-3.0</a> (with / вместе с <a href="licenses/GPL-3.0.txt">GPL-3.0</a>)</li>
+<li>Upstream / первоисточник: download.qt.io/archive/qt/6.8/6.8.3/submodules/</li>
 </ul>
+
+<h2>libusb 1.0.27, hidapi (inside OpenRGB)</h2>
+<ul>
+<li>Source: inside the OpenRGB source copy above / исходники — внутри копии исходников OpenRGB выше</li>
+<li>libusb: <a href="licenses/LGPL-2.1.txt">LGPL-2.1</a>; hidapi: license files (BSD / GPL-3.0 / original, at your choice) are in its source directory / файлы лицензии hidapi — в его каталоге исходников</li>
+</ul>
+
+<h2>PawnIOLib.dll and PawnIO modules (inside OpenRGB) — LGPL-2.1</h2>
+<p>LpcIO, LedsValve, SmbusI801, SmbusIntelSkylakeIMC, SmbusNCT6793, SmbusPIIX4 (*.bin).</p>
+<ul>
+<li>Source copy / копия исходников: PawnIO.Modules, listed in / указана в <a href="src/SHA256SUMS">SHA256SUMS</a></li>
+<li>License / лицензия: <a href="licenses/LGPL-2.1.txt">LGPL-2.1</a></li>
+<li>Upstream / первоисточник: github.com/namazso/PawnIO.Modules</li>
+</ul>
+
+<h2>PawnIO 2.2.0 driver — GPL-2.0-or-later with exception</h2>
+<ul>
+<li>Source copy (with submodules, incl. PawnPP) / копия исходников (с подмодулями, включая PawnPP):
+<a href="src/PawnIO-2.2.0-src.tar.gz">PawnIO-2.2.0-src.tar.gz</a> (SHA-256: <a href="src/SHA256SUMS">SHA256SUMS</a>)</li>
+<li>License / лицензия: <a href="licenses/GPL-2.0.txt">GPL-2.0</a> + <a href="licenses/PawnIO-exception.txt">PawnIO special exception</a></li>
+<li>Upstream / первоисточник: github.com/namazso/PawnIO (tag 2.2.0)</li>
+</ul>
+
+<h2>PawnIO_setup.exe 2.2.0 — author's installer</h2>
+<ul>
+<li>The author's signed installer, shipped unmodified, as published by the author.
+Подписанный установщик автора, поставляется без изменений в том виде, в каком его публикует автор.</li>
+<li>Binary shipped / поставляемый файл: PawnIO_setup.exe 2.2.0, SHA-256
+<code>1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032</code></li>
+<li>The driver it installs: see PawnIO 2.2.0 above / устанавливаемый драйвер — см. PawnIO 2.2.0 выше.</li>
+</ul>
+
+<h2>Microsoft DirectX Shader Compiler (inside OpenRGB)</h2>
+<ul>
+<li>dxcompiler.dll — <a href="licenses/DXC-LICENSE.txt">NCSA / MIT (LLVM Release License)</a></li>
+<li>dxil.dll — Microsoft license: <a href="licenses/DXIL-LICENSE-PENDING.txt">status</a></li>
+</ul>
+
+<p>All product names and trademarks belong to their owners. Nexus PC is not affiliated with or endorsed by
+the OpenRGB project, The Qt Company, namazso (PawnIO) or Microsoft.<br>
+Все названия и товарные знаки принадлежат их владельцам. Nexus PC не связан с проектом OpenRGB, The Qt Company,
+namazso (PawnIO) и Microsoft и не одобрен ими.</p>
 <p><a href="../../">Nexus PC</a></p>
 </main>
 </body>

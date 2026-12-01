@@ -18,9 +18,23 @@
 - Миграции `backend-deploy.yml` не применяет: нужен `supabase migration repair`, это отдельное решение владельца.
 - `pages.yml` секреты не использует и в `ci.yml` их не передаёт: опубликованный на сайте агент собран без сервера аккаунтов.
 
+## Исходники сторонних компонентов (до первой публикации сайта)
+
+Без копий исходников OpenRGB, Qt, PawnIO и PawnIO.Modules сайт не публикуется: `pages.yml` падает, пока в `tools/pages/third-party-sources/sources.lock` есть `PENDING`.
+
+| # | Шаг | Кто |
+|---|-----|-----|
+| S1 | Узнать у автора PawnIO тег `PawnIO.Modules`, соответствующий модулям (*.bin, PawnIOLib.dll) в архиве OpenRGB 1.1 | владелец |
+| S2 | Actions → «Third-party sources (GitHub Release)» → Run workflow: `tag` = `third-party-sources-v1`, `pawnio_modules_tag` = тег из S1. Если тега нет — оставить пустым (Modules помечаются pending, сайт останется заблокирован) | владелец |
+| S3 | Job зелёный; в Summary — коммит PawnIO 2.2.0, список подмодулей в логе, готовые строки для `sources.lock` | владелец |
+| S4 | Заменить строки `PENDING` в `sources.lock` строками из Summary (для Modules — с реальным именем файла вместо `TAG`); OpenRGB должен совпасть с закреплённым хешем | владелец / release-manager |
+| S5 | Если тег Modules появился позже — новый запуск с `tag` = `third-party-sources-v2`, обновить все URL в `sources.lock` на v2 | владелец |
+| S6 | Релиз `third-party-sources-vN` не удалять, пока на сайте предлагается установщик этой версии | владелец |
+| S7 | Открыто: текст лицензии Microsoft для `dxil.dll` (`licenses/DXIL-LICENSE-PENDING.txt`) — нужен номер релиза DXC из OpenRGB 1.1 | владелец |
+
 ## Публикация сайта и установщика (GitHub Pages)
 
-Подробно — `docs/SITE.md`, раздел «Публикация».
+Подробно — `docs/SITE.md`, раздел «Публикация». Перед шагом 3 выполнены S1–S4.
 
 | # | Шаг | Кто |
 |---|-----|-----|
@@ -30,4 +44,4 @@
 | 4 | Все job'ы зелёные; в Summary job `site` — SHA-256 и размер | владелец |
 | 5 | На сайте: версия, размер, SHA-256 совпадают; `downloads/NexusPC-Setup.exe.sha256` открывается; `Get-FileHash` скачанного файла совпадает | владелец |
 | 6 | Скачанный установщик ставится на чистом ПК (SmartScreen: файл не подписан — ожидаемо) | владелец |
-| 7 | Страница лицензий: ссылки «исходники» ведут на `downloads/third-party-sources/`, тексты лицензий открываются | владелец |
+| 7 | Страница лицензий: ссылки «исходники» ведут на `downloads/third-party-sources/`, тексты лицензий открываются; `downloads/third-party-sources/src/SHA256SUMS` открывается, все ссылки на копии исходников рабочие | владелец |

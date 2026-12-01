@@ -1,0 +1,6 @@
+dxil.dll (Microsoft DirectX Shader Compiler, signed DXIL validator) is shipped inside OpenRGB 1.1, unmodified.
+Microsoft distributes it under its own license (LICENSE-MS.txt in the DirectXShaderCompiler release
+archives), not under the LLVM/NCSA license in DXC-LICENSE.txt (which covers dxcompiler.dll).
+
+STATUS: pending. The DXC release used by OpenRGB 1.1 is not identified yet, so the matching
+LICENSE-MS.txt is not copied here. See docs/RELEASE_CHECKLIST.md, section "Third-party sources".

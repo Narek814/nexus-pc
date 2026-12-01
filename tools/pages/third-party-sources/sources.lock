@@ -1,0 +1,10 @@
+# Source copies published on the site under downloads/third-party-sources/src/ (pages.yml, job "site").
+# Format: <sha256> <file> <URL of the GitHub Release asset>. "PENDING" = not filled yet: pages.yml fails.
+# Fill from the Step Summary of .github/workflows/third-party-sources.yml (docs/RELEASE_CHECKLIST.md).
+# The OpenRGB hash is the pinned hash of the Codeberg archive (the release asset is the same file).
+8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107 OpenRGB-release_1.1.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v1/OpenRGB-release_1.1.tar.gz
+PENDING qtbase-everywhere-src-6.8.3.tar.xz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v1/qtbase-everywhere-src-6.8.3.tar.xz
+PENDING qt5compat-everywhere-src-6.8.3.tar.xz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v1/qt5compat-everywhere-src-6.8.3.tar.xz
+PENDING PawnIO-2.2.0-src.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v1/PawnIO-2.2.0-src.tar.gz
+PENDING PawnIO.Modules-TAG-src.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v1/PawnIO.Modules-TAG-src.tar.gz
+PENDING sbom.spdx.json https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v1/sbom.spdx.json

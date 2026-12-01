@@ -1,0 +1,151 @@
+name: Third-party sources (GitHub Release)
+
+# Manual only. Collects the source code of the third-party components shipped in NexusPC-Setup.exe,
+# writes SHA256SUMS and an SPDX SBOM and creates a GitHub Release with them in this repository.
+# Nothing downloaded is unpacked or run. After the run copy the hashes from the Step Summary into
+# tools/pages/third-party-sources/sources.lock (docs/RELEASE_CHECKLIST.md, "Third-party sources").
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. third-party-sources-v1 (must not exist yet)'
+        type: string
+        required: true
+      pawnio_modules_tag:
+        description: 'PawnIO.Modules tag matching the shipped modules (empty = skip, marked pending in SBOM)'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: third-party-sources
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Collect sources and create release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      MODULES_TAG: ${{ inputs.pawnio_modules_tag }}
+      # Codeberg archive of OpenRGB release_1.1, pinned (same value as in sources.lock).
+      OPENRGB_SRC_SHA256: 8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107
+      QT_BASE: https://download.qt.io/archive/qt/6.8/6.8.3/submodules
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check inputs
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^third-party-sources-v[0-9]{1,4}$ ]] || { echo "tag must look like third-party-sources-v1, got: $TAG"; exit 1; }
+          if [ -n "$MODULES_TAG" ]; then
+            [[ "$MODULES_TAG" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "pawnio_modules_tag has invalid characters"; exit 1; }
+          fi
+
+      - name: Download OpenRGB and Qt sources
+        env:
+          OUT: ${{ runner.temp }}/out
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          fetch() { curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1"; }
+
+          fetch "https://codeberg.org/OpenRGB/OpenRGB/archive/release_1.1.tar.gz" "$OUT/OpenRGB-release_1.1.tar.gz"
+          echo "$OPENRGB_SRC_SHA256  $OUT/OpenRGB-release_1.1.tar.gz" | sha256sum -c -
+
+          # md5sums.txt may also be served by a mirror (curl -L follows redirects); the final pin is sources.lock.
+          fetch "$QT_BASE/md5sums.txt" "$RUNNER_TEMP/qt-md5sums.txt"
+          for f in qtbase-everywhere-src-6.8.3.tar.xz qt5compat-everywhere-src-6.8.3.tar.xz; do
+            fetch "$QT_BASE/$f" "$OUT/$f"
+            expected=$(awk -v f="$f" '$2 == f || $2 == "*"f { print $1 }' "$RUNNER_TEMP/qt-md5sums.txt")
+            [[ "$expected" =~ ^[0-9a-f]{32}$ ]] || { echo "no md5 for $f in md5sums.txt"; exit 1; }
+            echo "$expected  $OUT/$f" | md5sum -c -
+            if fetch "$QT_BASE/$f.sha256" "$RUNNER_TEMP/$f.sha256"; then
+              exp256=$(grep -oE '^[0-9a-f]{64}' "$RUNNER_TEMP/$f.sha256" | head -1)
+              [[ "$exp256" =~ ^[0-9a-f]{64}$ ]] || { echo "bad $f.sha256"; exit 1; }
+              echo "$exp256  $OUT/$f" | sha256sum -c -
+            else
+              echo "::notice::$f.sha256 not published by download.qt.io; checked by md5sums.txt only"
+            fi
+          done
+
+      - name: Archive PawnIO 2.2.0 (and PawnIO.Modules) with submodules
+        id: git
+        env:
+          OUT: ${{ runner.temp }}/out
+          WORK: ${{ runner.temp }}/git
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK"
+          # Deterministic tarball: sorted names, fixed owner, mtime = tag commit time, gzip without name/time.
+          snapshot() {  # repo-url ref dir-name out-file
+            git -c advice.detachedHead=false clone --quiet --recursive --depth 1 --shallow-submodules \
+              --branch "$2" "$1" "$WORK/$3"
+            local commit ts
+            commit=$(git -C "$WORK/$3" rev-parse HEAD)
+            ts=$(git -C "$WORK/$3" log -1 --format=%ct)
+            git -C "$WORK/$3" submodule status --recursive > "$WORK/$3.submodules.txt"
+            tar -C "$WORK" --sort=name --mtime="@$ts" --owner=0 --group=0 --numeric-owner \
+              --exclude-vcs --format=gnu -cf - "$3" | gzip -n -9 > "$4"
+            echo "$commit"
+          }
+          c=$(snapshot https://github.com/namazso/PawnIO.git 2.2.0 PawnIO-2.2.0 "$OUT/PawnIO-2.2.0-src.tar.gz")
+          echo "pawnio_commit=$c" >> "$GITHUB_OUTPUT"
+          echo "PawnIO 2.2.0 commit $c, submodules:"; cat "$WORK/PawnIO-2.2.0.submodules.txt"
+          test -s "$WORK/PawnIO-2.2.0.submodules.txt" || { echo "PawnIO submodules missing (PawnPP expected)"; exit 1; }
+          if [ -n "$MODULES_TAG" ]; then
+            m=$(snapshot https://github.com/namazso/PawnIO.Modules.git "$MODULES_TAG" "PawnIO.Modules-$MODULES_TAG" \
+              "$OUT/PawnIO.Modules-$MODULES_TAG-src.tar.gz")
+            echo "modules_commit=$m" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::pawnio_modules_tag is empty: PawnIO.Modules source not included (pending in SBOM)"
+          fi
+
+      - name: License texts, SBOM, SHA256SUMS
+        env:
+          OUT: ${{ runner.temp }}/out
+          REPO: ${{ github.repository }}
+          PAWNIO_COMMIT: ${{ steps.git.outputs.pawnio_commit }}
+          MODULES_COMMIT: ${{ steps.git.outputs.modules_commit }}
+        run: |
+          set -euo pipefail
+          cp tools/pages/third-party-sources/licenses/*.txt "$OUT/"
+          python3 -I tools/pages/third-party-sources/make_sbom.py --dir "$OUT" --tag "$TAG" --repo "$REPO" \
+            --out "$OUT/sbom.spdx.json" --pawnio-commit "$PAWNIO_COMMIT" \
+            --modules-tag "$MODULES_TAG" --modules-commit "$MODULES_COMMIT"
+          python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["spdxVersion"]=="SPDX-2.3"' "$OUT/sbom.spdx.json"
+          (cd "$OUT" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
+          {
+            echo "### Third-party sources $TAG"
+            echo "PawnIO 2.2.0 commit: \`$PAWNIO_COMMIT\`"
+            [ -n "$MODULES_TAG" ] && echo "PawnIO.Modules $MODULES_TAG commit: \`$MODULES_COMMIT\`" || echo "PawnIO.Modules: **pending** (no tag given)"
+            echo
+            echo "Lines for tools/pages/third-party-sources/sources.lock:"
+            echo '```'
+            while read -r sum name; do
+              echo "$sum $name https://github.com/$REPO/releases/download/$TAG/$name"
+            done < "$OUT/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat "$OUT/SHA256SUMS"
+
+      - name: Create GitHub Release
+        env:
+          OUT: ${{ runner.temp }}/out
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Source code of the third-party components shipped unmodified in NexusPC-Setup.exe"
+            echo "(OpenRGB 1.1, Qt 6.8.3, PawnIO 2.2.0, PawnIO.Modules), license texts and an SPDX SBOM."
+            echo "Verify with: sha256sum -c SHA256SUMS"
+            if [ -z "$MODULES_TAG" ]; then echo "PawnIO.Modules source: pending."; fi
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "$OUT"/*

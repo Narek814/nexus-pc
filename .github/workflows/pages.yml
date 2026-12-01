@@ -27,6 +27,10 @@ jobs:
           V: ${{ inputs.version }}
         run: |
           [[ "$V" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]] || { echo "version must be X.Y.Z (numbers <= 65535), got: $V"; exit 1; }
+          IFS=. read -r a b c <<< "$V"
+          for n in "$a" "$b" "$c"; do
+            (( 10#$n <= 65535 )) || { echo "each part of the version must be <= 65535, got: $V"; exit 1; }
+          done
 
   # The whole CI workflow: every test job and the "installer" job (same pinned OpenRGB/PawnIO, signature
   # check, KnownDLLs imports check, install/upgrade/uninstall/purge). No secrets are passed, so the
@@ -62,6 +66,11 @@ jobs:
           mkdir -p "$ART/downloads/third-party-sources"
           cp "$exe" "$ART/downloads/NexusPC-Setup.exe"
           cp tools/pages/third-party-sources/index.html "$ART/downloads/third-party-sources/index.html"
+          # Source copies from sources.lock (fails if a hash is still PENDING) and license texts.
+          bash tools/pages/third-party-sources/fetch_sources.sh tools/pages/third-party-sources/sources.lock \
+            "$ART/downloads/third-party-sources/src"
+          mkdir -p "$ART/downloads/third-party-sources/licenses"
+          cp tools/pages/third-party-sources/licenses/*.txt "$ART/downloads/third-party-sources/licenses/"
           sha=$(sha256sum "$exe" | cut -d' ' -f1)
           bytes=$(stat -c %s "$exe")
           size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
@@ -74,6 +83,7 @@ jobs:
           python3 -I site/build.py --config "$RUNNER_TEMP/release.json" --out site/dist --artifacts "$ART"
           cp -r "$ART/downloads" site/dist/downloads
           (cd site/dist/downloads && sha256sum -c NexusPC-Setup.exe.sha256)
+          (cd site/dist/downloads/third-party-sources/src && sha256sum -c --strict SHA256SUMS)
           {
             echo "### Nexus PC $V"
             echo "- NexusPC-Setup.exe: $bytes bytes (~$size_mb MB), not code-signed"
