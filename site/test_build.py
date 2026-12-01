@@ -50,6 +50,17 @@ class BuildTests(unittest.TestCase):
         for p in ["privacy/index.html", "ru/privacy/index.html"]:
             self.assertIn('class="draft"', (out / p).read_text(encoding="utf-8"))
 
+    def test_licenses_link_to_sources(self):
+        out = self.run_build()
+        href = CFG["THIRD_PARTY_SOURCES_PATH"]
+        for p in ["licenses/index.html", "ru/licenses/index.html"]:
+            html = (out / p).read_text(encoding="utf-8")
+            with self.subTest(page=p):
+                self.assertIn('id="third-party-sources"', html)
+                self.assertIn(href, html)
+                for comp in ("Qt", "libusb", "hidapi", "dxil.dll", "PawnIO_setup.exe"):
+                    self.assertIn(comp, html)
+
 
 if __name__ == "__main__":
     unittest.main()
