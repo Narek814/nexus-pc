@@ -28,10 +28,11 @@ public static partial class PlanPolicy
     public static readonly IReadOnlyList<string> ProFeatures = [Profiles, RgbSync, Automations, MonitoringExtended, FilesUnlimited, ScreenVideo];
 
     /// <summary>
-    /// Free file transfer limit in bytes per UTC day; null = no limit. The owner has not set it yet (OPEN in
-    /// COMMERCIAL_PLAN section 0): the counter runs, nothing is refused until a value is chosen.
+    /// Free file transfer limit in bytes per UTC day and per PC: 500 MiB (500 * 1024 * 1024), owner's decision
+    /// 2026-12-01. Both directions count (files.upload.chunk and files.read). Pro (files.unlimited) has no limit.
+    /// Applied only while entitlement keys are pinned (EntitlementTracker.Enforced).
     /// </summary>
-    public static long? FreeFileBytesPerDay => null;
+    public static long? FreeFileBytesPerDay => 500L * 1024 * 1024;
 
     [GeneratedRegex("^[a-z][a-zA-Z0-9]*(\\.[a-z][a-zA-Z0-9]*){0,3}$", RegexOptions.CultureInvariant)]
     private static partial Regex FeatureIdPattern();
