@@ -337,28 +337,40 @@ export async function ascKeyFromEnv(env: EnvGet): Promise<AscKey | null> {
   if (!issuerId || !/^[A-Za-z0-9-]{1,64}$/.test(issuerId) || !keyId || !/^[A-Z0-9]{1,32}$/.test(keyId) || !p8) {
     return null;
   }
+  const key = await importP8(p8);
+  return key ? { issuerId, keyId, key } : null;
+}
+
+// ECDSA P-256 signing key from a .p8 PEM ("BEGIN PRIVATE KEY", literal "\n"
+// accepted). Null if anything is wrong; the PEM never appears in errors.
+export async function importP8(p8: string): Promise<CryptoKey | null> {
   const m = /^(?:\s|\\n)*-----BEGIN PRIVATE KEY-----([\s\S]{1,4096}?)-----END PRIVATE KEY-----(?:\s|\\n)*$/.exec(p8);
   if (!m) return null;
   try {
     const der = b64Decode(m[1].replace(/\\n/g, "").replace(/\s+/g, ""));
-    const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-    return { issuerId, keyId, key };
+    return await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   } catch {
     return null;
   }
+}
+
+// Compact ES256 JWT (P1363 signature from WebCrypto) for Apple APIs.
+export async function es256Jwt(key: CryptoKey, header: Record<string, unknown>,
+  claims: Record<string, unknown>): Promise<string> {
+  const enc = (o: unknown) => b64uEncode(new TextEncoder().encode(JSON.stringify(o)));
+  const input = enc({ alg: "ES256", ...header }) + "." + enc(claims);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key,
+    new TextEncoder().encode(input)));
+  return input + "." + b64uEncode(sig);
 }
 
 export const ASC_JWT_TTL_SEC = 300;
 
 // JWT for the App Store Server API: ES256, kid, iss, aud, bid, exp - iat = 300.
 export async function ascJwt(k: AscKey, bundleId: string, now: number): Promise<string> {
-  const enc = (o: unknown) => b64uEncode(new TextEncoder().encode(JSON.stringify(o)));
-  const input = enc({ alg: "ES256", kid: k.keyId, typ: "JWT" }) + "." + enc({
+  return es256Jwt(k.key, { kid: k.keyId, typ: "JWT" }, {
     iss: k.issuerId, iat: now, exp: now + ASC_JWT_TTL_SEC, aud: "appstoreconnect-v1", bid: bundleId,
   });
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, k.key,
-    new TextEncoder().encode(input)));
-  return input + "." + b64uEncode(sig);
 }
 
 // ---- App Store Server API: Get Transaction Info ----

@@ -13,6 +13,14 @@ const AMR = (method: string, ts: unknown) => [{ method, timestamp: ts }];
 const JWT_A = jwtOf({ sub: USER_A, iat: NOW - 60, amr: AMR("password", NOW - 60), role: "authenticated" });
 const BEARER = "Bearer " + JWT_A;
 
+// E7-3: every successful pre-purge path also asks account_subscription_active
+// (default false, overridable per test).
+class SubDb extends FakeDb {
+  constructor(h: ConstructorParameters<typeof FakeDb>[0] = {}) {
+    super({ account_subscription_active: () => false, ...h });
+  }
+}
+
 class FakeAuth implements AuthApi {
   users: Record<string, AuthUser>;
   calls: string[] = [];
@@ -30,7 +38,7 @@ class FakeAuth implements AuthApi {
 
 function setup(over: { users?: Record<string, AuthUser>; db?: FakeDb; env?: Record<string, string | undefined> } = {}) {
   const env = over.env ?? testEnv();
-  const db = over.db ?? new FakeDb({ account_purge: () => "ok", rate_limit_refund: () => null });
+  const db = over.db ?? new SubDb({ account_purge: () => "ok", rate_limit_refund: () => null });
   const auth = new FakeAuth(over.users ?? { [JWT_A]: { id: USER_A, lastSignInAt: NOW - 30 } });
   const slept: number[] = [];
   const d = { ...deps(db, env), auth, sleep: async (ms: number) => { slept.push(ms); } };
@@ -46,7 +54,7 @@ test("ok: verified user purged then admin-deleted; user id only from GoTrue; 200
   const res = await h(post({}, { authorization: BEARER }));
   assert.equal(res.status, 200);
   assert.equal(await res.text(), "{}");
-  assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_purge"]);
+  assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_subscription_active", "account_purge"]);
   assert.deepEqual(db.calls[2].args, { p_user_id: USER_A });
   assert.equal(db.calls[2].opts, undefined); // service_role, not the user JWT
   assert.deepEqual(auth.calls, ["getUser", "delete:" + USER_A]);
@@ -94,7 +102,7 @@ test("limits: user 3/h keyed by HMAC of user id, then IP; 429 before purge", asy
   const ukey = createHmac("sha256", secretBytes(env.CODE_HASH_PEPPER)).update("nexus-user-v1|" + USER_A).digest("base64url");
   assert.deepEqual(DELETE_BUCKETS.user, { name: "edge_user_delete", limit: 3, windowSec: 3600 });
   for (const deny of ["edge_user_delete", "edge_ip_delete"]) {
-    const db = new FakeDb({ rate_limit_hit: (a) => a.p_bucket !== deny, account_purge: () => "ok" });
+    const db = new SubDb({ rate_limit_hit: (a) => a.p_bucket !== deny, account_purge: () => "ok" });
     const { h, auth } = setup({ db, env });
     const res = await h(post({}, { authorization: BEARER }));
     assert.equal(res.status, 429);
@@ -168,15 +176,15 @@ test("S-2: admin delete fails 3 times after purge -> 500 and the user-limit hit 
   assert.equal(await r.text(), '{"error":"internal"}');
   assert.equal(auth.calls.filter((c) => c.startsWith("delete")).length, 3);
   assert.deepEqual(slept, [250, 750]);
-  assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_purge", "rate_limit_refund"]);
-  assert.deepEqual(db.calls[3].args, { p_bucket: "edge_user_delete", p_key: ukey, p_window_sec: 3600 });
+  assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_subscription_active", "account_purge", "rate_limit_refund"]);
+  assert.deepEqual(db.calls[4].args, { p_bucket: "edge_user_delete", p_key: ukey, p_window_sec: 3600 });
   // A failing refund still answers 500 (never 200).
-  const db2 = new FakeDb({ account_purge: () => "ok", rate_limit_refund: () => { throw new Error("x"); } });
+  const db2 = new SubDb({ account_purge: () => "ok", rate_limit_refund: () => { throw new Error("x"); } });
   const s2 = setup({ db: db2 });
   s2.auth.deleteFails = Infinity;
   assert.equal((await s2.h(post({}, { authorization: BEARER }))).status, 500);
   // Purge failure: no admin delete, no refund.
-  const db3 = new FakeDb({ account_purge: () => "nope", rate_limit_refund: () => null });
+  const db3 = new SubDb({ account_purge: () => "nope", rate_limit_refund: () => null });
   const s3 = setup({ db: db3 });
   assert.equal((await s3.h(post({}, { authorization: BEARER }))).status, 500);
   assert.ok(!db3.names().includes("rate_limit_refund"));
@@ -196,10 +204,10 @@ test("admin delete fails after purge -> 500; retry purges again (idempotent) and
 });
 
 test("purge status other than ok -> 500, no admin delete; missing config/auth -> 500 before anything", async () => {
-  const { h, auth } = setup({ db: new FakeDb({ account_purge: () => "nope" }) });
+  const { h, auth } = setup({ db: new SubDb({ account_purge: () => "nope" }) });
   assert.equal((await h(post({}, { authorization: BEARER }))).status, 500);
   assert.deepEqual(auth.calls, ["getUser"]);
-  const db = new FakeDb({});
+  const db = new SubDb({});
   const noAuth = createHandler({ ...deps(db), auth: null });
   assert.equal((await noAuth(post({}, { authorization: BEARER }))).status, 500);
   const noCfg = setup({ env: testEnv({ ENT_KID: undefined }) });
@@ -218,7 +226,7 @@ test("GoTrueApi: GET /auth/v1/user with user JWT + anon apikey; admin DELETE wit
   }) as unknown as typeof fetch;
   const g = new GoTrueApi("https://p.example/", "svc-key", "anon-key", f);
   next = new Response(JSON.stringify({ id: USER_A, email: "x@example.test", last_sign_in_at: "2026-11-23T00:00:00Z" }));
-  assert.deepEqual(await g.getUser("j.w.t"), { id: USER_A, lastSignInAt: Date.parse("2026-11-23T00:00:00Z") / 1000, hasVerifiedFactor: false });
+  assert.deepEqual(await g.getUser("j.w.t"), { id: USER_A, lastSignInAt: Date.parse("2026-11-23T00:00:00Z") / 1000, hasVerifiedFactor: false, apple: false });
   assert.deepEqual(seen[0], { url: "https://p.example/auth/v1/user", method: "GET",
     h: { accept: "application/json", apikey: "anon-key", authorization: "Bearer j.w.t" } });
   for (const st of [401, 403]) {
@@ -299,7 +307,7 @@ test("handler with GoTrueApi: non-array factors -> 500 internal, no hit/rpc; abs
       if ((init?.method ?? "GET") === "GET") return new Response(JSON.stringify(user));
       return new Response(null, { status: 200 });
     }) as unknown as typeof fetch;
-    const db = new FakeDb({ account_purge: () => "ok", rate_limit_refund: () => null });
+    const db = new SubDb({ account_purge: () => "ok", rate_limit_refund: () => null });
     const auth = new GoTrueApi("https://p.example", "svc-key", "anon-key", f);
     const h = createHandler({ ...deps(db), auth, sleep: async () => {} });
     return { res: await h(post({}, { authorization: BEARER })), db };
@@ -314,7 +322,7 @@ test("handler with GoTrueApi: non-array factors -> 500 internal, no hit/rpc; abs
   for (const u of [{ id: USER_A, last_sign_in_at: last }, { id: USER_A, last_sign_in_at: last, factors: [] }]) {
     const { res, db } = await run(u);
     assert.equal(res.status, 200, JSON.stringify(u));
-    assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_purge"]);
+    assert.deepEqual(db.names(), ["rate_limit_hit", "rate_limit_hit", "account_subscription_active", "account_purge"]);
   }
   const { res, db } = await run({ id: USER_A, last_sign_in_at: last, factors: [{ status: "verified" }] });
   assert.equal(res.status, 401);
@@ -324,7 +332,7 @@ test("handler with GoTrueApi: non-array factors -> 500 internal, no hit/rpc; abs
 
 test("default logger: only fn/status/ms, no JWT, user id or IP", async () => {
   for (const [users, st] of [[undefined, 200], [{}, 401]] as const) {
-    const db = new FakeDb({ account_purge: () => "ok" });
+    const db = new SubDb({ account_purge: () => "ok" });
     const auth = new FakeAuth(users ?? { [JWT_A]: { id: USER_A, lastSignInAt: NOW } });
     const h = createHandler({ db, config: deps(db).config, now: () => NOW, auth });
     const { out } = await captureConsole(() => h(post({}, { authorization: BEARER })));
