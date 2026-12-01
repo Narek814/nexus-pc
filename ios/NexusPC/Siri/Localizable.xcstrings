@@ -2,7 +2,6 @@
   "sourceLanguage": "en",
   "strings": {
     "paywall.close": {"comment": "Launch paywall: close button (VoiceOver)", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Close"}}, "ru": {"stringUnit": {"state": "translated", "value": "Закрыть"}}}},
-    "paywall.close.countdown %lld": {"comment": "Launch paywall: countdown before the close button appears (VoiceOver); %lld = seconds", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Close in %lld s"}}, "ru": {"stringUnit": {"state": "translated", "value": "Закрыть через %lld с"}}}},
     "state.connecting": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Connecting…"}}, "ru": {"stringUnit": {"state": "translated", "value": "Подключение…"}}}},
     "state.asleep": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "The PC is asleep"}}, "ru": {"stringUnit": {"state": "translated", "value": "ПК спит"}}}},
     "state.notConnected": {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "The PC isn't connected."}}, "ru": {"stringUnit": {"state": "translated", "value": "ПК не подключён."}}}},
