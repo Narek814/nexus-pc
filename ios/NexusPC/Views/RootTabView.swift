@@ -20,6 +20,10 @@ struct RootTabView: View {
     @State private var onboardingStep: OnboardingStep?
     /// The flow ended in this session. Session only: nothing is stored.
     @State private var onboardingDone = false
+    /// Pro offer on cold launch (IOS-LAUNCH-PAYWALL).
+    @State private var showingLaunchPaywall = false
+    /// Once per process: set on the first appearance of the root view.
+    @MainActor private static var launchPaywallDecided = false
     @Environment(\.scenePhase) private var scenePhase
     private var a11y = DesignAccessibility()
 
@@ -84,6 +88,16 @@ struct RootTabView: View {
             if let account {
                 SignInView(model: account)
             }
+        }
+        .fullScreenCover(isPresented: $showingLaunchPaywall) {
+            LaunchPaywallView(model: account) { showingLaunchPaywall = false }
+        }
+        .onAppear {
+            // Cold launch only: the flag lives for the process, so returning from background does not re-show it.
+            guard !Self.launchPaywallDecided else { return }
+            Self.launchPaywallDecided = true
+            // Unknown plan (no account, offline, still loading) counts as not Pro.
+            showingLaunchPaywall = account?.snapshot?.plan != .pro
         }
         .onOpenURL { handle($0) }
         .task { await controller.refresh() }

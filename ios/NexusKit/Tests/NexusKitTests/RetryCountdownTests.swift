@@ -23,4 +23,15 @@ final class RetryCountdownTests: XCTestCase {
         XCTAssertFalse(countdown.tick(), "at 0 nothing changes")
         XCTAssertEqual(countdown.remaining, 0)
     }
+
+    /// Launch paywall (IOS-LAUNCH-PAYWALL): closable only after 5 one-second ticks.
+    func testLaunchPaywallClosableOnlyAfterFiveSeconds() {
+        var countdown = RetryCountdown(retryAfter: 5)
+        for second in 1...4 {
+            countdown.tick()
+            XCTAssertTrue(countdown.isRunning, "still locked after \(second) s")
+        }
+        countdown.tick()
+        XCTAssertFalse(countdown.isRunning, "closable after 5 s")
+    }
 }
