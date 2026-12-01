@@ -156,6 +156,27 @@ public sealed class SetupWizardTests
         Assert.Contains("{THIRD_PARTY_SOURCES_URL}", text, StringComparison.Ordinal);
     }
 
+    /// <summary>W-NOTICES: header of OpenRGB\THIRD-PARTY-NOTICES.txt (CI appends LGPL-2.1, LGPL-3.0, GPL-3.0) and the
+    /// license texts it relies on; removal deletes the whole install root, so the file goes with the OpenRGB folder.</summary>
+    [Fact]
+    public void Third_party_notices_list_openrgb_archive_components_and_sources()
+    {
+        var text = File.ReadAllText(Path.Combine(WindowsFolder(), "ThirdParty", "OpenRGB", "THIRD-PARTY-NOTICES.header.txt"));
+        foreach (var item in new[] { "OpenRGB.exe 1.1", "GPL-2.0", "Qt 6.8.3", "Qt6Core5Compat", "qmodernwindowsstyle", "LGPL-3.0", "GPL-3.0",
+                     "libusb-1.0.dll 1.0.27", "LGPL-2.1", "hidapi-hotplug.dll", "PawnIOLib.dll", "SmbusIntelSkylakeIMC", "SmbusPIIX4",
+                     "dxcompiler.dll", "NCSA/MIT", "dxil.dll", "PawnIO_setup.exe 2.2.0",
+                     "https://narek814.github.io/nexus-pc/downloads/third-party-sources/" })
+        {
+            Assert.Contains(item, text, StringComparison.Ordinal);
+        }
+        var licenses = Path.Combine(WindowsFolder(), "..", "tools", "pages", "third-party-sources", "licenses");
+        foreach (var name in new[] { "LGPL-2.1.txt", "LGPL-3.0.txt", "GPL-3.0.txt" })
+        {
+            Assert.True(new FileInfo(Path.Combine(licenses, name)).Length > 1000, name);
+        }
+        Assert.Contains("OpenRGB", SetupPlan.Parts);
+    }
+
     [Fact]
     public void Setup_project_is_a_windows_app_without_new_packages_and_keeps_its_protections()
     {

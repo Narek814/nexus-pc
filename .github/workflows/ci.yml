@@ -145,6 +145,12 @@ jobs:
           Move-Item "$env:RUNNER_TEMP/openrgb/OpenRGB Windows 64-bit" staging/OpenRGB
           Copy-Item windows/ThirdParty/OpenRGB/LICENSE staging/OpenRGB/LICENSE.txt
           Copy-Item windows/ThirdParty/README.md staging/OpenRGB/NEXUS-PC-NOTICE.md
+          $notice = @(Get-Content -Raw windows/ThirdParty/OpenRGB/THIRD-PARTY-NOTICES.header.txt)
+          foreach ($l in 'LGPL-2.1','LGPL-3.0','GPL-3.0','DXC-LICENSE') {
+            $notice += "`r`n==================== $l ====================`r`n`r`n" + (Get-Content -Raw "tools/pages/third-party-sources/licenses/$l.txt")
+          }
+          Set-Content -Path staging/OpenRGB/THIRD-PARTY-NOTICES.txt -Value ($notice -join '') -Encoding utf8
+          if (-not (Test-Path staging/OpenRGB/THIRD-PARTY-NOTICES.txt)) { Write-Error "THIRD-PARTY-NOTICES.txt missing"; exit 1 }
           if (-not (Test-Path staging/OpenRGB/OpenRGB.exe)) { Write-Error "OpenRGB.exe missing"; exit 1 }
           # The agent starts only this exact OpenRGB.exe (OpenRgbHost.PinnedSha256); keep both values equal.
           $openRgbExeSha = (Get-FileHash staging/OpenRGB/OpenRGB.exe -Algorithm SHA256).Hash.ToLowerInvariant()
