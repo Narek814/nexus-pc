@@ -7,6 +7,12 @@ namespace Nexus.Setup;
 internal sealed record SetupOptions(bool Uninstall, bool Purge, bool Quiet, bool NoTray, string? From)
 {
     /// <summary>
+    /// The wizard starts the tray itself after its last page ("Start Nexus PC" check box, Installer.FinishTray):
+    /// the installation then skips its own tray step. Rollbacks still start the old tray as before (<see cref="NoTray"/>).
+    /// </summary>
+    public bool DeferTray { get; init; }
+
+    /// <summary>
     /// "--datadir-check", "--datadir-repair [--continue &lt;backup&gt;]", "--datadir-restore-acl &lt;backup&gt;"
     /// [--data-dir …\NexusPC] [--quiet]: the agent's datadir command, also before any agent is installed.
     /// </summary>
@@ -38,6 +44,19 @@ internal sealed record SetupOptions(bool Uninstall, bool Purge, bool Quiet, bool
         }
         return new SetupOptions(uninstall, purge, quiet, noTray, from);
     }
+}
+
+/// <summary>How NexusPC-Setup.exe shows itself for the given arguments.</summary>
+internal enum SetupLaunch
+{
+    /// <summary>Installation or update, not quiet: the wizard window.</summary>
+    Wizard,
+    /// <summary>--uninstall / --purge, not quiet: the confirmation window, then progress and result.</summary>
+    UninstallWindow,
+    /// <summary>--quiet and every --datadir-* command: no window; the parent console if there is one, otherwise the log only.</summary>
+    Console,
+    /// <summary>Unknown arguments: usage in the parent console, or in a message box without one; exit code 1.</summary>
+    InvalidArguments,
 }
 
 /// <summary>A program to run: always an absolute path (System32, or a file the installer itself unpacked), never resolved through PATH or the current folder.</summary>
@@ -220,6 +239,17 @@ internal static partial class SetupPlan
     public static Command ScFailure(string system32) =>
         new(Sys(system32, "sc.exe"), ["failure", ServiceName, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/60000"]);
 
+    /// <summary>
+    /// E4-3b: apply the failure actions also when the service stops with an error exit code, not only on a crash
+    /// (e.g. the agent stopping after the device key stayed unavailable). Idempotent; always right after
+    /// <see cref="ScFailure"/>.
+    /// </summary>
+    public static Command ScFailureFlag(string system32) =>
+        new(Sys(system32, "sc.exe"), ["failureflag", ServiceName, "1"]);
+
+    /// <summary>Service recovery, run on every install and update (both commands are idempotent), in this order.</summary>
+    public static IReadOnlyList<Command> ServiceRecovery(string system32) => [ScFailure(system32), ScFailureFlag(system32)];
+
     /// <summary>Exit 0 when a rule with this name exists, 1 when none matches.</summary>
     public static Command FirewallShow(string system32) =>
         new(Sys(system32, "netsh.exe"), ["advfirewall", "firewall", "show", "rule", $"name={FirewallRuleName}"]);
@@ -311,6 +341,68 @@ internal static partial class SetupPlan
             return "Повреждённый установщик: лишние файлы.";
         }
         return null;
+    }
+
+    /// <summary>Window or console for the parsed arguments (null = arguments not understood).</summary>
+    public static SetupLaunch LaunchFor(SetupOptions? options) => options switch
+    {
+        null => SetupLaunch.InvalidArguments,
+        { DataDirectory: not null } or { Quiet: true } => SetupLaunch.Console,
+        { Uninstall: true } => SetupLaunch.UninstallWindow,
+        _ => SetupLaunch.Wizard,
+    };
+
+    /// <summary>Resource key (Nexus.Setup Strings.resx) of the text a window shows for a failure: no commands, no internal names (S9).</summary>
+    public static string FailureTextKey(SetupFailure failure, bool uninstall) => uninstall
+        ? failure == SetupFailure.DataFolder ? "SetupUninstallBlocked" : "SetupUninstallFailed"
+        : failure switch
+        {
+            SetupFailure.RolledBack => "SetupFailedRolledBack",
+            SetupFailure.RolledBackUpdate => "SetupFailedRolledBackUpdate",
+            SetupFailure.FileBusy => "SetupFailedFileBusy",
+            SetupFailure.DataFolder => "SetupFailedDataFolder",
+            SetupFailure.Recovery => "SetupFailedRecovery",
+            SetupFailure.UnsafePath => "SetupFailedUnsafePath",
+            SetupFailure.Package => "SetupFailedPackage",
+            _ => "SetupFailedGeneric",
+        };
+
+    /// <summary>The entry of Nexus PC in Settings → Apps (and Programs and Features), under HKLM.</summary>
+    public const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusPC";
+
+    public const string SetupExeName = "NexusPC-Setup.exe";
+
+    public const string Publisher = "Nexus PC";
+
+    /// <summary>The copy of the installer that Settings → Apps runs to remove Nexus PC.</summary>
+    public static string InstalledSetupExe(string root) => Path.Combine(root, SetupExeName);
+
+    /// <summary>One value of <see cref="UninstallKey"/>: a string (REG_SZ) or a number (REG_DWORD).</summary>
+    public sealed record RegistryValue(string Name, object Value);
+
+    /// <summary>Values of <see cref="UninstallKey"/>; every path to the installer copy is quoted (spaces in Program Files).</summary>
+    public static IReadOnlyList<RegistryValue> UninstallEntry(string root, string version)
+    {
+        var setup = "\"" + InstalledSetupExe(root) + "\"";
+        return
+        [
+            new("DisplayName", "Nexus PC"),
+            new("DisplayVersion", version),
+            new("Publisher", Publisher),
+            new("DisplayIcon", setup + ",0"),
+            new("InstallLocation", root),
+            new("UninstallString", setup + " --uninstall"),
+            new("QuietUninstallString", setup + " --uninstall --quiet"),
+            new("NoModify", 1),
+            new("NoRepair", 1),
+        ];
+    }
+
+    /// <summary>True when <paramref name="path"/> is inside <paramref name="root"/> (case-insensitive, as Windows paths are).</summary>
+    public static bool IsInside(string path, string root)
+    {
+        var prefix = Path.TrimEndingDirectorySeparator(root);
+        return path.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase) || path.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     // The label is translated ("STATE", "Состояние"…), but the code and its English name are not:

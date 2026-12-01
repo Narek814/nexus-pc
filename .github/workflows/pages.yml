@@ -1,0 +1,108 @@
+name: Pages (site + installer)
+
+# Manual only: the owner starts it from Actions -> "Pages (site + installer)" -> Run workflow.
+# Settings -> Pages -> Source must be "GitHub Actions". See docs/SITE.md, section "Publication".
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Installer version X.Y.Z (must be higher than every 0.2.<run_number> CI build, e.g. 0.3.0)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check-version:
+    name: Check version input
+    runs-on: ubuntu-latest
+    steps:
+      - name: Version is X.Y.Z
+        env:
+          V: ${{ inputs.version }}
+        run: |
+          [[ "$V" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]] || { echo "version must be X.Y.Z (numbers <= 65535), got: $V"; exit 1; }
+          IFS=. read -r a b c <<< "$V"
+          for n in "$a" "$b" "$c"; do
+            (( 10#$n <= 65535 )) || { echo "each part of the version must be <= 65535, got: $V"; exit 1; }
+          done
+
+  # The whole CI workflow: every test job and the "installer" job (same pinned OpenRGB/PawnIO, signature
+  # check, KnownDLLs imports check, install/upgrade/uninstall/purge). No secrets are passed, so the
+  # account client of the agent stays off (see docs/SITE.md).
+  ci:
+    name: CI
+    needs: check-version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ inputs.version }}
+    permissions:
+      contents: read
+
+  site:
+    name: Build site
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: NexusPC-Setup
+          path: ${{ runner.temp }}/installer
+      - name: Build site with the real installer values
+        env:
+          V: ${{ inputs.version }}
+          INST: ${{ runner.temp }}/installer
+          ART: ${{ runner.temp }}/artifacts
+        run: |
+          set -euo pipefail
+          exe="$INST/NexusPC-Setup.exe"
+          test -s "$exe"
+          mkdir -p "$ART/downloads/third-party-sources"
+          cp "$exe" "$ART/downloads/NexusPC-Setup.exe"
+          cp tools/pages/third-party-sources/index.html "$ART/downloads/third-party-sources/index.html"
+          # Source copies from sources.lock (fails if a hash is still PENDING) and license texts.
+          bash tools/pages/third-party-sources/fetch_sources.sh tools/pages/third-party-sources/sources.lock \
+            "$ART/downloads/third-party-sources/src"
+          mkdir -p "$ART/downloads/third-party-sources/licenses"
+          cp tools/pages/third-party-sources/licenses/*.txt "$ART/downloads/third-party-sources/licenses/"
+          sha=$(sha256sum "$exe" | cut -d' ' -f1)
+          bytes=$(stat -c %s "$exe")
+          size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
+          (cd "$ART/downloads" && printf '%s  NexusPC-Setup.exe\n' "$sha" > NexusPC-Setup.exe.sha256)
+          today=$(date -u +%F)
+          printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_PATH":"downloads/NexusPC-Setup.exe","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"","YEAR":"%s"}\n' \
+            "$V" "$size_mb" "$sha" "$today" "${today:0:4}" > "$RUNNER_TEMP/release.json"
+          cat "$RUNNER_TEMP/release.json"
+          python3 -I site/test_build.py
+          python3 -I site/build.py --config "$RUNNER_TEMP/release.json" --out site/dist --artifacts "$ART"
+          cp -r "$ART/downloads" site/dist/downloads
+          (cd site/dist/downloads && sha256sum -c NexusPC-Setup.exe.sha256)
+          (cd site/dist/downloads/third-party-sources/src && sha256sum -c --strict SHA256SUMS)
+          {
+            echo "### Nexus PC $V"
+            echo "- NexusPC-Setup.exe: $bytes bytes (~$size_mb MB), not code-signed"
+            echo "- SHA-256: \`$sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

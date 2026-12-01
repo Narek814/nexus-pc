@@ -21,6 +21,17 @@ with `-install -silent` if it is not installed yet. It stays installed when Nexu
 `e26ae71162795a8abcfb90c05c1572a00ba06ca63b886aca57392a0138963b1e` (pinned). CI checks it after unpacking
 (ci.yml), and the agent starts only an OpenRGB.exe with this hash (`OpenRgbHost.PinnedSha256`).
 
+**Contents of the OpenRGB archive** (26 files, shipped unmodified): OpenRGB.exe (GPL-2.0); Qt 6.8.3 —
+Qt6Core, Qt6Gui, Qt6Widgets, Qt6OpenGL, Qt6Core5Compat and plugins qwindows, qmodernwindowsstyle, qgif, qico,
+qjpeg (LGPL-3.0); libusb-1.0.dll 1.0.27 (LGPL-2.1), hidapi-hotplug.dll; PawnIOLib.dll and PawnIO modules
+LpcIO, LedsValve, SmbusI801, SmbusIntelSkylakeIMC, SmbusNCT6793, SmbusPIIX4 (*.bin, LGPL-2.1, PawnIO.Modules);
+dxcompiler.dll (NCSA/MIT) and dxil.dll (Microsoft license) from the DirectX Shader Compiler.
+
+**Source copies** of these components (OpenRGB, Qt, PawnIO 2.2.0 with submodules, PawnIO.Modules) are kept in
+a GitHub Release of this repository and published on the site under `downloads/third-party-sources/`. File
+names, SHA-256 and URLs: `tools/pages/third-party-sources/sources.lock`. PawnIO_setup.exe is the author's
+installer, shipped unmodified.
+
 To update a version: change the URL and SHA-256 here and in ci.yml together. For OpenRGB also update the
 OpenRGB.exe hash in three places: ci.yml, `OpenRgbHost.PinnedSha256` and the test
 `OpenRgbIdentityTests.Pinned_hash_is_the_one_of_openrgb_1_1`.

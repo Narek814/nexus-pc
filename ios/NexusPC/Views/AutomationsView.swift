@@ -27,11 +27,11 @@ struct AutomationsView: View {
         var title: String {
             switch self {
             case let .run(rule):
-                "«\(rule.name)» выключает или перезагружает ПК. Windows покажет отсчёт, его можно отменить. Запустить сейчас?"
+                String(localized: "automations.confirm.run \(rule.name)")
             case let .setEnabled(rule, value):
                 value
-                    ? "«\(rule.name)» выключает или перезагружает ПК. Windows покажет отсчёт, его можно отменить. Включить автоматизацию?"
-                    : "Отключить автоматизацию «\(rule.name)»? Она выключает или перезагружает ПК, поэтому ПК просит подтвердить изменение."
+                    ? String(localized: "automations.confirm.enable \(rule.name)")
+                    : String(localized: "automations.confirm.disable \(rule.name)")
             }
         }
     }
@@ -41,12 +41,20 @@ struct AutomationsView: View {
             Theme.background.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let lock {
+                        // Free: read-only list under ProCard; Pro ended: the rules are paused, not deleted.
+                        if lock.isEnded {
+                            AutomationsPausedBanner()
+                        } else {
+                            ProCard(feature: lock.text)
+                        }
+                    }
                     if let status {
-                        Text(status).font(.footnote).foregroundStyle(.orange).textSelection(.enabled)
+                        Text(verbatim: status).font(.footnote).foregroundStyle(.orange).textSelection(.enabled)
                     }
                     if rules.isEmpty {
                         GlassCard {
-                            Text("Автоматизаций пока нет. Нажмите «+» — там есть готовые шаблоны: «Ночь», «Перегрев видеокарты», «При входе в Windows».")
+                            Text("automations.empty")
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textMuted)
                         }
@@ -54,7 +62,7 @@ struct AutomationsView: View {
                     ForEach(rules) { rule in
                         ruleCard(rule)
                     }
-                    Text("Автоматизации выполняет сам ПК, даже когда телефон выключен. Расписание — по времени ПК; если ПК в это время спит или выключен, правило пропускается.")
+                    Text("automations.footer")
                         .font(.caption2)
                         .foregroundStyle(Theme.textMuted)
                 }
@@ -62,36 +70,41 @@ struct AutomationsView: View {
             }
             .refreshable { await load() }
         }
-        .navigationTitle("Автоматизации")
+        .navigationTitle(Text("section.automations"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Пустая") { editing = AutomationDraft.blank(controller) }
+                    Button("automations.new.blank") { editing = AutomationDraft.blank(controller) }
                     Divider()
-                    Button("Шаблон «Ночь»") { editing = AutomationDraft.night() }
-                    Button("Шаблон «Перегрев видеокарты»") { editing = AutomationDraft.hotGpu() }
-                    Button("Шаблон «Перегрев процессора»") { editing = AutomationDraft.hotCpu() }
-                    Button("Шаблон «При входе в Windows»") { editing = AutomationDraft.signIn(controller) }
+                    Button("automations.template.night") { editing = AutomationDraft.night() }
+                    Button("automations.template.hotGpu") { editing = AutomationDraft.hotGpu() }
+                    Button("automations.template.hotCpu") { editing = AutomationDraft.hotCpu() }
+                    Button("automations.template.signIn") { editing = AutomationDraft.signIn(controller) }
                 } label: {
                     Image(systemName: "plus")
                 }
+                .accessibilityLabel(Text("automations.add"))
                 .tint(Theme.cyan)
+                .disabled(lock != nil)
             }
         }
         .task { await load() }
         .sheet(item: $editing) { draft in
             AutomationEditor(controller: controller, draft: draft) { await load() }
         }
-        .confirmationDialog(confirming?.title ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+        .confirmationDialog(Text(verbatim: confirming?.title ?? ""), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible, presenting: confirming) { pending in
             switch pending {
             case let .run(rule):
-                Button("Запустить", role: .destructive) { Task { await command("automations.run", rule, confirmed: true) } }
+                Button("automations.action.run", role: .destructive) { Task { await command("automations.run", rule, confirmed: true) } }
             case let .setEnabled(rule, value):
-                Button(value ? "Включить" : "Отключить", role: value ? .destructive : nil) { Task { await setEnabled(rule, value) } }
+                Button(value ? LocalizedStringKey("automations.action.enable") : LocalizedStringKey("automations.action.disable"),
+                       role: value ? .destructive : nil) {
+                    Task { await setEnabled(rule, value) }
+                }
             }
-            Button("Отмена", role: .cancel) {}
+            Button("common.cancel", role: .cancel) {}
         }
     }
 
@@ -100,8 +113,8 @@ struct AutomationsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(rule.name).font(.headline)
-                        Text(rule.triggerSummary).font(.caption).foregroundStyle(Theme.cyan)
+                        Text(verbatim: rule.name).font(.headline)
+                        Text(verbatim: rule.triggerSummary).font(.caption).foregroundStyle(Theme.cyan)
                     }
                     Spacer()
                     // Until the person agrees, the switch keeps showing the saved state (it reads `rules`).
@@ -114,21 +127,22 @@ struct AutomationsView: View {
                     }))
                         .labelsHidden()
                         .tint(Theme.violet)
+                        .disabled(lock != nil)
                 }
-                Text(rule.actionsSummary)
+                Text(verbatim: rule.actionsSummary)
                     .font(.caption)
                     .foregroundStyle(Theme.textMuted)
                 if let lastRun = rule.lastRun {
-                    Text(lastRun)
+                    Text(verbatim: lastRun)
                         .font(.caption2)
                         .foregroundStyle(rule.lastRunOk ? Theme.textMuted : .orange)
                 }
                 HStack(spacing: 16) {
                     if rule.running {
-                        Button("Остановить") { Task { await command("automations.stop", rule) } }
+                        Button("automations.action.stop") { Task { await command("automations.stop", rule) } }
                             .foregroundStyle(.orange)
                     } else {
-                        Button("Запустить сейчас") {
+                        Button("automations.action.runNow") {
                             if rule.needsConfirmation {
                                 confirming = .run(rule)
                             } else {
@@ -137,7 +151,7 @@ struct AutomationsView: View {
                         }
                             .foregroundStyle(Theme.cyan)
                     }
-                    Button("Изменить") { editing = rule }
+                    Button("automations.action.edit") { editing = rule }
                         .foregroundStyle(Theme.cyan)
                     Spacer()
                     Button(role: .destructive) {
@@ -145,13 +159,20 @@ struct AutomationsView: View {
                     } label: {
                         Image(systemName: "trash")
                     }
+                    .accessibilityLabel(Text("automations.action.delete"))
                     .foregroundStyle(.red)
                 }
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.plain)
+                .disabled(lock != nil)
             }
             .foregroundStyle(Theme.textPrimary)
         }
+    }
+
+    /// `automations` is Pro on agents with plans: the list stays visible, every change is disabled.
+    private var lock: ProLock? {
+        ProLock.check(controller.hello, feature: ProFeature.automations)
     }
 
     private func load() async {
@@ -187,7 +208,7 @@ struct AutomationsView: View {
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 await load()
             }
-            status = type == "automations.run" ? "«\(rule.name)» запущена" : nil
+            status = type == "automations.run" ? String(localized: "automations.started \(rule.name)") : nil
         } catch {
             await show(error)
         }
@@ -216,32 +237,32 @@ struct AutomationEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Название", text: $draft.name)
-                    Toggle("Включена", isOn: $draft.enabled)
+                    TextField("automations.editor.name", text: $draft.name)
+                    Toggle("automations.editor.enabled", isOn: $draft.enabled)
                 }
                 triggerSection
                 Section {
-                    Toggle("Только в определённое время", isOn: $draft.useWindow)
+                    Toggle("automations.editor.onlyBetween", isOn: $draft.useWindow)
                     if draft.useWindow {
-                        DatePicker("С", selection: $draft.windowFrom, displayedComponents: .hourAndMinute)
-                        DatePicker("До", selection: $draft.windowTo, displayedComponents: .hourAndMinute)
+                        DatePicker("automations.editor.from", selection: $draft.windowFrom, displayedComponents: .hourAndMinute)
+                        DatePicker("automations.editor.to", selection: $draft.windowTo, displayedComponents: .hourAndMinute)
                     }
                 } footer: {
-                    Text("Например, перегрев ночью: с 22:00 до 07:00.")
+                    Text("automations.editor.onlyBetween.hint")
                 }
                 actionsSection
                 if let error {
-                    Section { Text(error).foregroundStyle(.orange).font(.footnote) }
+                    Section { Text(verbatim: error).foregroundStyle(.orange).font(.footnote) }
                 }
             }
-            .navigationTitle(draft.isNew ? "Новая автоматизация" : "Автоматизация")
+            .navigationTitle(draft.isNew ? Text("automations.editor.titleNew") : Text("automations.editor.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button("common.cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
+                    Button("common.save") {
                         if draft.needsConfirmation {
                             confirming = true
                         } else {
@@ -251,25 +272,25 @@ struct AutomationEditor: View {
                     .disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty || draft.actions.allSatisfy { $0.kind == .wait })
                 }
             }
-            .confirmationDialog("Эта автоматизация выключает или перезагружает ПК. Windows покажет отсчёт, его можно отменить. Сохранить?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Сохранить") { Task { await save() } }
+            .confirmationDialog("automations.confirm.save", isPresented: $confirming, titleVisibility: .visible) {
+                Button("common.save") { Task { await save() } }
             }
             .task { await loadRgbProfiles() }
         }
     }
 
     private var triggerSection: some View {
-        Section("Когда") {
-            Picker("Событие", selection: $draft.trigger) {
+        Section("automations.editor.when") {
+            Picker("automations.editor.event", selection: $draft.trigger) {
                 ForEach(AutomationDraft.TriggerType.allCases) { Text($0.title).tag($0) }
             }
             switch draft.trigger {
             case .time:
-                DatePicker("Время", selection: $draft.time, displayedComponents: .hourAndMinute)
+                DatePicker("automations.editor.time", selection: $draft.time, displayedComponents: .hourAndMinute)
                 HStack(spacing: 6) {
                     ForEach(1...7, id: \.self) { day in
                         let on = draft.days.contains(day)
-                        Button(AutomationDraft.dayNames[day - 1]) {
+                        Button(AutomationDraft.dayName(day)) {
                             if on, draft.days.count > 1 { draft.days.remove(day) } else { draft.days.insert(day) }
                         }
                         .font(.caption.weight(.semibold))
@@ -280,20 +301,22 @@ struct AutomationEditor: View {
                     }
                 }
             case .metric:
-                Picker("Датчик", selection: $draft.metric) {
-                    Text("Температура видеокарты").tag("gpuTemperature")
-                    Text("Температура процессора").tag("cpuTemperature")
-                    Text("Загрузка процессора").tag("cpuUsage")
-                    Text("Занятая память").tag("memoryUsage")
+                Picker("automations.editor.sensor", selection: $draft.metric) {
+                    Text("automations.metric.gpuTemperature").tag("gpuTemperature")
+                    Text("automations.metric.cpuTemperature").tag("cpuTemperature")
+                    Text("automations.metric.cpuUsage").tag("cpuUsage")
+                    Text("automations.metric.memoryUsage").tag("memoryUsage")
                 }
-                Stepper("Выше \(draft.above)\(draft.metric.hasSuffix("Temperature") ? " °C" : " %")", value: $draft.above, in: 1...120)
-                Stepper("Дольше \(draft.forSeconds) с", value: $draft.forSeconds, in: 0...3600, step: 10)
+                Stepper(value: $draft.above, in: 1...120) {
+                    Text(verbatim: AutomationDraft.aboveText(metric: draft.metric, value: draft.above))
+                }
+                Stepper("automations.editor.longerThan \(draft.forSeconds)", value: $draft.forSeconds, in: 0...3600, step: 10)
             case .pcStarted:
-                Text("Через 15 секунд после запуска службы Nexus PC (до входа в Windows программы не запускаются — для них выберите «Вход в Windows»).")
+                Text("automations.trigger.pcStarted.hint")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .userSignedIn:
-                Text("Когда вы входите в Windows (не чаще раза в 10 минут).")
+                Text("automations.trigger.userSignedIn.hint")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -308,16 +331,16 @@ struct AutomationEditor: View {
             .onDelete { draft.actions.remove(atOffsets: $0) }
             .onMove { draft.actions.move(fromOffsets: $0, toOffset: $1) }
             if draft.actions.count < 8 {
-                Menu("Добавить действие") {
+                Menu("automations.editor.addAction") {
                     ForEach(AutomationDraft.ActionKind.allCases) { kind in
                         Button(kind.title) { draft.actions.append(.init(kind: kind, controller: controller, rgbProfiles: rgbProfiles)) }
                     }
                 }
             }
         } header: {
-            Text("Что сделать (по порядку)")
+            Text("automations.editor.actions")
         } footer: {
-            Text("Смахните влево, чтобы удалить шаг. Программы и профили — из списка ПК; для них нужен вход в Windows.")
+            Text("automations.editor.actions.hint")
         }
     }
 
@@ -327,26 +350,26 @@ struct AutomationEditor: View {
             Text(action.wrappedValue.kind.title).font(.subheadline.weight(.semibold))
             switch action.wrappedValue.kind {
             case .profile:
-                Picker("Профиль", selection: action.target) {
-                    ForEach(controller.profiles) { Text($0.name).tag($0.id) }
+                Picker("automations.editor.profile", selection: action.target) {
+                    ForEach(controller.profiles) { Text(verbatim: $0.name).tag($0.id) }
                 }
             case .app:
-                Picker("Программа", selection: action.target) {
-                    ForEach(controller.apps) { Text($0.name).tag($0.id) }
+                Picker("automations.editor.app", selection: action.target) {
+                    ForEach(controller.apps) { Text(verbatim: $0.name).tag($0.id) }
                 }
             case .rgbProfile:
-                Picker("Профиль подсветки", selection: action.target) {
-                    ForEach(rgbProfiles) { Text($0.name).tag($0.id) }
+                Picker("automations.editor.rgbProfile", selection: action.target) {
+                    ForEach(rgbProfiles) { Text(verbatim: $0.name).tag($0.id) }
                 }
             case .rgb:
-                ColorPicker("Цвет", selection: action.color, supportsOpacity: false)
-                Stepper("Яркость \(action.wrappedValue.brightness)%", value: action.brightness, in: 0...100, step: 10)
+                ColorPicker("automations.editor.color", selection: action.color, supportsOpacity: false)
+                Stepper("automations.editor.brightness \(action.wrappedValue.brightness)", value: action.brightness, in: 0...100, step: 10)
             case .rgbOff, .lock, .sleep:
                 EmptyView()
             case .shutdown, .restart:
-                Stepper("Через \(action.wrappedValue.minutes) мин (с отсчётом Windows)", value: action.minutes, in: 1...1440)
+                Stepper("automations.editor.delayMinutes \(action.wrappedValue.minutes)", value: action.minutes, in: 1...1440)
             case .wait:
-                Stepper("Подождать \(action.wrappedValue.minutes) мин", value: action.minutes, in: 1...240)
+                Stepper("automations.editor.waitMinutes \(action.wrappedValue.minutes)", value: action.minutes, in: 1...240)
             }
         }
     }
@@ -385,10 +408,10 @@ struct AutomationDraft: Identifiable {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .time: "По расписанию"
-            case .metric: "По датчику"
-            case .pcStarted: "ПК включился"
-            case .userSignedIn: "Вход в Windows"
+            case .time: String(localized: "automations.trigger.time")
+            case .metric: String(localized: "automations.trigger.metric")
+            case .pcStarted: String(localized: "automations.trigger.pcStarted")
+            case .userSignedIn: String(localized: "automations.trigger.userSignedIn")
             }
         }
     }
@@ -398,16 +421,16 @@ struct AutomationDraft: Identifiable {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .profile: "Запустить профиль"
-            case .app: "Запустить программу"
-            case .rgb: "Подсветка: цвет"
-            case .rgbProfile: "Подсветка: профиль"
-            case .rgbOff: "Выключить подсветку"
-            case .lock: "Заблокировать ПК"
-            case .sleep: "Сон"
-            case .shutdown: "Выключить ПК"
-            case .restart: "Перезагрузить ПК"
-            case .wait: "Пауза"
+            case .profile: String(localized: "automations.action.profile")
+            case .app: String(localized: "automations.action.app")
+            case .rgb: String(localized: "automations.action.rgb")
+            case .rgbProfile: String(localized: "automations.action.rgbProfile")
+            case .rgbOff: String(localized: "automations.action.rgbOff")
+            case .lock: String(localized: "automations.action.lock")
+            case .sleep: String(localized: "automations.action.sleep")
+            case .shutdown: String(localized: "automations.action.shutdown")
+            case .restart: String(localized: "automations.action.restart")
+            case .wait: String(localized: "automations.action.wait")
             }
         }
     }
@@ -477,21 +500,39 @@ struct AutomationDraft: Identifiable {
 
         var summary: String {
             switch kind {
-            case .profile: "профиль «\(target)»"
-            case .app: "программа «\(target)»"
-            case .rgb: "подсветка \(color.hexString)"
-            case .rgbProfile: "подсветка «\(target)»"
-            case .rgbOff: "подсветка выкл."
-            case .lock: "блокировка"
-            case .sleep: "сон"
-            case .shutdown: "выключение через \(minutes) мин"
-            case .restart: "перезагрузка через \(minutes) мин"
-            case .wait: "пауза \(minutes) мин"
+            case .profile: String(localized: "automations.summary.profile \(target)")
+            case .app: String(localized: "automations.summary.app \(target)")
+            case .rgb: String(localized: "automations.summary.rgb \(color.hexString)")
+            case .rgbProfile: String(localized: "automations.summary.rgbProfile \(target)")
+            case .rgbOff: String(localized: "automations.summary.rgbOff")
+            case .lock: String(localized: "automations.summary.lock")
+            case .sleep: String(localized: "automations.summary.sleep")
+            case .shutdown: String(localized: "automations.summary.shutdown \(minutes)")
+            case .restart: String(localized: "automations.summary.restart \(minutes)")
+            case .wait: String(localized: "automations.summary.wait \(minutes)")
             }
         }
     }
 
-    static let dayNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+    /// Short day name, 1 = Monday … 7 = Sunday (the agent's numbering).
+    static func dayName(_ day: Int) -> String {
+        switch day {
+        case 1: String(localized: "automations.day.mon")
+        case 2: String(localized: "automations.day.tue")
+        case 3: String(localized: "automations.day.wed")
+        case 4: String(localized: "automations.day.thu")
+        case 5: String(localized: "automations.day.fri")
+        case 6: String(localized: "automations.day.sat")
+        default: String(localized: "automations.day.sun")
+        }
+    }
+
+    /// "Above 85 °C" / "Above 90%" for the sensor threshold.
+    static func aboveText(metric: String, value: Int) -> String {
+        metric.hasSuffix("Temperature")
+            ? String(localized: "automations.metric.aboveTemperature \(value)")
+            : String(localized: "automations.metric.abovePercent \(value)")
+    }
 
     var id: String
     var isNew: Bool
@@ -540,7 +581,7 @@ struct AutomationDraft: Identifiable {
         if let last = p["lastRun"] as? [String: Any] {
             lastRunOk = last["ok"] as? Bool ?? true
             let when = (last["ts"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }?.formatted(date: .abbreviated, time: .shortened) ?? ""
-            lastRun = "Последний запуск \(when): \(last["summary"] as? String ?? "")"
+            lastRun = String(localized: "automations.lastRun \(when) \(last["summary"] as? String ?? "")")
         }
     }
 
@@ -573,18 +614,29 @@ struct AutomationDraft: Identifiable {
         var text: String
         switch trigger {
         case .time:
-            let dayText = days.count == 7 ? "каждый день" : days.sorted().map { Self.dayNames[$0 - 1] }.joined(separator: ", ")
-            text = "В \(Self.format(time)), \(dayText)"
+            let dayText = days.count == 7
+                ? String(localized: "automations.summary.everyDay")
+                : days.sorted().map { Self.dayName($0) }.joined(separator: ", ")
+            text = String(localized: "automations.summary.time \(Self.format(time)) \(dayText)")
         case .metric:
-            let names = ["gpuTemperature": "Видеокарта", "cpuTemperature": "Процессор", "cpuUsage": "Загрузка процессора", "memoryUsage": "Память"]
-            text = "\(names[metric] ?? metric) выше \(above)\(metric.hasSuffix("Temperature") ? " °C" : " %")" + (forSeconds > 0 ? " дольше \(forSeconds) с" : "")
+            let name = switch metric {
+            case "gpuTemperature": String(localized: "automations.summary.metric.gpu")
+            case "cpuTemperature": String(localized: "automations.summary.metric.cpu")
+            case "cpuUsage": String(localized: "automations.metric.cpuUsage")
+            case "memoryUsage": String(localized: "automations.summary.metric.memory")
+            default: metric
+            }
+            let threshold = metric.hasSuffix("Temperature")
+                ? String(localized: "automations.summary.aboveTemperature \(name) \(above)")
+                : String(localized: "automations.summary.abovePercent \(name) \(above)")
+            text = forSeconds > 0 ? String(localized: "automations.summary.forSeconds \(threshold) \(forSeconds)") : threshold
         case .pcStarted:
-            text = "Когда ПК включился"
+            text = String(localized: "automations.summary.pcStarted")
         case .userSignedIn:
-            text = "При входе в Windows"
+            text = String(localized: "automations.summary.userSignedIn")
         }
         if useWindow {
-            text += " · только \(Self.format(windowFrom))–\(Self.format(windowTo))"
+            text += " · " + String(localized: "automations.summary.onlyBetween \(Self.format(windowFrom)) \(Self.format(windowTo))")
         }
         return text
     }
@@ -601,7 +653,7 @@ struct AutomationDraft: Identifiable {
     }
 
     static func night() -> AutomationDraft {
-        var draft = AutomationDraft(name: "Ночь")
+        var draft = AutomationDraft(name: String(localized: "automations.template.night.name"))
         draft.trigger = .time
         draft.time = date(23, 30)
         var wait = Action(kind: .wait)
@@ -611,7 +663,7 @@ struct AutomationDraft: Identifiable {
     }
 
     static func hotGpu() -> AutomationDraft {
-        var draft = AutomationDraft(name: "Перегрев видеокарты")
+        var draft = AutomationDraft(name: String(localized: "automations.template.hotGpu.name"))
         draft.trigger = .metric
         var red = Action(kind: .rgb)
         red.color = .red
@@ -620,7 +672,7 @@ struct AutomationDraft: Identifiable {
     }
 
     static func hotCpu() -> AutomationDraft {
-        var draft = AutomationDraft(name: "Перегрев процессора")
+        var draft = AutomationDraft(name: String(localized: "automations.template.hotCpu.name"))
         draft.trigger = .metric
         draft.metric = "cpuTemperature"
         draft.above = 90
@@ -633,7 +685,7 @@ struct AutomationDraft: Identifiable {
 
     @MainActor
     static func signIn(_ controller: PCController) -> AutomationDraft {
-        var draft = AutomationDraft(name: "При входе в Windows")
+        var draft = AutomationDraft(name: String(localized: "automations.template.signIn.name"))
         draft.trigger = .userSignedIn
         draft.actions = [controller.profiles.isEmpty
             ? Action(kind: .rgb)
@@ -658,26 +710,29 @@ struct AutomationDraft: Identifiable {
         return date(parts[0], parts[1])
     }
 
+    /// "разрешения:" in the agent's message for rule permissions (escaped: it is matched, not shown).
+    static let agentPermissionsMarker = "\u{0440}\u{0430}\u{0437}\u{0440}\u{0435}\u{0448}\u{0435}\u{043D}\u{0438}\u{044F}:"
+
     @MainActor
     static func describe(_ error: Error, controller: PCController) -> String {
         let nexus = error as? NexusError
         if nexus?.code == "automations.notFound" {
             // Deleted, or not created by this iPhone (the PC does not tell which). Not a permission problem.
-            return "Такой автоматизации нет. Список обновлён."
+            return String(localized: "error.automations.notFound")
         }
-        if nexus?.code == "auth.permissionDenied", case let .server(_, message)? = nexus, message.contains("разрешения:") {
-            return message + " Добавьте их этому iPhone командой администратора на ПК."
+        // The agent's Russian text for missing rule permissions ("…разрешения: …") — matched, never shown as a literal here.
+        if nexus?.code == "auth.permissionDenied", case let .server(_, message, _)? = nexus, message.contains(Self.agentPermissionsMarker) {
+            return message + " " + String(localized: "automations.error.addPermissions")
         }
         // The command-level check ("Device lacks permission for 'automations.…'"): this iPhone has no
         // "automation" permission. Any other refusal shows the PC's own text instead of the grant-all advice.
-        if nexus?.code == "auth.permissionDenied", case let .server(_, message)? = nexus, !message.contains("automations.") {
+        if nexus?.code == "auth.permissionDenied", case let .server(_, message, _)? = nexus, !message.contains("automations.") {
             return message
         }
         if nexus?.code == "auth.permissionDenied" {
-            let id = controller.pc?.deviceId.uuidString.lowercased() ?? "<deviceId>"
-            return "Автоматизации не разрешены для этого iPhone. На ПК в PowerShell от имени администратора:\n& \"C:\\Program Files\\NexusPC\\Agent\\Nexus.Agent.exe\" devices permissions \(id) power,apps,monitoring,rgb,input,files,clipboard,automation"
+            return String(localized: "automations.error.permission")
         }
-        if case let .server(_, message)? = nexus {
+        if case let .server(_, message, _)? = nexus {
             return message
         }
         return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -716,7 +771,7 @@ struct HistoryView: View {
             Theme.background.ignoresSafeArea()
             List {
                 if let status {
-                    Text(status).font(.footnote).foregroundStyle(.orange)
+                    Text(verbatim: status).font(.footnote).foregroundStyle(.orange)
                 }
                 ForEach(groups) { group in
                     Section(group.title) {
@@ -726,14 +781,14 @@ struct HistoryView: View {
                     }
                 }
                 if more, !entries.isEmpty {
-                    Button("Показать ещё") { Task { await load(more: true) } }
+                    Button("history.showMore") { Task { await load(more: true) } }
                         .foregroundStyle(Theme.cyan)
                 }
             }
             .scrollContentBackground(.hidden)
             .refreshable { await load(more: false) }
         }
-        .navigationTitle("История")
+        .navigationTitle(Text("section.history"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load(more: false) }
     }
@@ -757,11 +812,11 @@ struct HistoryView: View {
                 .foregroundStyle(entry.ok ? Theme.violet : .orange)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title).font(.subheadline)
+                Text(verbatim: entry.title).font(.subheadline)
                 if let detail = entry.detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: detail).font(.caption).foregroundStyle(.secondary)
                 }
-                Text([entry.date.formatted(date: .omitted, time: .shortened), entry.device].compactMap { $0 }.joined(separator: " · "))
+                Text(verbatim: [entry.date.formatted(date: .omitted, time: .shortened), entry.device].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -783,7 +838,7 @@ struct HistoryView: View {
             }
             entries = loadMore ? entries + page : page
             more = page.count == 100
-            status = entries.isEmpty ? "Пока пусто: здесь появятся команды с телефона, автоматизации и предупреждения." : nil
+            status = entries.isEmpty ? String(localized: "history.empty") : nil
         } catch {
             status = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

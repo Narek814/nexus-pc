@@ -3,13 +3,25 @@
     NexusPC-Setup.exe: installs or updates the agent service and the tray, or removes them.
     No installer framework: plain .NET plus Windows' own sc.exe / netsh / PowerShell (absolute System32 paths).
     The Agent and Tray builds are embedded as payload.zip by CI (.github/workflows/ci.yml, job "installer").
-    Targets plain net10.0 so its planning logic is tested on Linux too; Windows-only parts are guarded.
+    The installer logic is in Nexus.Setup.Engine (tested on Linux, also the console interface ConsoleUi); this exe holds
+    the windows (wizard, removal), payload.zip and the PawnIO pins (read from this assembly by the engine).
+    WinExe: no console window of its own; the quiet and datadir modes write to the console they were started from.
   -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Lets the project build (not run) on Linux, e.g. in the cloud session and ubuntu CI. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Invariant globalization stays; this only lets SetupText name the "ru" resources (Strings.ru.resx). -->
+    <PredefinedCulturesOnly>false</PredefinedCulturesOnly>
     <RootNamespace>Nexus.Setup</RootNamespace>
     <AssemblyName>NexusPC-Setup</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Same logo file as the tray (single source: Nexus.Tray/Assets/NexusPC.ico). -->
+    <ApplicationIcon>..\Nexus.Tray\Assets\NexusPC.ico</ApplicationIcon>
     <Version>0.1.0</Version>
     <!-- T5 section 6: no DOTNET_STARTUP_HOOKS code runs inside the elevated installer. -->
     <StartupHookSupport>false</StartupHookSupport>
@@ -25,10 +37,14 @@
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The logo in the windows (Theme.LogoResource) and the license text of the wizard. -->
+    <EmbeddedResource Include="..\Nexus.Tray\Assets\NexusPC.ico" LogicalName="NexusPC.ico" />
+    <EmbeddedResource Include="License.txt" LogicalName="License.txt" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Nexus.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Nexus.Core\Nexus.Core.csproj" />
-    <ProjectReference Include="..\Nexus.Windows\Nexus.Windows.csproj" />
+    <ProjectReference Include="..\Nexus.Setup.Engine\Nexus.Setup.Engine.csproj" />
   </ItemGroup>
 </Project>

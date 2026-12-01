@@ -16,6 +16,22 @@ public static partial class AtomicMove
     /// <summary>Renames a file over an existing one (journal update).</summary>
     public static void Replace(string from, string to) => Move(from, to, ReplaceExisting | WriteThrough);
 
+    /// <summary>
+    /// MOVEFILE_DELAY_UNTIL_REBOOT with no target: Windows deletes the file (or the then empty folder) at the next start.
+    /// Administrators only; for a file that cannot be deleted now because this process runs from it.
+    /// </summary>
+    public static void DeleteAfterRestart(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!MoveFileExW(path, null, DelayUntilReboot))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            throw new IOException($"cannot schedule {path} for deletion: {new Win32Exception(error).Message}", error);
+        }
+    }
+
+    private const uint DelayUntilReboot = 0x4;
+
     private static void Move(string from, string to, uint flags)
     {
         ArgumentNullException.ThrowIfNull(from);
@@ -29,5 +45,5 @@ public static partial class AtomicMove
 
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool MoveFileExW(string existing, string replacement, uint flags);
+    private static partial bool MoveFileExW(string existing, string? replacement, uint flags);
 }

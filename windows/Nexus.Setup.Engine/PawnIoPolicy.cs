@@ -6,9 +6,12 @@ namespace Nexus.Setup;
 /// <summary>Pinned PawnIO installer: the only file accepted, built in by CI (MSBuild properties PawnIoSha256, PawnIoLeafCertSha256, PawnIoVersion).</summary>
 internal sealed record PawnIoPin(string FileSha256, string LeafCertSha256, string Version)
 {
-    public static PawnIoPin FromAssembly()
+    public static PawnIoPin FromAssembly() => FromAssembly(typeof(PawnIoPin).Assembly);
+
+    /// <summary>Pins from <paramref name="package"/> (NexusPC-Setup.exe, where CI sets them).</summary>
+    public static PawnIoPin FromAssembly(Assembly package)
     {
-        var metadata = typeof(PawnIoPin).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        var metadata = package.GetCustomAttributes<AssemblyMetadataAttribute>()
             .ToDictionary(a => a.Key, a => a.Value ?? "", StringComparer.Ordinal);
         return new(metadata.GetValueOrDefault("PawnIoSha256", ""), metadata.GetValueOrDefault("PawnIoLeafCertSha256", ""), metadata.GetValueOrDefault("PawnIoVersion", ""));
     }

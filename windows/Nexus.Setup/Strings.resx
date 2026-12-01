@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SetupTitle" xml:space="preserve">
+    <value>Nexus PC Setup</value>
+  </data>
+  <data name="SetupStepOf" xml:space="preserve">
+    <value>Step {0} of {1}: {2}</value>
+  </data>
+  <data name="SetupWelcomeStep" xml:space="preserve">
+    <value>Welcome</value>
+  </data>
+  <data name="SetupWelcome" xml:space="preserve">
+    <value>Nexus PC lets you control this PC from iPhone on your home network.</value>
+  </data>
+  <data name="SetupWelcomeUpdate" xml:space="preserve">
+    <value>Nexus PC {0} will be updated to {1}. Connected devices, automations and settings are kept.</value>
+  </data>
+  <data name="SetupLicensesStep" xml:space="preserve">
+    <value>Licenses</value>
+  </data>
+  <data name="SetupLicenseAccept" xml:space="preserve">
+    <value>I accept the license terms</value>
+  </data>
+  <data name="SetupThirdParty" xml:space="preserve">
+    <value>Nexus PC includes these components. Their licenses and links to the source code:</value>
+  </data>
+  <data name="SetupContentsStep" xml:space="preserve">
+    <value>What Will Be Installed</value>
+  </data>
+  <data name="SetupItemApp" xml:space="preserve">
+    <value>Nexus PC — background service and the N icon near the clock</value>
+  </data>
+  <data name="SetupItemFirewall" xml:space="preserve">
+    <value>Windows Firewall rule: connections only from your home (private) network</value>
+  </data>
+  <data name="SetupItemOpenRgb" xml:space="preserve">
+    <value>OpenRGB — lighting control</value>
+  </data>
+  <data name="SetupItemPawnIo" xml:space="preserve">
+    <value>PawnIO driver — CPU temperature and lighting of the motherboard and memory</value>
+  </data>
+  <data name="SetupItemStartMenu" xml:space="preserve">
+    <value>Start menu shortcut and start when you sign in to Windows</value>
+  </data>
+  <data name="SetupFolder" xml:space="preserve">
+    <value>Folder: {0}</value>
+  </data>
+  <data name="SetupAdminNote" xml:space="preserve">
+    <value>Nexus PC is installed for everyone who uses this PC.</value>
+  </data>
+  <data name="SetupInstall" xml:space="preserve">
+    <value>Install</value>
+  </data>
+  <data name="SetupInstalling" xml:space="preserve">
+    <value>Installing…</value>
+  </data>
+  <data name="SetupStageFiles" xml:space="preserve">
+    <value>Checking files…</value>
+  </data>
+  <data name="SetupStageService" xml:space="preserve">
+    <value>Setting up Nexus PC…</value>
+  </data>
+  <data name="SetupStagePawnIo" xml:space="preserve">
+    <value>Installing the PawnIO driver…</value>
+  </data>
+  <data name="SetupStageTray" xml:space="preserve">
+    <value>Starting Nexus PC…</value>
+  </data>
+  <data name="SetupNetworkStep" xml:space="preserve">
+    <value>Home Network</value>
+  </data>
+  <data name="SetupNetworkBody" xml:space="preserve">
+    <value>Windows treats these networks as public. iPhone can't connect to the PC on them.</value>
+  </data>
+  <data name="SetupNetworkItem" xml:space="preserve">
+    <value>{0} is my home network — make it private</value>
+  </data>
+  <data name="SetupNetworkHint" xml:space="preserve">
+    <value>In cafés and other networks you don't trust, keep "Public": the PC stays closed to connections there.</value>
+  </data>
+  <data name="SetupNetworkFailed" xml:space="preserve">
+    <value>Couldn't change the network type. Change it in Windows Settings → Network &amp; internet.</value>
+  </data>
+  <data name="SetupDoneStep" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="SetupDone" xml:space="preserve">
+    <value>Nexus PC is installed.</value>
+  </data>
+  <data name="SetupDoneNext" xml:space="preserve">
+    <value>Next: on iPhone, open Nexus PC and tap Connect PC. On this PC, click the N icon near the clock → Connect iPhone.</value>
+  </data>
+  <data name="SetupLaunch" xml:space="preserve">
+    <value>Start Nexus PC</value>
+  </data>
+  <data name="SetupBack" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="SetupNext" xml:space="preserve">
+    <value>Next</value>
+  </data>
+  <data name="SetupCancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="SetupFinish" xml:space="preserve">
+    <value>Finish</value>
+  </data>
+  <data name="SetupClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="SetupOpenLog" xml:space="preserve">
+    <value>Open Log</value>
+  </data>
+  <data name="SetupCancelConfirm" xml:space="preserve">
+    <value>Cancel the installation? Nothing will be changed on this PC.</value>
+  </data>
+  <data name="SetupUninstallConfirm" xml:space="preserve">
+    <value>Remove Nexus PC from this PC? iPhone will no longer be able to connect to it.</value>
+  </data>
+  <data name="SetupUninstallPurge" xml:space="preserve">
+    <value>Also delete connected devices, automations and history</value>
+  </data>
+  <data name="SetupWindowsOnly" xml:space="preserve">
+    <value>This installer works only on Windows.</value>
+  </data>
+  <data name="SetupFailedRolledBack" xml:space="preserve">
+    <value>Installation didn't finish. Everything was returned to how it was. Restart the PC and run the installer again.</value>
+  </data>
+  <data name="SetupFailedRolledBackUpdate" xml:space="preserve">
+    <value>The update didn't finish. The previous version was restored and keeps working. Restart the PC and run the installer again.</value>
+  </data>
+  <data name="SetupFailedFileBusy" xml:space="preserve">
+    <value>A Nexus PC file is in use by another program. Restart the PC and run the installer again.</value>
+  </data>
+  <data name="SetupFailedDataFolder" xml:space="preserve">
+    <value>The Nexus PC data folder has wrong access settings, so installation was stopped to keep your data safe. See Help on the website: {SUPPORT_URL}</value>
+  </data>
+  <data name="SetupFailedRecovery" xml:space="preserve">
+    <value>Installation couldn't be finished or undone automatically. Don't delete the Nexus PC folder; see {SUPPORT_URL}.</value>
+  </data>
+  <data name="SetupFailedUnsafePath" xml:space="preserve">
+    <value>Nexus PC can't be installed in this folder because its access settings aren't safe.</value>
+  </data>
+  <data name="SetupFailedPackage" xml:space="preserve">
+    <value>The installer file is damaged. Download it again: {DOWNLOAD_URL}</value>
+  </data>
+  <data name="SetupFailedGeneric" xml:space="preserve">
+    <value>Installation failed. Click Open Log and send the file to support if it repeats.</value>
+  </data>
+  <data name="SetupPawnIoSkipped" xml:space="preserve">
+    <value>The PawnIO driver wasn't installed. Nexus PC works, but CPU temperature and some lighting will be unavailable.</value>
+  </data>
+  <data name="SetupUninstallTitle" xml:space="preserve">
+    <value>Remove Nexus PC</value>
+  </data>
+  <data name="SetupRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="SetupUninstalling" xml:space="preserve">
+    <value>Removing Nexus PC…</value>
+  </data>
+  <data name="SetupUninstallDone" xml:space="preserve">
+    <value>Nexus PC has been removed.</value>
+  </data>
+  <data name="SetupUninstallAfterRestart" xml:space="preserve">
+    <value>The last files are deleted when the PC restarts.</value>
+  </data>
+  <data name="SetupUninstallPawnIoKept" xml:space="preserve">
+    <value>The PawnIO driver is kept because other programs may use it. You can remove it in Settings → Apps.</value>
+  </data>
+  <data name="SetupUninstallFailed" xml:space="preserve">
+    <value>Nexus PC couldn't be removed completely. Restart the PC and try again. If it repeats, click Open Log and send the file to support.</value>
+  </data>
+  <data name="SetupLogTitle" xml:space="preserve">
+    <value>Setup log</value>
+  </data>
+  <data name="SetupLogLocation" xml:space="preserve">
+    <value>File: {0}</value>
+  </data>
+  <data name="SetupCopyPath" xml:space="preserve">
+    <value>Copy Path</value>
+  </data>
+  <data name="SetupLogUnavailable" xml:space="preserve">
+    <value>The log can't be shown here. You can find it at the path above.</value>
+  </data>
+  <data name="SetupSelfCheckFailed" xml:space="preserve">
+    <value>Nexus PC Setup can't start: the setup file changed after it was opened. Download the installer again and run it from its folder.</value>
+  </data>
+  <data name="SetupUninstallBlocked" xml:space="preserve">
+    <value>Nexus PC wasn't removed: restoring the Nexus PC data folder isn't finished. Nothing was changed. See {SUPPORT_URL}.</value>
+  </data>
+</root>

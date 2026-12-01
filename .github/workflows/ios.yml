@@ -19,12 +19,12 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Toolchain
         run: |
           xcodebuild -version
           swift --version
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
       - name: Build NexusKit tests
@@ -33,6 +33,7 @@ jobs:
         run: |
           dotnet build windows/Nexus.Agent -c Release -o "$RUNNER_TEMP/agent"
           export NEXUS_DATA_DIR="$RUNNER_TEMP/nexus-data"
+          export NEXUS_DEV_FILE_KEY="$RUNNER_TEMP/nexus-dev-key/device.key"
           nohup "$RUNNER_TEMP/agent/Nexus.Agent" > "$RUNNER_TEMP/agent.log" 2>&1 &
           for i in $(seq 1 60); do nc -z 127.0.0.1 47800 && break; sleep 1; done
           nc -z 127.0.0.1 47800
@@ -51,18 +52,44 @@ jobs:
         run: brew install xcodegen
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml
+      - name: Build Debug app (simulator, compile check)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/NexusPC.xcodeproj -scheme NexusPC -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-debug \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Build unsigned app
+        env:
+          # Account server (E5-3), read by ios/project.yml. Missing secrets (forks) give empty values:
+          # no account server, Release hides Account. Passed via env, not inlined into the script.
+          NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+          NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
         run: |
           xcodebuild -project ios/NexusPC.xcodeproj -scheme NexusPC -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            NEXUS_ACCOUNT_URL="$NEXUS_ACCOUNT_URL" NEXUS_ACCOUNT_ANON_KEY="$NEXUS_ACCOUNT_ANON_KEY" build
+          # Build settings treat "//" as a comment start: make sure the URL was not cut to "https:".
+          if [ -n "$NEXUS_ACCOUNT_URL" ]; then
+            got=$(/usr/libexec/PlistBuddy -c 'Print :NexusAccountURL' build/Build/Products/Release-iphoneos/NexusPC.app/Info.plist)
+            [ "$got" = "$NEXUS_ACCOUNT_URL" ] || { echo "NexusAccountURL in Info.plist differs from the secret (length ${#got})"; exit 1; }
+          fi
+      - name: Check Release has no test-only account service
+        run: |
+          app=build/Build/Products/Release-iphoneos/NexusPC.app
+          test -f "$app/NexusPC" || { echo "Release binary missing"; exit 1; }
+          # Whole bundle: main binary, frameworks, resources (type names, mangled symbols, strings).
+          if grep -R -a -l 'FakeAccountService' "$app"; then
+            echo "FakeAccountService found in the Release build"; exit 1
+          fi
+          echo "ok: no FakeAccountService in $app"
       - name: Package IPA
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/NexusPC.app Payload/
           zip -qry NexusPC-unsigned.ipa Payload
           ls -l NexusPC-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: NexusPC-unsigned-ipa
           path: NexusPC-unsigned.ipa

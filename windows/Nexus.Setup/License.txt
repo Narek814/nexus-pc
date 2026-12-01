@@ -1,0 +1,29 @@
+NEXUS PC — PREVIEW BUILD
+
+This is a preview build of Nexus PC. The final license terms will be published before release.
+The program is provided "as is", without any warranty.
+
+Nexus PC includes these components. Their licenses and links to the source code:
+
+  • OpenRGB 1.1 — GPL-2.0 — source code of this exact version: {THIRD_PARTY_SOURCES_URL}
+  • PawnIO setup 2.2.0 — GPL-2.0 — source code of this exact version: {THIRD_PARTY_SOURCES_URL}
+  • LibreHardwareMonitorLib 0.9.6 — MPL-2.0 — source code of this version: {THIRD_PARTY_SOURCES_URL}
+  • Components used by LibreHardwareMonitorLib (HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD,
+    BlackSharp.Core, System.Management, System.IO.Ports, Mono.Posix.NETStandard, System.CodeDom,
+    System.IO.FileSystem.AccessControl) — MIT / Apache-2.0 / MPL, per package: {THIRD_PARTY_SOURCES_URL}
+
+────────────────────────────────────────────────────────────
+
+NEXUS PC — ПРЕДВАРИТЕЛЬНАЯ СБОРКА
+
+Предварительная сборка Nexus PC. Окончательные условия лицензии будут опубликованы до выпуска.
+Программа предоставляется «как есть», без гарантий.
+
+В Nexus PC входят эти компоненты. Их лицензии и ссылки на исходный код:
+
+  • OpenRGB 1.1 — GPL-2.0 — исходный код именно этой версии: {THIRD_PARTY_SOURCES_URL}
+  • PawnIO setup 2.2.0 — GPL-2.0 — исходный код именно этой версии: {THIRD_PARTY_SOURCES_URL}
+  • LibreHardwareMonitorLib 0.9.6 — MPL-2.0 — исходный код этой версии: {THIRD_PARTY_SOURCES_URL}
+  • Компоненты, которые использует LibreHardwareMonitorLib (HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD,
+    BlackSharp.Core, System.Management, System.IO.Ports, Mono.Posix.NETStandard, System.CodeDom,
+    System.IO.FileSystem.AccessControl) — MIT / Apache-2.0 / MPL, по пакетам: {THIRD_PARTY_SOURCES_URL}

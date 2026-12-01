@@ -11,7 +11,7 @@ using Nexus.Windows;
 namespace Nexus.Setup;
 
 [SupportedOSPlatform("windows")]
-internal sealed class Installer(SetupOptions options, TextWriter log) : IInstallServices
+internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi ui, System.Reflection.Assembly package) : IInstallServices
 {
     private readonly string _system32 = Environment.SystemDirectory;
     private readonly string _programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -21,36 +21,27 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
     {
         if (!new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
         {
-            Say("Нужны права администратора: запустите установщик ещё раз и нажмите «Да» в окне Windows.");
-            return 2;
+            return Fail(SetupFailure.Generic, "Нужны права администратора: запустите установщик ещё раз и нажмите «Да» в окне Windows.", 2);
         }
         if (options.DataDirectory is { } command)
         {
-            return DataDirectoryCommand.Run(command, new InstallerConsole(log)); // takes the protected lock itself
+            return DataDirectoryCommand.Run(command, new InstallerConsole(ui, log)); // takes the protected lock itself
         }
         // Installation and removal hold the same protected lock as the datadir commands for their whole run (N2):
         // none of them can work on the data folder or the service while another one does.
-        return ExclusiveRun.Run(new ProtectedDataDirectoryLock(), text => Say(SetupPlan.LockRefusalText(text)), SetupPlan.ExitLockedByAnotherRun,
+        return ExclusiveRun.Run(new ProtectedDataDirectoryLock(), text => Fail(SetupFailure.Generic, SetupPlan.LockRefusalText(text), 0), SetupPlan.ExitLockedByAnotherRun,
             () => options.Uninstall ? Uninstall() : Install());
     }
 
     private int Install()
     {
-        if (!options.Quiet)
-        {
-            Banner();
-        }
-        Say("Nexus PC — установка");
+        log.WriteLine("Nexus PC — установка");
+        ui.Title("Nexus PC — установка", banner: !options.Quiet);
         using var payload = OpenPayload();
-        if (payload is null)
+        var payloadCode = InstallSteps.CheckPayload(payload, ui, log);
+        if (payloadCode is not null || payload is null)
         {
-            Say("В этом файле нет программ для установки (собран без payload.zip). Скачайте NexusPC-Setup.exe со страницы сборки на GitHub.");
-            return 3;
-        }
-        if (SetupPlan.CheckPayload(payload) is { } broken)
-        {
-            Say(broken);
-            return 3;
+            return payloadCode ?? 3;
         }
         var newVersion = ReadVersion(payload);
 
@@ -60,8 +51,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
             var refused = DataDirectoryGate(DataDirectory, report);
             if (refused is { } code)
             {
-                Say(report.ToString().TrimEnd());
-                return code;
+                return Fail(SetupFailure.DataFolder, report.ToString().TrimEnd(), code);
             }
         }
 
@@ -70,21 +60,18 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         var manifest = ReadManifest(payload);
         if (manifest is null)
         {
-            Say(SetupPlan.ManifestBrokenText);
-            return 3;
+            return Fail(SetupFailure.Package, SetupPlan.ManifestBrokenText, 3);
         }
         if (PayloadManifest.CheckArchive(payload, manifest) is { } mismatch)
         {
             log.WriteLine("manifest: " + mismatch);
-            Say(SetupPlan.ManifestBrokenText);
-            return 3;
+            return Fail(SetupFailure.Package, SetupPlan.ManifestBrokenText, 3);
         }
         var fs = new DataDirectoryFileSystem();
         var required = PayloadManifest.RequiredFreeBytes(manifest);
         if (fs.AvailableBytes(_programFiles) < required)
         {
-            Say(SetupPlan.NotEnoughSpaceText(required));
-            return 3;
+            return Fail(SetupFailure.Generic, SetupPlan.NotEnoughSpaceText(required), 3);
         }
         // T5 section 3: an interrupted earlier run is finished or undone first, from its journal — only after the
         // install root itself passed the path checks (nothing is moved inside a folder others could change).
@@ -97,20 +84,17 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
             catch (StagingRefusedException refused)
             {
                 log.WriteLine("install root refused: " + refused.Message);
-                Say(SetupPlan.UnsafeInstallPathText(Root));
-                return SetupPlan.ExitUnsafeInstallPath;
+                return Fail(SetupFailure.UnsafePath, SetupPlan.UnsafeInstallPathText(Root), SetupPlan.ExitUnsafeInstallPath);
             }
             var recovery = new InstallTransaction(new WindowsInstallFileSystem(), this, Root, log).Recover();
             log.WriteLine("Recovery of earlier runs: " + recovery);
             if (recovery == RecoveryResult.Failed)
             {
-                Say(SetupPlan.RecoveryFailedText);
-                return SetupPlan.ExitRecoveryIncomplete;
+                return Fail(SetupFailure.Recovery, SetupPlan.RecoveryFailedText, SetupPlan.ExitRecoveryIncomplete);
             }
             if (recovery == RecoveryResult.JournalUnreadable)
             {
-                Say(SetupPlan.JournalUnreadableText(InstallJournal.PathIn(Root)));
-                return SetupPlan.ExitRecoveryIncomplete;
+                return Fail(SetupFailure.Recovery, SetupPlan.JournalUnreadableText(InstallJournal.PathIn(Root)), SetupPlan.ExitRecoveryIncomplete);
             }
         }
         StagingDirectory staging;
@@ -121,26 +105,23 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         catch (StagingRefusedException refused)
         {
             log.WriteLine("staging refused: " + refused.Message);
-            Say(SetupPlan.UnsafeInstallPathText(Root));
-            return SetupPlan.ExitUnsafeInstallPath;
+            return Fail(SetupFailure.UnsafePath, SetupPlan.UnsafeInstallPathText(Root), SetupPlan.ExitUnsafeInstallPath);
         }
         using (staging)
         {
             FileStream? pawnIoHold;
             try
             {
-                Write("  ▸ ", ConsoleColor.Magenta);
-                Console.Write("Распаковываю и проверяю файлы… ");
+                ui.Stage(SetupStage.Files);
+                ui.StepStarted("Распаковываю и проверяю файлы", sameLine: true);
                 pawnIoHold = staging.Extract(payload, manifest, manifest.Any(e => e.Path == SetupPlan.PawnIoSetup) ? SetupPlan.PawnIoSetup : null);
-                Write("готово", ConsoleColor.Green);
-                Console.WriteLine();
+                ui.StepDone();
             }
             catch (PayloadRejectedException rejected)
             {
-                Console.WriteLine();
+                ui.StepAborted();
                 log.WriteLine("payload rejected: " + rejected.Message);
-                Say(SetupPlan.ManifestBrokenText);
-                return 3;
+                return Fail(SetupFailure.Package, SetupPlan.ManifestBrokenText, 3);
             }
             using (pawnIoHold)
             {
@@ -163,17 +144,19 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
     {
         var agentExe = SetupPlan.AgentExe(Root);
         var oldVersion = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] : null;
-        Say(oldVersion is null ? $"Устанавливаю версию {newVersion}." : $"Обновляю {oldVersion} → {newVersion}. Сопряжённые устройства, автоматизации и настройки сохраняются.");
+        log.WriteLine(InstallSteps.WelcomeText(oldVersion, newVersion));
+        ui.Welcome(oldVersion, newVersion);
 
         // T5 section 3, stages U2–U6: atomic replacement with a journal and rollback at every stage.
         var transaction = new InstallTransaction(new WindowsInstallFileSystem(), this, Root, log, title =>
         {
-            Write("  ▸ ", ConsoleColor.Magenta);
-            Console.WriteLine($"{title}…");
+            ui.StepStarted(title, sameLine: false);
             log.WriteLine("== " + title);
         });
         var components = SetupPlan.Parts.Where(p => Directory.Exists(Path.Combine(staging.Path, p))).ToList();
         TransactionOutcome outcome;
+        ui.Stage(SetupStage.Service);
+        ui.CanCancel = false;
         try
         {
             outcome = transaction.Run(staging.Path, components, () =>
@@ -189,30 +172,30 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         {
             // Only the first journal write is outside the stages; nothing was changed yet.
             log.WriteLine("install folder object refused: " + unsafeObject.Message);
-            Say(SetupPlan.UnsafeInstallPathText(Root));
-            return SetupPlan.ExitUnsafeInstallPath;
+            return Fail(SetupFailure.UnsafePath, SetupPlan.UnsafeInstallPathText(Root), SetupPlan.ExitUnsafeInstallPath);
         }
         switch (outcome.Result)
         {
             case TransactionResult.RecoveryFailed:
                 staging.Keep();
                 log.WriteLine($"{outcome.Stage}: {outcome.Error?.Message}");
-                Say(SetupPlan.RecoveryFailedText);
-                return SetupPlan.ExitRecoveryIncomplete;
+                return Fail(SetupFailure.Recovery, SetupPlan.RecoveryFailedText, SetupPlan.ExitRecoveryIncomplete);
             case TransactionResult.RolledBack:
                 log.WriteLine($"{outcome.Stage}: {outcome.Error}");
-                Console.WriteLine();
+                ui.StepAborted();
+                var rolledBack = SetupPlan.RolledBackText(oldVersion is not null, outcome.Error?.Message, outcome.OldHealthProblem);
                 if (outcome.Error is DataDirectoryRecheckException refused)
                 {
-                    Say(refused.Message);
+                    rolledBack = refused.Message + Environment.NewLine + rolledBack;
                 }
-                Say(SetupPlan.RolledBackText(oldVersion is not null, outcome.Error?.Message, outcome.OldHealthProblem));
-                return outcome.Error is DataDirectoryRecheckException recheck ? recheck.ExitCode : 5;
+                return Fail(InstallSteps.RollbackFailure(oldVersion is not null, outcome.Error), rolledBack,
+                    outcome.Error is DataDirectoryRecheckException recheck ? recheck.ExitCode : 5);
         }
 
         // U7: PawnIO after the main installation; a failure there does not roll anything back.
         if (pawnIoHold is not null)
         {
+            ui.Stage(SetupStage.PawnIo);
             Step("Драйвер PawnIO (температура процессора, подсветка платы и памяти)", () => InstallPawnIo(pawnIoHold, staging.LocalPath(SetupPlan.PawnIoSetup)));
         }
         pawnIoHold?.Dispose();
@@ -221,38 +204,63 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
             ? "Journal: committed; staging, old folders and journal removed"
             : "Journal: committed; left for the next run to remove: " + string.Join(", ", left));
 
-        if (!options.NoTray)
+        if (!options.NoTray && !options.DeferTray)
         {
-            Step("Запускаю Nexus PC в трее и включаю автозапуск", () =>
-            {
-                using (var run = Registry.CurrentUser.CreateSubKey(SetupPlan.RunKey))
-                {
-                    run.SetValue(SetupPlan.RunValue, $"\"{SetupPlan.TrayExe(Root)}\"");
-                }
-                StartTray();
-            });
+            ui.Stage(SetupStage.Tray);
+            Step("Запускаю Nexus PC в трее и включаю автозапуск", () => FinishTray(start: true));
         }
 
         CheckNetworks();
 
         Say("");
-        Write("  ✔ ", ConsoleColor.Green);
-        Say("Готово. Nexus PC работает.");
+        log.WriteLine("Готово. Nexus PC работает.");
+        ui.Success("Готово. Nexus PC работает.");
         Say(oldVersion is null
             ? "Дальше: значок «N» у часов → «Подключить iPhone…» и отсканируйте QR-код в приложении Nexus PC."
             : "iPhone подключится сам. Если приложение было открыто — потяните главный экран вниз.");
         return 0;
     }
 
+    /// <summary>
+    /// Autostart at sign-in, and the tray started now when <paramref name="start"/> (through Explorer, normal rights).
+    /// The installation's own tray step; the wizard calls it after its last page instead (<see cref="SetupOptions.DeferTray"/>).
+    /// </summary>
+    internal void FinishTray(bool start)
+    {
+        using (var run = Registry.CurrentUser.CreateSubKey(SetupPlan.RunKey))
+        {
+            run.SetValue(SetupPlan.RunValue, $"\"{SetupPlan.TrayExe(Root)}\"");
+        }
+        if (start)
+        {
+            StartTray();
+        }
+    }
+
+    /// <summary>Installed version (null: not installed) and the version in this installer, for the wizard's first page. Reads only.</summary>
+    internal static (string? Installed, string Packaged) Versions(System.Reflection.Assembly package)
+    {
+        var agentExe = SetupPlan.AgentExe(SetupPlan.InstallRoot(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)));
+        var installed = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] : null;
+        var stream = package.GetManifestResourceStream("payload.zip");
+        if (stream is null)
+        {
+            return (installed, "dev");
+        }
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+        return (installed, ReadVersion(zip));
+    }
+
     private int Uninstall()
     {
-        Say(options.Purge ? "Nexus PC — полное удаление (вместе с данными)" : "Nexus PC — удаление (данные и сопряжения сохраняются)");
+        var title = options.Purge ? "Nexus PC — полное удаление (вместе с данными)" : "Nexus PC — удаление (данные и сопряжения сохраняются)";
+        log.WriteLine(title);
+        ui.Title(title, banner: false);
         // Removing the service in the middle of a repair would leave nothing to finish it with (and --purge would
         // take the folder the journal refers to). Refuse, changing nothing, until the repair is finished.
         if (UnfinishedRepairBlocksUninstall(DataDirectory) is { } blocked)
         {
-            Say(blocked);
-            return SetupPlan.ExitDataDirectoryUntrusted;
+            return Fail(SetupFailure.DataFolder, blocked, SetupPlan.ExitDataDirectoryUntrusted);
         }
         Step("Останавливаю Nexus PC", () =>
         {
@@ -283,13 +291,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
                 File.Delete(shortcut);
             }
         });
-        Step("Удаляю файлы программы", () => Retry(() =>
-        {
-            if (Directory.Exists(Root))
-            {
-                Directory.Delete(Root, recursive: true);
-            }
-        }));
+        Step("Удаляю файлы программы", () => Retry(DeleteInstallRoot));
         if (options.Purge)
         {
             Step("Удаляю данные (сопряжения, автоматизации, историю) и сертификат", () =>
@@ -318,10 +320,53 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
                 }
             }
         }
+        // Last: while anything above failed, Settings → Apps still offers the removal again.
+        Step("Удаляю Nexus PC из списка «Параметры → Приложения»", RemoveUninstallEntry);
         Say("Драйвер PawnIO не удаляется: им могут пользоваться другие программы. Удалить: Параметры → Приложения → PawnIO.");
         Say("Готово.");
         return 0;
     }
+
+    /// <summary>
+    /// Program Files\NexusPC with everything inside. Run from Settings → Apps, this process is the installer copy in that
+    /// folder and cannot delete its own file: everything else goes now, the copy and the empty folder when Windows restarts.
+    /// </summary>
+    private void DeleteInstallRoot()
+    {
+        if (!Directory.Exists(Root))
+        {
+            return;
+        }
+        var self = Environment.ProcessPath;
+        if (self is null || !SetupPlan.IsInside(self, Root))
+        {
+            Directory.Delete(Root, recursive: true);
+            return;
+        }
+        foreach (var directory in Directory.GetDirectories(Root))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        foreach (var file in Directory.GetFiles(Root).Where(f => !string.Equals(f, self, StringComparison.OrdinalIgnoreCase)))
+        {
+            File.Delete(file);
+        }
+        AtomicMove.DeleteAfterRestart(self);
+        AtomicMove.DeleteAfterRestart(Root); // after the file: Windows removes them in this order
+        log.WriteLine($"Running from {self}: it and {Root} are removed when Windows restarts");
+    }
+
+    /// <summary>Stage U4 (inside the transaction): installer copy and Settings → Apps entry (<see cref="UninstallRegistration.Write"/>).</summary>
+    private void RegisterUninstallEntry()
+    {
+        var agentExe = SetupPlan.AgentExe(Root);
+        var version = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] ?? "" : "";
+        // S-2: the copy comes from the handle NexusPC-Setup.exe opened on itself at the start of Main, not from the path.
+        UninstallRegistration.Write(Registry.LocalMachine, SetupPlan.UninstallKey, Root, version,
+            SelfImage.Current ?? throw new InvalidOperationException("installer image not held"), log);
+    }
+
+    private void RemoveUninstallEntry() => UninstallRegistration.Remove(Registry.LocalMachine, SetupPlan.UninstallKey, Root, Environment.ProcessPath, log);
 
     /// <summary>"Nexus PC" in the Start menu (to start the tray by hand), via the Windows Script Host shell object.</summary>
     private void CreateStartMenuShortcut()
@@ -361,7 +406,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         {
             if (key is not null)
             {
-                Write("уже установлен — ", ConsoleColor.DarkGray);
+                ui.StepNote("уже установлен — ", important: false);
                 return;
             }
         }
@@ -369,7 +414,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         PawnIoRun run;
         try
         {
-            run = PawnIoRunner.Run(held, stagedSetup, PawnIoPin.FromAssembly(), SetupPlan.InstallPawnIo(stagedSetup).Args, log, TimeSpan.FromMinutes(10));
+            run = PawnIoRunner.Run(held, stagedSetup, PawnIoPin.FromAssembly(package), SetupPlan.InstallPawnIo(stagedSetup).Args, log, TimeSpan.FromMinutes(10));
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
@@ -379,16 +424,16 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         if (!run.Started || run.Exit is null)
         {
             // Not fatal (stage U7): everything else works; CPU temperature and some lighting show "unavailable".
-            Write(SetupPlan.PawnIoNotVerifiedText, ConsoleColor.Yellow);
+            ui.StepNote(SetupPlan.PawnIoNotVerifiedText, important: true);
             return;
         }
         if (run.RevocationUnknown)
         {
-            Write(SetupPlan.PawnIoRevocationUnknownText, ConsoleColor.Yellow);
+            ui.StepNote(SetupPlan.PawnIoRevocationUnknownText, important: true);
         }
         if (run.Exit != 0)
         {
-            Write($"не установился (код {run.Exit}); температура процессора и подсветка платы будут недоступны — ", ConsoleColor.Yellow);
+            ui.StepNote($"не установился (код {run.Exit}); температура процессора и подсветка платы будут недоступны — ", important: true);
         }
     }
 
@@ -427,7 +472,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         RecheckAfterImport(DataDirectory, DataRepairEnvironment.ReadPrivileges);
         if (files.Count > 0)
         {
-            Write("перенесены из вашего OpenRGB — ", ConsoleColor.DarkGray);
+            ui.StepNote("перенесены из вашего OpenRGB — ", important: false);
         }
     }
 
@@ -592,15 +637,15 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         public string? ReadLine() => null;
     }
 
-    private sealed class InstallerConsole(TextWriter log) : IRepairConsole
+    private sealed class InstallerConsole(ISetupUi ui, TextWriter log) : IRepairConsole
     {
         public void WriteLine(string text)
         {
-            Console.WriteLine(text);
+            ui.Info(text);
             log.WriteLine(text);
         }
 
-        public string? ReadLine() => Console.ReadLine();
+        public string? ReadLine() => ui.ReadLine();
     }
 
     /// <summary>The OpenRGB copy in Program Files\NexusPC (the service's server, or a window left open): its DLLs would be locked.</summary>
@@ -636,11 +681,11 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         {
             process.Dispose();
         }
-        Say("");
-        Say("Запущен отдельно установленный OpenRGB. Теперь OpenRGB входит в Nexus PC и запускается сам,");
-        Say("поэтому закройте свой OpenRGB, уберите его из автозапуска или удалите (Параметры → Приложения).");
-        Say("Пока он работает, Nexus PC пользуется им.");
-        Say("");
+        foreach (var line in InstallSteps.StandaloneOpenRgbLines)
+        {
+            log.WriteLine(line);
+        }
+        ui.Warn(SetupWarning.StandaloneOpenRgb);
     }
 
     private List<Process> OpenRgbProcesses(bool ours)
@@ -682,19 +727,13 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         Say("Эти сети Windows считает общественными — в них iPhone не подключится к ПК:");
         foreach (var network in publicNetworks)
         {
-            Say($"  • {network.Name} ({network.Alias})");
-            if (options.Quiet)
-            {
-                continue;
-            }
-            Console.Write("    Это ваша домашняя сеть? Сделать её частной? [д/Н]: ");
-            var answer = Console.ReadLine()?.Trim().ToLowerInvariant();
-            if (answer is "д" or "да" or "y" or "yes")
-            {
-                Must(SetupPlan.MakePrivate(_system32, network.Index));
-                Say("    Сделано.");
-            }
+            log.WriteLine(InstallSteps.NetworkLine(network));
         }
+        InstallSteps.MakeChosenPrivate(ui, publicNetworks, options.Quiet, network =>
+        {
+            Must(SetupPlan.MakePrivate(_system32, network.Index));
+            Say("    Сделано.");
+        });
         Say("В кафе и других чужих сетях оставляйте «общественную» — там ПК закрыт для подключений.");
     }
 
@@ -735,11 +774,15 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         var exists = RunQuiet(SetupPlan.ScQuery(_system32)).Exit != 1060; // ERROR_SERVICE_DOES_NOT_EXIST
         Must(exists ? SetupPlan.ScConfig(_system32, agentExe) : SetupPlan.ScCreate(_system32, agentExe));
         RunQuiet(SetupPlan.ScDescription(_system32));
-        Must(SetupPlan.ScFailure(_system32));
+        foreach (var command in SetupPlan.ServiceRecovery(_system32))
+        {
+            Must(command); // sc failure, then sc failureflag 1 (E4-3b)
+        }
         RunQuiet(SetupPlan.FirewallDelete(_system32)); // also replaces the rule made by hand earlier
         RemoveLegacyFirewallRule();
         Must(SetupPlan.FirewallAdd(_system32, agentExe));
         CreateStartMenuShortcut();
+        RegisterUninstallEntry();
     }
 
     /// <summary>
@@ -782,6 +825,11 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
         if (!before.Shortcut && File.Exists(shortcut))
         {
             File.Delete(shortcut);
+        }
+        if (!before.Service)
+        {
+            // The entry and the installer copy belong to the registration of the service: no service before, so this run added them.
+            RemoveUninstallEntry();
         }
         log.WriteLine($"First installation rolled back; removed only what it added (service {!before.Service}, firewall rule {!before.FirewallRule}, Start menu entry {!before.Shortcut}); data kept");
     }
@@ -915,9 +963,9 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
             + (SetupPlan.ServiceState(last.Exit, last.Output) is { } state ? $" (состояние {state})." : ". Состояние неизвестно: " + last.Output.Trim()));
     }
 
-    private static ZipArchive? OpenPayload()
+    private ZipArchive? OpenPayload()
     {
-        var stream = typeof(Installer).Assembly.GetManifestResourceStream("payload.zip");
+        var stream = package.GetManifestResourceStream("payload.zip");
         return stream is null ? null : new ZipArchive(stream, ZipArchiveMode.Read);
     }
 
@@ -988,37 +1036,97 @@ internal sealed class Installer(SetupOptions options, TextWriter log) : IInstall
 
     private void Step(string title, Action action)
     {
-        Write("  ▸ ", ConsoleColor.Magenta);
-        Console.Write($"{title}… ");
+        ui.StepStarted(title, sameLine: true);
         log.WriteLine("== " + title);
         action();
-        Write("готово", ConsoleColor.Green);
-        Console.WriteLine();
-    }
-
-    private static void Write(string text, ConsoleColor color)
-    {
-        var previous = Console.ForegroundColor;
-        Console.ForegroundColor = color;
-        Console.Write(text);
-        Console.ForegroundColor = previous;
-    }
-
-    private static void Banner()
-    {
-        Console.WriteLine();
-        Write("  ███╗   ██╗███████╗██╗  ██╗██╗   ██╗███████╗\n", ConsoleColor.Magenta);
-        Write("  ████╗  ██║██╔════╝╚██╗██╔╝██║   ██║██╔════╝\n", ConsoleColor.Magenta);
-        Write("  ██╔██╗ ██║█████╗   ╚███╔╝ ██║   ██║███████╗\n", ConsoleColor.DarkMagenta);
-        Write("  ██║╚██╗██║██╔══╝   ██╔██╗ ██║   ██║╚════██║\n", ConsoleColor.Cyan);
-        Write("  ██║ ╚████║███████╗██╔╝ ██╗╚██████╔╝███████║\n", ConsoleColor.Cyan);
-        Write("  ╚═╝  ╚═══╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝  PC\n", ConsoleColor.DarkCyan);
-        Console.WriteLine();
+        ui.StepDone();
     }
 
     private void Say(string text)
     {
-        Console.WriteLine(text);
+        ui.Info(text);
         log.WriteLine(text);
+    }
+
+    private int Fail(SetupFailure failure, string text, int code) => InstallSteps.Fail(ui, log, failure, text, code);
+}
+
+/// <summary>
+/// The Settings → Apps entry of Nexus PC and the installer copy it runs. Hive and key are parameters only so the Windows
+/// tests can use a key of their own; the installer always passes HKLM and <see cref="SetupPlan.UninstallKey"/>.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal static class UninstallRegistration
+{
+    /// <summary>
+    /// A copy of <paramref name="self"/> as root\NexusPC-Setup.exe (skipped when this process is that copy), with the same
+    /// protected access as the installed folders, put in place by rename; then the entry pointing at it. Idempotent: a
+    /// rollback of a first installation removes both (<see cref="Remove"/>), a rollback of an update writes them again for
+    /// the restored version.
+    /// </summary>
+    public static void Write(RegistryKey hive, string keyPath, string root, string version, SelfImage self, TextWriter log)
+    {
+        var copy = SetupPlan.InstalledSetupExe(root);
+        if (!IsSelf(self.Path, copy))
+        {
+            var fs = new WindowsInstallFileSystem();
+            var temp = copy + ".new";
+            fs.CheckObject(copy); // B-3: never write through a link or into a file someone else owns
+            fs.CheckObject(temp);
+            File.Delete(temp);
+            // S-2: content from the held handle (the exe cannot be renamed or replaced while it is held), never by path.
+            byte[] expected;
+            using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                expected = self.CopyTo(target);
+                target.Flush(flushToDisk: true);
+                target.Position = 0;
+                if (!System.Security.Cryptography.SHA256.HashData(target).AsSpan().SequenceEqual(expected))
+                {
+                    throw new IOException("installer copy differs from the running installer: " + temp);
+                }
+            }
+            new FileInfo(temp).SetAccessControl(InstalledFileSecurity());
+            File.Move(temp, copy, overwrite: true);
+        }
+        using var key = hive.CreateSubKey(keyPath, writable: true);
+        foreach (var value in SetupPlan.UninstallEntry(root, version))
+        {
+            if (value.Value is int number)
+            {
+                key.SetValue(value.Name, number, RegistryValueKind.DWord);
+            }
+            else
+            {
+                key.SetValue(value.Name, (string)value.Value, RegistryValueKind.String);
+            }
+        }
+        log.WriteLine($"Uninstall entry written: {keyPath} ({version}), installer copy {copy}");
+    }
+
+    /// <summary>The entry, then the installer copy (unless this process is that copy: the uninstall removes it at restart).</summary>
+    public static void Remove(RegistryKey hive, string keyPath, string root, string? self, TextWriter log)
+    {
+        hive.DeleteSubKeyTree(keyPath, throwOnMissingSubKey: false);
+        var copy = SetupPlan.InstalledSetupExe(root);
+        if (File.Exists(copy) && (self is null || !IsSelf(self, copy)))
+        {
+            File.Delete(copy);
+        }
+        log.WriteLine("Uninstall entry removed: " + keyPath);
+    }
+
+    private static bool IsSelf(string self, string copy) => string.Equals(Path.GetFullPath(self), Path.GetFullPath(copy), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The access <see cref="WindowsInstallFileSystem.ProtectInstalled"/> gives the installed folders, for one file.</summary>
+    internal static FileSecurity InstalledFileSecurity()
+    {
+        var security = new FileSecurity();
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+        return security;
     }
 }

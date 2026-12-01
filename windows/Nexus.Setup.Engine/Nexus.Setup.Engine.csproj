@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Installer logic of NexusPC-Setup.exe (install, update, removal, data folder commands) without any user interface:
+    all output and questions go through ISetupUi. The exe (Nexus.Setup) supplies the interface, payload.zip and the
+    PawnIO pins (its own AssemblyMetadata), passing its assembly in as the package assembly.
+    Targets plain net10.0 so its planning logic is tested on Linux too; Windows-only parts are guarded.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Nexus.Setup</RootNamespace>
+    <AssemblyName>Nexus.Setup.Engine</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nexus.Tests" />
+    <InternalsVisibleTo Include="NexusPC-Setup" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Nexus.Core\Nexus.Core.csproj" />
+    <ProjectReference Include="..\Nexus.Windows\Nexus.Windows.csproj" />
+  </ItemGroup>
+</Project>
