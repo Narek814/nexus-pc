@@ -2164,13 +2164,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You've reached the free limit for file transfer. Pro removes it."
+            "value": "You've reached today's free limit for file transfer. Pro removes it."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вы достигли бесплатного лимита передачи файлов. В Pro его нет."
+            "value": "Вы достигли бесплатного дневного лимита передачи файлов. В Pro его нет."
           }
         }
       }
@@ -2181,13 +2181,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The free plan allows {LIMIT}. Pro removes the limit."
+            "value": "The free plan allows {LIMIT} of file transfer per day. Pro removes the limit."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В бесплатном тарифе доступно {LIMIT}. В Pro лимита нет."
+            "value": "В бесплатном тарифе доступно {LIMIT} передачи файлов в день. В Pro лимита нет."
           }
         }
       }
@@ -3005,8 +3005,8 @@
     "account.error.reauthRequired": {"comment": "reauth.required, docs/design/error-texts.md", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "For your security, enter your password again."}}, "ru": {"stringUnit": {"state": "translated", "value": "В целях безопасности введите пароль ещё раз."}}}},
     "pro.title": {"comment": "A10", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Nexus PC Pro"}}, "ru": {"stringUnit": {"state": "translated", "value": "Nexus PC Pro"}}}},
     "pro.feature.files.title": {"comment": "A10", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Extended file transfer"}}, "ru": {"stringUnit": {"state": "translated", "value": "Расширенная передача файлов"}}}},
-    "pro.feature.rgb.title": {"comment": "A10", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "RGB Sync"}}, "ru": {"stringUnit": {"state": "translated", "value": "RGB Sync"}}}},
-    "pro.feature.automations.title": {"comment": "A10", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Automation Studio"}}, "ru": {"stringUnit": {"state": "translated", "value": "Automation Studio"}}}},
+    "pro.feature.rgb.title": {"comment": "A10", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "RGB lighting control"}}, "ru": {"stringUnit": {"state": "translated", "value": "Управление RGB-подсветкой"}}}},
+    "pro.feature.automations.title": {"comment": "A10", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Automations"}}, "ru": {"stringUnit": {"state": "translated", "value": "Автоматизации"}}}},
     "pro.feature.monitoring.title": {"comment": "A10 feature list (docs/design/ios-account.md section 4)", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Extended monitoring"}}, "ru": {"stringUnit": {"state": "translated", "value": "Расширенный мониторинг"}}}},
     "pro.plan.monthly": {"comment": "A10 plan (price comes from StoreKit in E7)", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Monthly"}}, "ru": {"stringUnit": {"state": "translated", "value": "Месяц"}}}},
     "pro.plan.yearly": {"comment": "A10 plan (price comes from StoreKit in E7)", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Yearly"}}, "ru": {"stringUnit": {"state": "translated", "value": "Год"}}}},

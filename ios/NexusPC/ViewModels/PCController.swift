@@ -518,7 +518,7 @@ final class PCController {
             return text == key ? localized("pro.card.title") : text
         case .limit:
             if let limit = details?.limit {
-                let text = ByteCountFormatter.string(fromByteCount: limit, countStyle: .file)
+                let text = ByteCountFormatter.string(fromByteCount: limit, countStyle: .binary)
                 return localized("limit.files.bodyWithLimit").replacingOccurrences(of: "{LIMIT}", with: text)
             }
             return localized("limit.files.body")
