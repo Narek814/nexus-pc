@@ -203,4 +203,60 @@ public class EntitlementTrackerTests
         Assert.False(t.TryUseFileBytes(10, 1_000_005, out var limit));
         Assert.Equal(1_000_005, limit);
     }
+
+    private const long FreeLimit = 524_288_000;
+
+    [Fact]
+    public void Free_file_limit_is_500_MiB_for_both_directions()
+    {
+        Assert.Equal(FreeLimit, PlanPolicy.FreeFileBytesPerDay);
+        Assert.True(PlanPolicy.IsFileTransfer("files.upload.chunk"));
+        Assert.True(PlanPolicy.IsFileTransfer("files.read"));
+    }
+
+    [Fact]
+    public void Free_file_limit_allows_exactly_500_MiB_and_refuses_one_byte_more()
+    {
+        var (t, _, _, _, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.TryUseFileBytes(FreeLimit - 1, PlanPolicy.FreeFileBytesPerDay, out _));
+        Assert.True(t.TryUseFileBytes(1, PlanPolicy.FreeFileBytesPerDay, out _));
+        Assert.Equal(FreeLimit, t.Record.FileBytes);
+        Assert.False(t.TryUseFileBytes(1, PlanPolicy.FreeFileBytesPerDay, out var limit));
+        Assert.Equal(FreeLimit, limit);
+        Assert.Equal(FreeLimit, t.Record.FileBytes); // a refused request is not counted
+    }
+
+    [Fact]
+    public void Pro_with_files_unlimited_has_no_file_limit()
+    {
+        var (t, clock, _, pc, doc) = Create();
+        using var _d = doc;
+        var token = EntitlementVerifierTests.Sign(doc, EntitlementVerifierTests.Payload(pc, clock.Wall, clock.Wall + 86_400, clock.Wall + 90_000, features: "\"files.unlimited\""));
+        Assert.True(t.Accept(token).Ok);
+        Assert.True(t.TryUseFileBytes(FreeLimit, PlanPolicy.FreeFileBytesPerDay, out _));
+        Assert.True(t.TryUseFileBytes(FreeLimit * 4, PlanPolicy.FreeFileBytesPerDay, out _));
+    }
+
+    [Fact]
+    public void Token_without_files_unlimited_keeps_the_free_file_limit()
+    {
+        var (t, clock, _, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        Assert.False(t.TryUseFileBytes(FreeLimit + 1, PlanPolicy.FreeFileBytesPerDay, out _));
+    }
+
+    [Fact]
+    public void Free_file_limit_resets_on_the_next_utc_day()
+    {
+        var (t, clock, _, _, doc) = Create();
+        using var _d = doc;
+        clock.Wall = (clock.Wall / 86_400 * 86_400) + 86_399; // last second of a UTC day
+        Assert.True(t.TryUseFileBytes(FreeLimit, PlanPolicy.FreeFileBytesPerDay, out _));
+        Assert.False(t.TryUseFileBytes(1, PlanPolicy.FreeFileBytesPerDay, out _));
+        clock.Pass(1); // 00:00:00 UTC
+        Assert.True(t.TryUseFileBytes(FreeLimit, PlanPolicy.FreeFileBytesPerDay, out _));
+        Assert.Equal(FreeLimit, t.Record.FileBytes);
+    }
 }
