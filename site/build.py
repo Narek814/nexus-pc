@@ -244,7 +244,7 @@ def pricing_section(t: dict, root: str, values: dict) -> str:
     free = items(["prFreePower", "prFreeStatus", "prFreeApps", "prFreeKeyboard", "prFreeTouchpad",
                   "prFreeScreen", "prFreeMonitor", "prFreeFiles"])
     pro = items(["prProAllFree", "prProProfiles", "prProRgb", "prProAuto", "prProMonitor",
-                 "prProFiles", "prProVideo"], first_strong=True)
+                 "prProFiles", "prProVideo", "prProNoAds"], first_strong=True)
     return f"""<section id="pricing" aria-labelledby="pricing-title">
 <div class="wrap">
 <h2 id="pricing-title">{esc(t["prTitle"])}</h2>

@@ -32,7 +32,7 @@ struct LaunchPaywallView: View {
                         .padding(.bottom, Theme.Space.xl)
                         .padding(.top, Theme.Size.hit + Theme.Space.s)
                 }
-                AdBannerPlaceholder()
+                AdBannerPlaceholder(isPro: model?.snapshot?.plan == .pro)
             }
         }
         .overlay(alignment: .topTrailing) {
