@@ -147,7 +147,7 @@
   "prFreeTouchpad": "Mouse and touchpad",
   "prFreeScreen": "PC screen",
   "prFreeMonitor": "Monitoring with 10-minute history",
-  "prFreeFiles": "File transfer (with limits)",
+  "prFreeFiles": "File transfer (up to 500 MB a day)",
   "prBadge": "Recommended",
   "prProName": "Pro",
   "prProTagline": "More control, lighting and automation",
