@@ -108,6 +108,9 @@ public enum AccountError: Error, Equatable, Sendable {
     /// `apple.code_invalid` (delete-account): the Apple code is expired, used or from another Apple ID.
     /// Nothing is deleted; the user signs in with Apple again.
     case appleCodeInvalid
+    /// A9 Apple re-sign-in returned a different user than the signed-in account (another Apple ID).
+    /// Nothing is deleted and nothing local is cleared.
+    case appleAccountMismatch
 }
 
 /// Account operations. Every call may throw `AccountError`.

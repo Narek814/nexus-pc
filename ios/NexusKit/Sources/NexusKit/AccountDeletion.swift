@@ -52,6 +52,8 @@ public enum AppleDeleteOutcome: Equatable, Sendable {
         case notFresh
         /// `apple.code_required` / `apple.code_invalid` / Apple sheet failure: the Apple code did not work.
         case codeRejected
+        /// The Apple ID used is not the one this account was created with.
+        case otherAppleId
     }
 
     public static func from(_ result: Result<DeleteAccountResult, AccountError>) -> AppleDeleteOutcome {
@@ -61,6 +63,7 @@ public enum AppleDeleteOutcome: Equatable, Sendable {
             switch error {
             case .reauthRequired: return .signInAgain(.notFresh)
             case .appleCodeRequired, .appleCodeInvalid, .appleFailed, .credentials: return .signInAgain(.codeRejected)
+            case .appleAccountMismatch: return .signInAgain(.otherAppleId)
             case .totpRequired: return .needsTotp
             case .totpInvalid: return .totpInvalid
             case .appleCancelled: return .cancelled

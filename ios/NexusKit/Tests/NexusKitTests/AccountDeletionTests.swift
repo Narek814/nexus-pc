@@ -27,6 +27,7 @@ final class AccountDeletionTests: XCTestCase {
         XCTAssertEqual(AppleDeleteOutcome.from(.failure(.appleCodeRequired)), .signInAgain(.codeRejected))
         XCTAssertEqual(AppleDeleteOutcome.from(.failure(.appleCodeInvalid)), .signInAgain(.codeRejected))
         XCTAssertEqual(AppleDeleteOutcome.from(.failure(.appleFailed)), .signInAgain(.codeRejected))
+        XCTAssertEqual(AppleDeleteOutcome.from(.failure(.appleAccountMismatch)), .signInAgain(.otherAppleId))
         XCTAssertEqual(AppleDeleteOutcome.from(.failure(.appleCancelled)), .cancelled)
         XCTAssertEqual(AppleDeleteOutcome.from(.failure(.offline)), .offline)
         XCTAssertEqual(AppleDeleteOutcome.from(.failure(.rateLimited(retryAfter: 9))), .rateLimited(retryAfter: 9))

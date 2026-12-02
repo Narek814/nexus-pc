@@ -237,6 +237,9 @@ public actor PurchaseCoordinator {
                 return .entitlement(entitlement)
             } catch AccountError.appStoreAccountMismatch {
                 // Permanent: the purchase belongs to another account (restore there). Finished so it is not resent.
+                // Invariant: Pro products are auto-renewable subscriptions only. Finishing one does not lose the
+                // purchase (it stays in `currentEntitlements` for restore). Re-check before adding consumables or
+                // non-consumables: finishing those here would lose them.
                 await transaction.finish()
                 return .failed(.accountMismatch)
             } catch {

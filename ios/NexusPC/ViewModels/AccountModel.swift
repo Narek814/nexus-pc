@@ -921,6 +921,9 @@ final class AccountModel {
         case .signInAgain(.codeRejected):
             deleteTotpCode = "" // a TOTP code expires too; a new one goes with the new Apple sign-in
             deleteError = "account.delete.apple.codeInvalid"
+        case .signInAgain(.otherAppleId):
+            deleteTotpCode = ""
+            deleteError = "account.delete.apple.otherAppleId"
         case .needsTotp:
             deleteNeedsTotp = true
             deleteTotpCode = ""
@@ -1130,6 +1133,7 @@ final class AccountModel {
         case .appStoreAccountMismatch: return "pro.purchase.mismatch"
         case .appStoreUnavailable: return "pro.purchase.storeUnavailable"
         case .appleCodeRequired, .appleCodeInvalid: return "account.delete.apple.codeInvalid"
+        case .appleAccountMismatch: return "account.delete.apple.otherAppleId"
         }
     }
 

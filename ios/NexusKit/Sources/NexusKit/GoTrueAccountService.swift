@@ -520,7 +520,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
     /// The Apple authorization code is one-time: it lives only in this call and is never stored or logged.
     public func deleteAppleAccount(identityToken: Data, nonce: String,
                                    authorizationCode: String, totpCode: String?) async throws -> DeleteAccountResult {
-        _ = try await validSession() // no session → .authRequired, nothing is sent
+        let stored = try await validSession() // no session → .authRequired, nothing is sent
         guard let idToken = String(data: identityToken, encoding: .utf8), !authorizationCode.isEmpty else {
             throw AccountError.appleFailed
         }
@@ -536,6 +536,12 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
             case let .rateLimited(retryAfter): throw AccountError.rateLimited(retryAfter: retryAfter)
             default: throw AccountError.appleFailed // nothing deleted
             }
+        }
+        // Another Apple ID signs in to another (or a new) user: that user must never be deleted, and nothing local
+        // is cleared. A missing `sub` on either side counts as a mismatch.
+        guard let freshSubject = fresh.subject, let storedSubject = stored.subject, freshSubject == storedSubject else {
+            await endFreshSession(fresh)
+            throw AccountError.appleAccountMismatch
         }
         // delete-account needs aal2 when the account has a verified TOTP factor: same steps as the password path.
         if fresh.assuranceLevel != "aal2" {
@@ -571,7 +577,8 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
             let mapped = Self.accountError(for: error, userCall: true)
             switch mapped {
             case .authRequired:
-                // As in the password path: a 401 on a just-issued token means the stored one is dead too.
+                // Safe to wipe: the fresh session's `sub` equals the stored one (checked above), so a 401 on a
+                // token issued seconds ago means this user is deleted or all sessions are revoked.
                 wipeLocal()
                 throw mapped
             case .reauthRequired, .appleCodeRequired, .appleCodeInvalid, .rateLimited, .internal, .badRequest, .offline:

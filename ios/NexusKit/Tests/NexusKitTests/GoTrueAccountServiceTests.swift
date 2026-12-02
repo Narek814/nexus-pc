@@ -1265,6 +1265,25 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertNotNil(store.loadSession())
     }
 
+    func testDeleteAppleAccountOtherAppleIdIsRejected() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        let claims = ["aal": "aal1", "sid": "fresh", "sub": "other-user"]
+        let payload = Base64URL.encode(try JSONSerialization.data(withJSONObject: claims, options: [.sortedKeys]))
+        let otherJwt = "eyJhbGciOiJIUzI1NiJ9.\(payload).sig"
+        var grant = freshToken()
+        grant["access_token"] = otherJwt
+        deleteStub(grant: .json(200, grant))
+        await assertThrows(.appleAccountMismatch) {
+            _ = try await self.service(store).deleteAppleAccount(identityToken: self.appleIdToken, nonce: "n",
+                                                                 authorizationCode: self.appleCode, totpCode: nil)
+        }
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "POST /auth/v1/logout"])
+        assertCommonHeaders(StubURLProtocol.requests[1], bearer: otherJwt)
+        XCTAssertEqual(store.loadSession(), before, "nothing deleted, nothing local cleared")
+        XCTAssertEqual(store.items["pc.paired"], paired["pc.paired"])
+    }
+
     func testDeleteAppleAccountWithTotpVerifiesToAal2ThenDeletes() async throws {
         let store = signedInStore()
         deleteStub(user: user(totp: "verified", provider: "apple"))
