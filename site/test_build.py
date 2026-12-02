@@ -1,5 +1,5 @@
 """Tests for site/build.py (stdlib unittest): python3 -I site/test_build.py"""
-import json, sys, tempfile, unittest
+import json, re, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
@@ -58,8 +58,42 @@ class BuildTests(unittest.TestCase):
             with self.subTest(page=p):
                 self.assertIn('id="third-party-sources"', html)
                 self.assertIn(href, html)
-                for comp in ("Qt", "libusb", "hidapi", "dxil.dll", "PawnIO_setup.exe"):
+                for comp in ("Qt", "libusb", "hidapi", "dxil.dll"):
                     self.assertIn(comp, html)
+
+    def test_licenses_no_pawnio_setup(self):
+        for over in ({}, {"DOWNLOADS_PAUSED": "true"}):
+            out = self.run_build(**over)
+            for f in out.rglob("*"):
+                if f.is_file():
+                    with self.subTest(file=str(f.relative_to(out)), **over):
+                        self.assertNotIn(b"PawnIO_setup", f.read_bytes())
+            self.assertFalse((out / "assets/licenses/PawnIO-LICENSE.txt").exists())
+
+    def test_licenses_pawnio_sources(self):
+        out = self.run_build()
+        href = CFG["THIRD_PARTY_SOURCES_PATH"]
+        for p in ["licenses/index.html", "ru/licenses/index.html"]:
+            html = (out / p).read_text(encoding="utf-8")
+            for name, ver in (("PawnIOLib", "commit aef64eb"), ("PawnIO.Modules", "0.2.11")):
+                with self.subTest(page=p, comp=name):
+                    row = re.search(rf'<tr><th scope="row"[^>]*>{re.escape(name)}</th>(.*?)</tr>', html)
+                    self.assertIsNotNone(row)
+                    self.assertIn(ver, row.group(1))
+                    self.assertIn("LGPL-2.1", row.group(1))
+                    self.assertIn(href, row.group(1))
+            self.assertNotIn("PawnIO driver", html)
+            self.assertNotIn("Драйвер PawnIO", html)
+
+    def test_pawnio_hint_on_download_and_faq(self):
+        for over in ({}, {"DOWNLOADS_PAUSED": "true"}):
+            out = self.run_build(**over)
+            for p in ("index.html", "ru/index.html"):
+                html = (out / p).read_text(encoding="utf-8")
+                with self.subTest(page=p, **over):
+                    self.assertIn('id="pawnio-note"', html)
+                    self.assertIn('href="https://pawnio.eu/"', html)
+                    self.assertIn("pawnio.eu", html[html.index('id="faq'):])
 
     def test_pricing_section(self):
         out = self.run_build()
