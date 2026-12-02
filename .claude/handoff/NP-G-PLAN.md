@@ -179,3 +179,6 @@ G-0 (шаги владельца, не агент):
 .claude/AGENT_RULES.md §8; .github/workflows/ci.yml; .github/workflows/third-party-sources.yml; tools/pages/third-party-sources/sources.lock; windows/ThirdParty/README.md; windows/ThirdParty/OpenRGB/THIRD-PARTY-NOTICES.header.txt; windows/Nexus.Setup.Engine/{Installer.cs, SetupPlan.cs, PawnIoRunner.cs, PawnIoPolicy.cs}; windows/Nexus.Setup/{WizardForm.cs, WizardUi.cs, Strings.resx, Nexus.Setup.csproj}; windows/Nexus.Monitoring/{UnavailableReason.cs, CpuSensors.cs}; shared/protocol/fixtures/responses.v1.json; SECURITY.md; site/build.py; site/i18n/en.json; backend/supabase/functions/delete-account/index.ts; ios/NexusKit/Sources/NexusKit/GoTrueAccountService.swift; git log (3127afd).
 
 Не проверял: файлы LICENSE в namazso/PawnIOLib и PawnIO.Modules напрямую (лицензию беру из записей в репозитории, это задача NP-4); схему nexuspc:// в Info.plist; Strings.ru.resx построчно.
+## Решения владельца 2026-12-02 (все по рекомендации)
+NP: кнопка «Проверить снова» — да; PawnIO-2.2.0-src убрать из новых выпусков исходников (v1/v2 не трогать); старые установщики в GitHub Releases не публиковались — ничего не удалять.
+G: ASWebAuthenticationSession + PKCE без SDK; автосвязывание Google с существующим e-mail — принять; scopes только openid email (в privacy без имени/фото).
