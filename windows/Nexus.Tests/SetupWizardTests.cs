@@ -150,7 +150,7 @@ public sealed class SetupWizardTests
         Assert.Contains("Окончательные условия лицензии будут опубликованы до выпуска.", text, StringComparison.Ordinal);
         Assert.Contains("«как есть», без гарантий", text, StringComparison.Ordinal);
         Assert.Contains("final license terms will be published before release", text, StringComparison.Ordinal);
-        foreach (var component in new[] { "OpenRGB 1.1", "PawnIOLib.dll", "aef64eb", "PawnIO.Modules 0.2.11", "LGPL-2.1",
+        foreach (var component in new[] { "OpenRGB 1.1", "PawnIOLib.dll", "aef64eb", "PawnIO.Modules 0.2.11", "LGPL-2.1-or-later", "include/pawnio.inc: 0BSD",
                      "LibreHardwareMonitorLib 0.9.6", "HidSharp", "GPL-2.0", "MPL-2.0",
                      "The PawnIO driver is not included; install it from https://pawnio.eu",
                      "Драйвер PawnIO не входит в состав; установите его с https://pawnio.eu" })
@@ -171,7 +171,7 @@ public sealed class SetupWizardTests
         foreach (var item in new[] { "OpenRGB.exe 1.1", "GPL-2.0", "Qt 6.8.3", "Qt6Core5Compat", "qmodernwindowsstyle", "LGPL-3.0", "GPL-3.0",
                      "libusb-1.0.dll 1.0.27", "LGPL-2.1", "hidapi-hotplug.dll", "PawnIOLib.dll", "SmbusIntelSkylakeIMC", "SmbusPIIX4",
                      "dxcompiler.dll", "NCSA/MIT", "dxil.dll",
-                     "PawnIOLib.dll (namazso/PawnIOLib, commit aef64eb) - LGPL-2.1", "PawnIO.Modules 0.2.11",
+                     "PawnIOLib.dll (namazso/PawnIOLib, commit aef64eb) - LGPL-2.1-or-later", "PawnIO.Modules 0.2.11", "include/pawnio.inc: 0BSD",
                      "PawnIO driver is not included; install it from https://pawnio.eu",
                      "https://narek814.github.io/nexus-pc/downloads/third-party-sources/" })
         {

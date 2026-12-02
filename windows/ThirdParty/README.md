@@ -24,8 +24,8 @@ pawnio.eu. A PawnIO installed earlier (also by Nexus PC 0.3.0–0.3.2) stays ins
 **Contents of the OpenRGB archive** (26 files, shipped unmodified): OpenRGB.exe (GPL-2.0); Qt 6.8.3 —
 Qt6Core, Qt6Gui, Qt6Widgets, Qt6OpenGL, Qt6Core5Compat and plugins qwindows, qmodernwindowsstyle, qgif, qico,
 qjpeg (LGPL-3.0); libusb-1.0.dll 1.0.27 (LGPL-2.1), hidapi-hotplug.dll; PawnIOLib.dll (namazso/PawnIOLib,
-commit aef64eb) - LGPL-2.1; PawnIO modules LpcIO, LedsValve, SmbusI801, SmbusIntelSkylakeIMC, SmbusNCT6793,
-SmbusPIIX4 (*.bin, PawnIO.Modules 0.2.11, LGPL-2.1);
+commit aef64eb) - LGPL-2.1-or-later; PawnIO modules LpcIO, LedsValve, SmbusI801, SmbusIntelSkylakeIMC, SmbusNCT6793,
+SmbusPIIX4 (*.bin, PawnIO.Modules 0.2.11, LGPL-2.1-or-later (include/pawnio.inc: 0BSD));
 dxcompiler.dll (NCSA/MIT) and dxil.dll (Microsoft license) from the DirectX Shader Compiler.
 
 **Source copies** of these components (OpenRGB, Qt, PawnIOLib aef64eb, PawnIO.Modules 0.2.11) are kept in
