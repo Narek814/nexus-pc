@@ -216,6 +216,18 @@ final class PurchaseCoordinatorTests: XCTestCase {
         XCTAssertEqual(outcome, .failed(.accountMismatch))
     }
 
+    func testRestorePrefersProOverFailure() async {
+        let (store, verifier, log, coordinator) = make()
+        store.entitlements = [.verified(store.transaction(40)), .verified(store.transaction(41, product: .yearly))]
+        await verifier.set(40, .failure(.offline))
+        await verifier.set(41, .success(pro))
+        let outcome = await coordinator.restore()
+        XCTAssertEqual(outcome, .entitlement(pro))
+        let events = await log.events
+        XCTAssertFalse(events.contains("finish:40"), "a failed verify is not finished")
+        XCTAssertTrue(events.contains("finish:41"))
+    }
+
     func testRestoreNothing() async {
         let (_, _, _, coordinator) = make()
         let outcome = await coordinator.restore()

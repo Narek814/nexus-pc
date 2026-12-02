@@ -517,6 +517,49 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
         wipeLocal() // account data only: pairings, the Secure Enclave key and the PC cache are not touched
     }
 
+    /// The Apple authorization code is one-time: it lives only in this call and is never stored or logged.
+    public func deleteAppleAccount(identityToken: Data, nonce: String,
+                                   authorizationCode: String) async throws -> DeleteAccountResult {
+        _ = try await validSession() // no session → .authRequired, nothing is sent
+        guard let idToken = String(data: identityToken, encoding: .utf8), !authorizationCode.isEmpty else {
+            throw AccountError.appleFailed
+        }
+        let fresh: AccountSession
+        do {
+            let (data, _) = try await send(.post, auth: "token", query: [URLQueryItem(name: "grant_type", value: "id_token")],
+                                           body: ["provider": "apple", "id_token": idToken, "nonce": nonce])
+            guard let parsed = try decode(TokenResponse.self, data).session(now: now()) else { throw AccountError.internal }
+            fresh = parsed
+        } catch {
+            switch Self.accountError(for: error, userCall: false) {
+            case .offline: throw AccountError.offline
+            case let .rateLimited(retryAfter): throw AccountError.rateLimited(retryAfter: retryAfter)
+            default: throw AccountError.appleFailed // nothing deleted
+            }
+        }
+        // Straight to deletion: no other request between the Apple re-sign-in and delete-account (freshness 300 s).
+        let data: Data
+        do {
+            data = try await postFunction("delete-account", body: ["apple_authorization_code": authorizationCode],
+                                          token: fresh.accessToken)
+        } catch {
+            await endFreshSession(fresh)
+            let mapped = Self.accountError(for: error, userCall: true)
+            switch mapped {
+            case .authRequired:
+                // As in the password path: a 401 on a just-issued token means the stored one is dead too.
+                wipeLocal()
+                throw mapped
+            case .reauthRequired, .appleCodeRequired, .appleCodeInvalid, .rateLimited, .internal, .badRequest, .offline:
+                throw mapped // nothing deleted; the stored session stays
+            default:
+                throw AccountError.internal
+            }
+        }
+        wipeLocal() // account data only: pairings, the Secure Enclave key and the PC cache are not touched
+        return DeleteAccountResult.parse(data)
+    }
+
     /// Ends a session made only for a check (never stored). Failures are ignored.
     private func endFreshSession(_ session: AccountSession) async {
         _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "local")],
@@ -578,6 +621,8 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
         case "reauth.required": return .reauthRequired
         case "appstore.account_mismatch": return .appStoreAccountMismatch
         case "appstore.unavailable": return .appStoreUnavailable
+        case "apple.code_required": return .appleCodeRequired
+        case "apple.code_invalid": return .appleCodeInvalid
         case "rate.limited":
             let fromBody: Int? = (object?["retryAfter"] as? NSNumber).flatMap { number in
                 CFGetTypeID(number) == CFBooleanGetTypeID() ? nil : max(0, min(number.intValue, 3600))

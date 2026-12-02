@@ -125,7 +125,12 @@ final class AccountModel {
     private(set) var totpEnabledJustNow = false
 
     // MARK: A9 Delete account
-    enum DeleteStep: Equatable { case overview, reauth }
+    /// `.done`: deleted, with notices to read (Apple access not revoked, subscription still active).
+    enum DeleteStep: Equatable { case overview, reauth, done }
+    /// 200 answer of the last successful deletion (notices only; no secrets).
+    private(set) var deleteResult: DeleteAccountResult?
+    /// Nonce for the Apple re-sign-in of A9 (memory only).
+    private var appleDeleteNonce: AppleSignInNonce?
     private(set) var deleteStep: DeleteStep = .overview
     var deletePassword = ""
     var deleteTotpCode = ""
@@ -741,6 +746,8 @@ final class AccountModel {
         deleteTotpCode = ""
         deleteNeedsTotp = false
         accountDeleted = false
+        deleteResult = nil
+        appleDeleteNonce = nil
         clearDeleteErrors()
     }
 
@@ -839,6 +846,116 @@ final class AccountModel {
         default:
             deleteError = Self.message(for: error)
         }
+    }
+
+    // MARK: A9 for Sign in with Apple accounts (E7-5)
+
+    /// Before deletion, by the entitlement: Pro from the server or a local App Store subscription. Deleting the
+    /// account does not cancel an App Store subscription.
+    var deleteShowsSubscriptionWarning: Bool { snapshot?.plan == .pro || hasLocalProHint }
+
+    var canStartAppleDelete: Bool {
+        isAppleUser && !isDeleting && !isRateLimited && !isOffline
+    }
+
+    /// After deletion the screen stays open only to show notices (`.done`).
+    var deleteHasNotices: Bool {
+        guard let result = deleteResult else { return false }
+        return result.appleRevokeFailed || result.subscriptionActive
+    }
+
+    /// Re-sign-in with Apple for deletion: a new nonce every time; only the hash goes to Apple.
+    func prepareAppleDeleteRequest(_ request: ASAuthorizationAppleIDRequest) {
+        clearDeleteErrors()
+        let nonce = AppleSignInNonce.random()
+        appleDeleteNonce = nonce
+        request.requestedScopes = []
+        request.nonce = nonce.hashed
+    }
+
+    /// The Apple authorization code lives only inside this call: it is sent once and never stored or logged.
+    func completeAppleDelete(_ result: Result<ASAuthorization, Error>) async {
+        let nonce = appleDeleteNonce
+        appleDeleteNonce = nil
+        switch result {
+        case let .failure(error):
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled { return }
+            applyAppleDelete(.from(.failure(.appleFailed)))
+        case let .success(authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let token = credential.identityToken,
+                  let codeData = credential.authorizationCode,
+                  let code = String(data: codeData, encoding: .utf8),
+                  let nonce else {
+                applyAppleDelete(.from(.failure(.appleFailed)))
+                return
+            }
+            isDeleting = true
+            defer { isDeleting = false }
+            let outcome: AppleDeleteOutcome
+            do {
+                let value = try await service.deleteAppleAccount(identityToken: token, nonce: nonce.raw,
+                                                                 authorizationCode: code)
+                outcome = .from(.success(value))
+            } catch {
+                outcome = .from(.failure(error as? AccountError ?? .internal))
+            }
+            applyAppleDelete(outcome)
+        }
+    }
+
+    private func applyAppleDelete(_ outcome: AppleDeleteOutcome) {
+        clearDeleteErrors()
+        switch outcome {
+        case let .deleted(result):
+            deleteResult = result
+            finishDeletion()
+        case .signInAgain(.notFresh):
+            deleteError = "account.delete.apple.reauthRequired"
+        case .signInAgain(.codeRejected):
+            deleteError = "account.delete.apple.codeInvalid"
+        case .cancelled:
+            break
+        case .offline:
+            deleteError = "account.offline"
+        case let .rateLimited(retryAfter):
+            deleteError = "error.rateLimited"
+            applyRateLimit(AccountError.rateLimited(retryAfter: retryAfter))
+        case .failed:
+            deleteError = "account.delete.failed"
+        case .signedOut:
+            deleteError = "account.error.authRequired"
+            clearAccountState()
+        }
+    }
+
+    /// Same path as sign-out; pairings with PCs are not touched. With notices the screen shows `.done` first:
+    /// the local account state is cleared on "Done" or when A9 closes (`acknowledgeDeletion`), otherwise the
+    /// A9 link would vanish with the snapshot and close the screen before the notices are read. The service has
+    /// already wiped the stored session either way.
+    private func finishDeletion() {
+        accountDeleted = true
+        AccessibilityNotification.Announcement(String(localized: "account.delete.done")).post()
+        if deleteHasNotices {
+            deleteStep = .done
+        } else {
+            clearDeletedAccount()
+            deleteStep = .reauth
+        }
+    }
+
+    /// Leaving the `.done` step: the deleted account disappears from the app.
+    func acknowledgeDeletion() {
+        guard deleteStep == .done else { return }
+        clearDeletedAccount()
+        beginDelete()
+    }
+
+    private func clearDeletedAccount() {
+        clearAccountState()
+        events.forget()
+        snapshot = nil
+        hasLoaded = true
     }
 
     private func clearDeleteErrors() {
@@ -997,6 +1114,7 @@ final class AccountModel {
         case .reauthRequired: return "account.error.reauthRequired"
         case .appStoreAccountMismatch: return "pro.purchase.mismatch"
         case .appStoreUnavailable: return "pro.purchase.storeUnavailable"
+        case .appleCodeRequired, .appleCodeInvalid: return "account.delete.apple.codeInvalid"
         }
     }
 
