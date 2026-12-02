@@ -1,10 +1,11 @@
 # Source copies published on the site under downloads/third-party-sources/src/ (pages.yml, job "site").
 # Format: <sha256> <file> <URL of the GitHub Release asset>. "PENDING" = not filled yet: pages.yml fails.
 # Fill from the Step Summary of .github/workflows/third-party-sources.yml (docs/RELEASE_CHECKLIST.md).
-# The OpenRGB hash is the pinned hash of the Codeberg archive (the release asset is the same file). Release third-party-sources-v2, PawnIO.Modules 0.2.11 (OpenRGB commit e2d0bee). v1 and v2 gave identical hashes.
-8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107 OpenRGB-release_1.1.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v2/OpenRGB-release_1.1.tar.gz
-56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80 qtbase-everywhere-src-6.8.3.tar.xz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v2/qtbase-everywhere-src-6.8.3.tar.xz
-54b9c84bff34b423dd8c472862ce1009753ff505e418b4ef33907416da16b82e qt5compat-everywhere-src-6.8.3.tar.xz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v2/qt5compat-everywhere-src-6.8.3.tar.xz
-8799a0ddaba27efb6163109c42977538a148e69977d0bc3351d6f9bbacedb03b PawnIO-2.2.0-src.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v2/PawnIO-2.2.0-src.tar.gz
-57bb6f6de3ba2769d3239e53b6ed24a75b1cdcd884da26a9cfdc1c073b5506a1 PawnIO.Modules-0.2.11-src.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v2/PawnIO.Modules-0.2.11-src.tar.gz
-7ed672259cc58adc2f1e63afb36dff218f670ec1879e57db8451d862807b4d8b sbom.spdx.json https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v2/sbom.spdx.json
+# The OpenRGB hash is the pinned hash of the Codeberg archive (the release asset is the same file). Release third-party-sources-v3 (run 46877035086): PawnIOLib commit aef64eb8810d93791dd24d8c318db2e3b119b264, PawnIO.Modules 0.2.11. OpenRGB, Qt and PawnIO.Modules hashes are identical to v2.
+# The PawnIO driver is not shipped since 0.3.3: PawnIO-2.2.0-src is only in releases v1/v2 (kept unchanged).
+8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107 OpenRGB-release_1.1.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v3/OpenRGB-release_1.1.tar.gz
+56001b905601bb9023d399f3ba780d7fa940f3e4861e496a7c490331f49e0b80 qtbase-everywhere-src-6.8.3.tar.xz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v3/qtbase-everywhere-src-6.8.3.tar.xz
+54b9c84bff34b423dd8c472862ce1009753ff505e418b4ef33907416da16b82e qt5compat-everywhere-src-6.8.3.tar.xz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v3/qt5compat-everywhere-src-6.8.3.tar.xz
+491e6b309da580da4e96401035c70c3bab269c35608d0164770f1bd5113634d4 PawnIOLib-aef64eb-src.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v3/PawnIOLib-aef64eb-src.tar.gz
+57bb6f6de3ba2769d3239e53b6ed24a75b1cdcd884da26a9cfdc1c073b5506a1 PawnIO.Modules-0.2.11-src.tar.gz https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v3/PawnIO.Modules-0.2.11-src.tar.gz
+946e70c606b43bba0c090095bc73007856a2f0f157ef08b8787fe11106d43ddc sbom.spdx.json https://github.com/Narek814/nexus-pc/releases/download/third-party-sources-v3/sbom.spdx.json
