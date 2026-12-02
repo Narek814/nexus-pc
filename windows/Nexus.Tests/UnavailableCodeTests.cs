@@ -18,7 +18,7 @@ public sealed class UnavailableCodeTests
         { nameof(MetricsReasons.MemoryQueryFailed), UnavailableCodes.OsQueryFailed, "GlobalMemoryStatusEx не ответил." },
         { nameof(MetricsReasons.WindowsOnly), UnavailableCodes.PlatformUnsupported, "Доступно только на Windows." },
         { nameof(MetricsReasons.SensorDriverMissing), UnavailableCodes.SensorDriverMissing,
-          "Нет значения от датчика процессора: нужен драйвер PawnIO (ставится вместе с OpenRGB или с pawnio.eu), затем перезапустите ПК." },
+          "Нет значения от датчика процессора: нужен драйвер PawnIO с pawnio.eu, затем перезапустите ПК." },
         { nameof(MetricsReasons.SensorReadFailed), UnavailableCodes.SensorReadFailed, "Ошибка чтения датчиков процессора: boom" },
         { nameof(MetricsReasons.SensorOpenFailed), UnavailableCodes.SensorReadFailed, "Не удалось открыть датчики процессора: boom" },
         { nameof(NvmlLocation.MissingReason), UnavailableCodes.GpuDriverMissing, NvmlLocation.Missing },

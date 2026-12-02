@@ -158,7 +158,7 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
         start.ArgumentList.Add("4");
         start.ArgumentList.Add("127.0.0.1");
         using var process = Process.Start(start)!;
-        Assert.True(PawnIoPolicy.SameImage(Authenticode.ImagePath(process.SafeHandle), exe), Authenticode.ImagePath(process.SafeHandle));
+        Assert.True(SameImage(Authenticode.ImagePath(process.SafeHandle), exe), Authenticode.ImagePath(process.SafeHandle));
         AssertLocked(exe);
         Assert.False(process.HasExited);
         process.StandardOutput.ReadToEnd();
@@ -195,9 +195,9 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
             Assert.Contains("Microsoft", result.LeafSubject!, StringComparison.Ordinal);
             output.WriteLine($"{result.LeafSubject} {result.LeafSha256}");
             var strict = Authenticode.Verify(file.SafeFileHandle, signed, checkRevocation: true);
-            Assert.True(strict.Code is 0 or PawnIoPolicy.CryptERevocationOffline or PawnIoPolicy.CryptENoRevocationCheck, $"0x{strict.Code:X8}");
+            Assert.True(strict.Code is 0 or CryptERevocationOffline or CryptENoRevocationCheck, $"0x{strict.Code:X8}");
         }
-        var unsigned = typeof(PawnIoPolicy).Assembly.Location; // our own build: not signed
+        var unsigned = typeof(SetupPlan).Assembly.Location; // our own build: not signed
         using (var file = new FileStream(unsigned, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             var result = Authenticode.Verify(file.SafeFileHandle, unsigned, checkRevocation: false);
@@ -206,30 +206,18 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
         }
     }
 
-    [Fact]
-    public void Runner_starts_only_the_pinned_signed_file()
+    private const int CryptERevocationOffline = unchecked((int)0x80092013);
+    private const int CryptENoRevocationCheck = unchecked((int)0x80092012);
+
+    /// <summary>QueryFullProcessImageName result vs. the expected path (the \\?\ prefix and case do not matter).</summary>
+    private static bool SameImage(string? actual, string expected)
     {
-        if (!Windows() || !OperatingSystem.IsWindows())
+        if (actual is null)
         {
-            return;
+            return false;
         }
-        // createdump.exe of the running .NET: an embedded-signed Microsoft executable standing in for PawnIO_setup.exe.
-        var source = Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "createdump.exe");
-        Assert.True(File.Exists(source), "createdump.exe expected next to the .NET runtime: " + source);
-        var exe = Path.Combine(TempFolder(), "stand-in.exe");
-        File.Copy(source, exe);
-        using var hold = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var fileSha = Convert.ToHexStringLower(SHA256.HashData(hold));
-        var leaf = Authenticode.Verify(hold.SafeFileHandle, exe, checkRevocation: false).LeafSha256!;
-        var pin = new PawnIoPin(fileSha, leaf, "test");
-
-        var ran = PawnIoRunner.Run(hold, exe, pin, ["--help"], TextWriter.Null, TimeSpan.FromMinutes(1));
-        Assert.True(ran.Started, ran.Reason);
-        Assert.NotNull(ran.Exit);
-
-        Assert.False(PawnIoRunner.Run(hold, exe, pin with { FileSha256 = leaf }, ["--help"], TextWriter.Null, TimeSpan.FromMinutes(1)).Started);
-        Assert.False(PawnIoRunner.Run(hold, exe, pin with { LeafCertSha256 = fileSha }, ["--help"], TextWriter.Null, TimeSpan.FromMinutes(1)).Started);
-        Assert.False(PawnIoRunner.Run(hold, exe, new PawnIoPin("", "", ""), ["--help"], TextWriter.Null, TimeSpan.FromMinutes(1)).Started);
+        static string Plain(string p) => p.StartsWith(@"\\?\", StringComparison.Ordinal) ? p[4..] : p;
+        return string.Equals(Plain(actual), Plain(expected), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -242,7 +230,7 @@ public sealed class SetupT5WindowsTests(ITestOutputHelper output) : IDisposable
         var exe = Path.Combine(TempFolder(), "suspended-ping.exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), exe);
         using var process = GuardedProcess.StartSuspended(exe, ["-n", "30", "127.0.0.1"], Path.GetDirectoryName(exe)!);
-        Assert.True(PawnIoPolicy.SameImage(Authenticode.ImagePath(process.Process), exe));
+        Assert.True(SameImage(Authenticode.ImagePath(process.Process), exe));
         Assert.Null(process.WaitForExit(TimeSpan.FromSeconds(2))); // suspended: does not end by itself
         process.Terminate(77);
         Assert.Equal(77, process.WaitForExit(TimeSpan.FromSeconds(10)));

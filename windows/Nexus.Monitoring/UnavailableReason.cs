@@ -38,7 +38,7 @@ public static class MetricsReasons
     public static readonly UnavailableReason WindowsOnly = new(UnavailableCodes.PlatformUnsupported, "Доступно только на Windows.");
 
     public static readonly UnavailableReason SensorDriverMissing = new(UnavailableCodes.SensorDriverMissing,
-        "Нет значения от датчика процессора: нужен драйвер PawnIO (ставится вместе с OpenRGB или с pawnio.eu), затем перезапустите ПК.");
+        "Нет значения от датчика процессора: нужен драйвер PawnIO с pawnio.eu, затем перезапустите ПК.");
 
     public static UnavailableReason SensorOpenFailed(string message) =>
         new(UnavailableCodes.SensorReadFailed, "Не удалось открыть датчики процессора: " + message);

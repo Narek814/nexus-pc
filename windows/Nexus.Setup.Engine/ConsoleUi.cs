@@ -79,6 +79,11 @@ internal sealed class ConsoleUi(bool quiet, TextReader input, TextWriter output)
 
     public void Fail(SetupFailure failure, string logDetail) => output.WriteLine(logDetail);
 
+    public void PawnIoChecked(bool installed)
+    {
+        // The engine already printed the "install PawnIO from pawnio.eu" text through Info when it is missing.
+    }
+
     public IReadOnlyList<NetworkInfo> ChooseNetworksToMakePrivate(IReadOnlyList<NetworkInfo> networks)
     {
         var chosen = new List<NetworkInfo>();

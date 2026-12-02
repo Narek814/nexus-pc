@@ -4,7 +4,7 @@
     No installer framework: plain .NET plus Windows' own sc.exe / netsh / PowerShell (absolute System32 paths).
     The Agent and Tray builds are embedded as payload.zip by CI (.github/workflows/ci.yml, job "installer").
     The installer logic is in Nexus.Setup.Engine (tested on Linux, also the console interface ConsoleUi); this exe holds
-    the windows (wizard, removal), payload.zip and the PawnIO pins (read from this assembly by the engine).
+    the windows (wizard, removal) and payload.zip. The PawnIO driver is not shipped: the user installs it from pawnio.eu.
     WinExe: no console window of its own; the quiet and datadir modes write to the console they were started from.
   -->
   <PropertyGroup>
@@ -26,13 +26,6 @@
     <!-- T5 section 6: no DOTNET_STARTUP_HOOKS code runs inside the elevated installer. -->
     <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
-  <!-- T5 section 4: the one accepted PawnIO_setup.exe, pinned by CI (-p:PawnIoSha256=… -p:PawnIoLeafCertSha256=… -p:PawnIoVersion=…).
-       Empty in a developer build: then PawnIO is not installed (the rest of the installation goes on with a warning). -->
-  <ItemGroup>
-    <AssemblyMetadata Include="PawnIoSha256" Value="$(PawnIoSha256)" />
-    <AssemblyMetadata Include="PawnIoLeafCertSha256" Value="$(PawnIoLeafCertSha256)" />
-    <AssemblyMetadata Include="PawnIoVersion" Value="$(PawnIoVersion)" />
-  </ItemGroup>
   <ItemGroup Condition="Exists('payload.zip')">
     <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" />
   </ItemGroup>

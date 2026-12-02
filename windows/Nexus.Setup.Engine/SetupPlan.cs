@@ -153,11 +153,9 @@ internal static partial class SetupPlan
         "(это ссылка на другое место или её могут изменить обычные пользователи). Так бывает, если папку Program Files перенесли " +
         "на другой диск ссылкой или вручную меняли её разрешения. Верните стандартные настройки папки и запустите установщик ещё раз.";
 
-    public const string PawnIoNotVerifiedText =
-        "не установлен: файл драйвера не прошёл проверку подлинности; температура процессора и подсветка платы будут недоступны — ";
-
-    public const string PawnIoRevocationUnknownText =
-        "подпись проверена, но без интернета не удалось узнать, не отозван ли сертификат издателя — ";
+    public const string PawnIoMissingText =
+        "Драйвер PawnIO не найден. Без него недоступны температура и частота процессора и подсветка модулей памяти и некоторых " +
+        "материнских плат; остальное работает. PawnIO — отдельная программа другого автора: установите её с https://pawnio.eu.";
 
     /// <summary>The installer's own words for the two refusals of the shared lock (busy, unavailable).</summary>
     public static string LockRefusalText(string coreText) =>
@@ -276,12 +274,22 @@ internal static partial class SetupPlan
 
     public static string OpenRgbExe(string root) => Path.Combine(root, "OpenRGB", "OpenRGB.exe");
 
-    /// <summary>PawnIO's own installer, shipped unmodified ("This installer can be redistributed unmodified").</summary>
-    public const string PawnIoSetup = "PawnIO/PawnIO_setup.exe";
-
+    /// <summary>Written by PawnIO's own installer; the only thing Nexus PC reads about the driver (HKLM, read only).</summary>
     public const string PawnIoUninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO";
 
-    public static Command InstallPawnIo(string unpackedSetup) => new(unpackedSetup, ["-install", "-silent"]);
+    /// <summary>The driver is not shipped (its official build may not be redistributed with OpenRGB); the user installs it from here.</summary>
+    public const string PawnIoDownloadUrl = "https://pawnio.eu";
+
+    /// <summary>True when PawnIO's uninstall key exists. Only reads HKLM; never starts a process.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static bool IsPawnIoInstalled() => IsPawnIoInstalled(key =>
+    {
+        using var opened = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key, writable: false);
+        return opened is not null;
+    });
+
+    /// <summary>Same check with the registry read injected (tests): <paramref name="hklmKeyExists"/> gets the HKLM subkey path.</summary>
+    public static bool IsPawnIoInstalled(Func<string, bool> hklmKeyExists) => hklmKeyExists(PawnIoUninstallKey);
 
     /// <summary>
     /// Files of a standalone OpenRGB's settings (%APPDATA%\OpenRGB) to carry over to the copy Nexus PC runs:
@@ -336,7 +344,7 @@ internal static partial class SetupPlan
         {
             return "Повреждённый установщик: нет Nexus.Agent.exe или Nexus.Tray.exe.";
         }
-        if (names.Any(n => !Parts.Any(p => n.StartsWith(p + "/", StringComparison.Ordinal)) && n != "version.txt" && n != PawnIoSetup && n != PayloadManifest.FileName))
+        if (names.Any(n => !Parts.Any(p => n.StartsWith(p + "/", StringComparison.Ordinal)) && n != "version.txt" && n != PayloadManifest.FileName))
         {
             return "Повреждённый установщик: лишние файлы.";
         }
