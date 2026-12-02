@@ -40,7 +40,9 @@ FOOTER_PAGES = [("terms", "footerTerms"), ("privacy", "footerPrivacy"), ("securi
 
 REQUIRED = ["VERSION", "SIZE_MB", "SHA256", "DOWNLOAD_PATH", "RELEASE_DATE",
             "THIRD_PARTY_SOURCES_PATH", "YEAR"]
-OPTIONAL = ["CONTACT_EMAIL"]
+OPTIONAL = ["CONTACT_EMAIL", "DOWNLOADS_PAUSED"]
+# Not required while downloads are paused (DOWNLOADS_PAUSED = "true").
+PAUSE_OPTIONAL = ("SIZE_MB", "SHA256", "DOWNLOAD_PATH")
 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "object-src 'none'; base-uri 'self'; form-action 'none'")
@@ -56,17 +58,27 @@ class BuildError(Exception):
 
 def validate_config(cfg: dict) -> dict:
     out = {}
+    paused = str(cfg.get("DOWNLOADS_PAUSED", "") or "").strip().lower()
+    if paused not in ("", "true", "false"):
+        raise BuildError('DOWNLOADS_PAUSED must be "true" or empty')
+    paused = paused == "true"
     for key in REQUIRED:
-        val = str(cfg.get(key, "")).strip()
+        val = str(cfg.get(key, "") or "").strip()
+        if paused and key in PAUSE_OPTIONAL:
+            out[key] = ""  # never rendered while paused
+            continue
         if not val:
             raise BuildError(f"required placeholder {{{key}}} is empty or missing in config")
         out[key] = val
     out["CONTACT_EMAIL"] = str(cfg.get("CONTACT_EMAIL", "") or "").strip()
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", out["SHA256"]):
+    out["DOWNLOADS_PAUSED"] = "true" if paused else ""
+    if not paused and not re.fullmatch(r"[0-9a-fA-F]{64}", out["SHA256"]):
         raise BuildError("SHA256 must be 64 hex characters")
     out["SHA256"] = out["SHA256"].upper()
     for key in ("DOWNLOAD_PATH", "THIRD_PARTY_SOURCES_PATH"):
         p = out[key]
+        if not p:
+            continue
         if "://" in p or p.startswith(("/", "\\")) or ".." in p.split("/") or "\\" in p:
             raise BuildError(f"{key} must be a relative path from the site root, e.g. downloads/file.exe")
     if out["CONTACT_EMAIL"] and not re.fullmatch(r"[^@\s<>\"']+@[^@\s<>\"']+\.[^@\s<>\"']+", out["CONTACT_EMAIL"]):
@@ -246,6 +258,13 @@ def features_note(t: dict) -> str:
 def pricing_section(t: dict, root: str, values: dict) -> str:
     """Free / Pro plan cards (spec §4.11). No purchase on the site."""
     dl = root + esc(values["DOWNLOAD_PATH"])
+    if values["DOWNLOADS_PAUSED"]:
+        free_cta = pro_cta = f'<p class="download-paused">{esc(t["downloadPaused"])}</p>'
+    else:
+        free_cta = (f'<a class="btn-plan" href="{dl}" download aria-label="{esc(t["prFreeCtaA11y"])}">'
+                    f'{esc(t["prFreeCta"])}</a>')
+        pro_cta = (f'<a class="btn-primary btn-plan-pro" href="{dl}" download aria-label="{esc(t["prProCtaA11y"])}">'
+                   f'{esc(t["prProCta"])}</a>')
 
     def items(keys, first_strong=False):
         out = ""
@@ -268,7 +287,7 @@ def pricing_section(t: dict, root: str, values: dict) -> str:
 <p class="plan-tagline">{esc(t["prFreeTagline"])}</p>
 <p class="plan-price"><span class="price">{esc(t["prFreePrice"])}</span></p>
 <p class="plan-sub">{esc(t["prFreePriceNote"])}</p>
-<div class="plan-cta"><a class="btn-plan" href="{dl}" download aria-label="{esc(t["prFreeCtaA11y"])}">{esc(t["prFreeCta"])}</a></div>
+<div class="plan-cta">{free_cta}</div>
 <ul class="plan-list" aria-label="{esc(t["prFreeListLabel"])}">{free}</ul>
 </article></li>
 <li><article class="plan plan-pro" aria-labelledby="plan-pro">
@@ -277,7 +296,7 @@ def pricing_section(t: dict, root: str, values: dict) -> str:
 <p class="plan-tagline">{esc(t["prProTagline"])}</p>
 <p class="plan-price"><span class="sr-only">{esc(t["prProPriceA11y"])}</span><span aria-hidden="true"><span class="price">{esc(t["prProPrice"])}</span> <span class="per">{esc(t["prProPer"])}</span></span></p>
 <p class="plan-sub" aria-hidden="true">{esc(t["prProYearly"])}</p>
-<div class="plan-cta"><a class="btn-primary btn-plan-pro" href="{dl}" download aria-label="{esc(t["prProCtaA11y"])}">{esc(t["prProCta"])}</a>
+<div class="plan-cta">{pro_cta}
 <p class="plan-note">{esc(t["prProNote"])}</p></div>
 <ul class="plan-list" aria-label="{esc(t["prProListLabel"])}">{pro}</ul>
 </article></li>
@@ -303,18 +322,21 @@ def home_page(t: dict, lang: str, values: dict) -> str:
     steps = ""
     for n, note in ((1, None), (2, "step2Note"), (3, "step3Note")):
         note_html = ""
+        step_key = "downloadPaused" if n == 1 and values["DOWNLOADS_PAUSED"] else f"step{n}Text"
         if note == "step2Note":
             note_html = f'<p class="note"><a href="#faq-smartscreen">{esc(t[note])}</a></p>'
         elif note:
             note_html = f'<p class="note badge-soon">{esc(t[note])}</p>'
         steps += (f'<li class="card step"><span class="step-num" aria-hidden="true">{n}</span>'
-                  f'<h3>{esc(t[f"step{n}Title"])}</h3><p>{esc(t[f"step{n}Text"])}</p>{note_html}</li>')
+                  f'<h3>{esc(t[f"step{n}Title"])}</h3><p>{esc(t[step_key])}</p>{note_html}</li>')
     reqs = "".join(f'<tr><th scope="row">{esc(t[k + "Label"])}</th><td>{esc(t[k + "Value"])}</td></tr>'
                    for k in ("reqPc", "reqIphone", "reqNet", "reqHw"))
     faq_ids = [("smartscreen", "faqSmartScreen"), ("verify", "faqVerify"), ("free", "faqFree"),
                ("internet", "faqInternet"), ("away", "faqAway"), ("iphone", "faqIphone"),
                ("installs", "faqInstalls"), ("update", "faqUpdate"), ("uninstall", "faqUninstall")]
     faq = ""
+    if values["DOWNLOADS_PAUSED"]:
+        faq_ids = [x for x in faq_ids if x[0] != "verify"]
     for fid, k in faq_ids:
         answer = rich(t[k + "A"])
         if fid == "installs":
@@ -326,13 +348,15 @@ def home_page(t: dict, lang: str, values: dict) -> str:
                 answer = answer.replace("Third-party licenses", f'<a href="{href}">Third-party licenses</a>', 1)
         faq += (f'<details class="faq" id="faq-{fid}"><summary><h3>{esc(t[k + "Q"])}</h3></summary>'
                 f'<div class="faq-a"><p>{answer}</p></div></details>')
+    paused_card = (f'<div class="download-card">\n<p class="download-paused" role="status">{esc(t["downloadPaused"])}</p>\n'
+                   f'<p class="not-windows">{esc(t["heroNotWindows"])}</p>\n</div>\n')
     return head(t, lang, "", t["siteTitle"], t["metaDescription"], root) + "<body>\n" + header(t, lang, "") + f"""<main id="content" tabindex="-1">
 <section class="hero" id="download" aria-labelledby="hero-title">
 <div class="wrap hero-inner">
 <img class="hero-logo" src="{root}assets/logo.png" width="96" height="96" alt="">
 <h1 id="hero-title">{esc(t["heroTitle"])}</h1>
 <p class="lead">{esc(t["heroSubtitle"])}</p>
-<div class="download-card">
+""" + (paused_card if values["DOWNLOADS_PAUSED"] else f"""<div class="download-card">
 <a class="btn-primary" href="{root}{esc(values["DOWNLOAD_PATH"])}" download aria-label="{v("downloadButtonA11y")}">{icon("download")}<span>{esc(t["downloadButton"])}</span></a>
 <p class="meta">{v("downloadMeta")}</p>
 <p class="not-windows">{esc(t["heroNotWindows"])}</p>
@@ -346,7 +370,7 @@ def home_page(t: dict, lang: str, values: dict) -> str:
 <p class="sr-status" id="copy-status" aria-live="polite"></p>
 </div>
 </div>
-<div class="soon">
+""") + f"""<div class="soon">
 <p class="soon-title">{esc(t["appStoreTitle"])}</p>
 <p class="soon-text">{esc(t["appStoreSoon"])}</p>
 </div>
@@ -511,6 +535,8 @@ def doc_page(t: dict, lang: str, values: dict, slug: str) -> str:
         for k in ps:
             if k == "@contact":
                 k = "docContactP" if values["CONTACT_EMAIL"] else "docContactPending"
+            if k == "supDownloadP" and values["DOWNLOADS_PAUSED"]:
+                k = "downloadPaused"
             parts.append(f'<p>{linkify(t[k], me, lang, values)}</p>')
     body = ('<main id="content" tabindex="-1">\n<div class="wrap prose">\n'
             + "\n".join(parts) + "\n</div>\n</main>\n")
@@ -625,7 +651,9 @@ class LinkCollector(HTMLParser):
 
 def check_output(out: Path, values: dict, artifacts: Path | None) -> list[str]:
     errors, warnings = [], []
-    release_files = {values["DOWNLOAD_PATH"], values["THIRD_PARTY_SOURCES_PATH"]}
+    release_files = {values["THIRD_PARTY_SOURCES_PATH"]}
+    if not values.get("DOWNLOADS_PAUSED"):
+        release_files.add(values["DOWNLOAD_PATH"])
     pages = sorted(out.rglob("*.html"))
     parsed = {}
     for p in pages:

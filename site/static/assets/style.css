@@ -145,6 +145,7 @@ section:last-child { padding-bottom: var(--section); }
 .plan-price .price { font-size: 2.5rem; font-weight: 700; color: var(--text-primary); }
 .plan-price .per { font-size: 1rem; color: var(--text-secondary); }
 .plan-sub { color: var(--text-secondary); font-size: .9375rem; margin: .5rem 0 1.25rem; }
+.download-paused { margin: 0; font-weight: 600; color: var(--text-secondary); }
 .plan-cta { padding-bottom: 1.25rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--border-subtle); }
 .btn-plan, .btn-plan-pro { display: flex; width: 100%; min-height: 44px; justify-content: center; align-items: center; text-align: center; padding: .625rem 1rem; }
 .btn-plan { border: 1.5px solid var(--accent-secondary); border-radius: 14px; background: transparent; color: var(--text-primary); font-weight: 600; text-decoration: none; transition: background-color .2s; }
