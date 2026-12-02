@@ -33,6 +33,18 @@
 | S6 | Релиз `third-party-sources-vN` не удалять, пока на сайте предлагается установщик этой версии | владелец |
 | S7 | Открыто: текст лицензии Microsoft для `dxil.dll` (`licenses/DXIL-LICENSE-PENDING.txt`) — нужен номер релиза DXC из OpenRGB 1.1 | владелец |
 
+## Пауза скачивания
+
+Причина: официальную (проприетарную) сборку PawnIO нельзя распространять вместе с OpenRGB (GPLv2+), а текущий установщик содержит оба. Установщик снят с сайта до версии без PawnIO.
+
+| # | Шаг | Кто |
+|---|-----|-----|
+| P1 | Actions → «Pages (site + installer)» → Run workflow: `version` = любая корректная `X.Y.Z`, флажок `downloads_paused` включён. Job `CI` пропускается (skipped) | владелец |
+| P2 | Summary job `site`: «downloads paused»; `release.json` содержит `"DOWNLOADS_PAUSED":"true"` без `SIZE_MB`/`SHA256`/`DOWNLOAD_PATH` | владелец |
+| P3 | На сайте нет ссылки на установщик; `downloads/NexusPC-Setup.exe` и `.sha256` отдают 404 (job `site` падает, если они попали в артефакт) | владелец |
+| P4 | `downloads/third-party-sources/` по-прежнему опубликован: `index.html`, `src/SHA256SUMS` (проверяется `sha256sum -c` в CI), `licenses/` — обязательство GPL за уже распространённые копии | владелец |
+| P5 | Снять паузу — только с установщиком без PawnIO: обычный запуск с `downloads_paused` выключенным, затем шаги ниже | владелец |
+
 ## Публикация сайта и установщика (GitHub Pages)
 
 Подробно — `docs/SITE.md`, раздел «Публикация». Перед шагом 3 выполнены S1–S4.

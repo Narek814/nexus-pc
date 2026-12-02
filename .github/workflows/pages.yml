@@ -9,6 +9,10 @@ on:
         description: 'Installer version X.Y.Z (must be higher than every 0.2.<run_number> CI build, e.g. 0.3.0)'
         type: string
         required: true
+      downloads_paused:
+        description: 'Pause downloads: publish the site and third-party sources WITHOUT the installer (CI/installer is skipped; version is still checked as X.Y.Z)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +42,7 @@ jobs:
   ci:
     name: CI
     needs: check-version
+    if: ${{ !inputs.downloads_paused }}
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ inputs.version }}
@@ -46,36 +51,44 @@ jobs:
 
   site:
     name: Build site
-    needs: ci
+    needs: [check-version, ci]
+    # Paused: ci is skipped on purpose; otherwise ci must be green.
+    if: ${{ !cancelled() && needs.check-version.result == 'success' && (needs.ci.result == 'success' || (inputs.downloads_paused && needs.ci.result == 'skipped')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - if: ${{ !inputs.downloads_paused }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: NexusPC-Setup
           path: ${{ runner.temp }}/installer
       - name: Build site with the real installer values
         env:
           V: ${{ inputs.version }}
+          PAUSED: ${{ inputs.downloads_paused && 'true' || 'false' }}
           INST: ${{ runner.temp }}/installer
           ART: ${{ runner.temp }}/artifacts
           CONTACT_EMAIL_VAR: ${{ vars.CONTACT_EMAIL }}
         run: |
           set -euo pipefail
           exe="$INST/NexusPC-Setup.exe"
-          test -s "$exe"
           mkdir -p "$ART/downloads/third-party-sources"
-          cp "$exe" "$ART/downloads/NexusPC-Setup.exe"
+          if [ "$PAUSED" != "true" ]; then
+            test -s "$exe"
+            cp "$exe" "$ART/downloads/NexusPC-Setup.exe"
+          fi
           cp tools/pages/third-party-sources/index.html "$ART/downloads/third-party-sources/index.html"
           # Source copies from sources.lock (fails if a hash is still PENDING) and license texts.
           bash tools/pages/third-party-sources/fetch_sources.sh tools/pages/third-party-sources/sources.lock \
             "$ART/downloads/third-party-sources/src"
           mkdir -p "$ART/downloads/third-party-sources/licenses"
           cp tools/pages/third-party-sources/licenses/*.txt "$ART/downloads/third-party-sources/licenses/"
-          sha=$(sha256sum "$exe" | cut -d' ' -f1)
-          bytes=$(stat -c %s "$exe")
-          size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
-          (cd "$ART/downloads" && printf '%s  NexusPC-Setup.exe\n' "$sha" > NexusPC-Setup.exe.sha256)
+          if [ "$PAUSED" != "true" ]; then
+            sha=$(sha256sum "$exe" | cut -d' ' -f1)
+            bytes=$(stat -c %s "$exe")
+            size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
+            (cd "$ART/downloads" && printf '%s  NexusPC-Setup.exe\n' "$sha" > NexusPC-Setup.exe.sha256)
+          fi
           today=$(date -u +%F)
           # Public contact address: repo variable CONTACT_EMAIL, fallback = owner's site address.
           contact="${CONTACT_EMAIL_VAR:-nhakobyan989@gmail.com}"
@@ -83,19 +96,37 @@ jobs:
           if ! printf '%s' "$contact" | grep -Eqx '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'; then
             echo "::error::CONTACT_EMAIL is not a plain e-mail address"; exit 1
           fi
-          printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_PATH":"downloads/NexusPC-Setup.exe","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
-            "$V" "$size_mb" "$sha" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
+          if [ "$PAUSED" = "true" ]; then
+            # No installer: build.py does not require SIZE_MB / SHA256 / DOWNLOAD_PATH while paused.
+            printf '{"VERSION":"%s","DOWNLOADS_PAUSED":"true","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
+              "$V" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
+          else
+            printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_PATH":"downloads/NexusPC-Setup.exe","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
+              "$V" "$size_mb" "$sha" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
+          fi
           cat "$RUNNER_TEMP/release.json"
           python3 -I site/test_build.py
           python3 -I site/build.py --config "$RUNNER_TEMP/release.json" --out site/dist --artifacts "$ART"
           cp -r "$ART/downloads" site/dist/downloads
-          (cd site/dist/downloads && sha256sum -c NexusPC-Setup.exe.sha256)
           (cd site/dist/downloads/third-party-sources/src && sha256sum -c --strict SHA256SUMS)
-          {
-            echo "### Nexus PC $V"
-            echo "- NexusPC-Setup.exe: $bytes bytes (~$size_mb MB), not code-signed"
-            echo "- SHA-256: \`$sha\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PAUSED" = "true" ]; then
+            # The installer must not be published while paused.
+            if [ -e site/dist/downloads/NexusPC-Setup.exe ] || [ -e site/dist/downloads/NexusPC-Setup.exe.sha256 ]; then
+              echo "::error::installer found in the site artifact while downloads are paused"; exit 1
+            fi
+            {
+              echo "### Nexus PC site: downloads paused"
+              echo "- NexusPC-Setup.exe is NOT published (DOWNLOADS_PAUSED=true)"
+              echo "- Third-party sources and licenses are published: downloads/third-party-sources/"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            (cd site/dist/downloads && sha256sum -c NexusPC-Setup.exe.sha256)
+            {
+              echo "### Nexus PC $V"
+              echo "- NexusPC-Setup.exe: $bytes bytes (~$size_mb MB), not code-signed"
+              echo "- SHA-256: \`$sha\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: site/dist
@@ -103,6 +134,7 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: site
+    if: ${{ !cancelled() && needs.site.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

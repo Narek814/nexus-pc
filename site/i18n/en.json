@@ -16,6 +16,7 @@
   "footerTrademarks": "Windows is a trademark of Microsoft Corporation. iPhone and Siri are trademarks of Apple Inc. Nexus PC is not affiliated with Microsoft or Apple.",
   "heroTitle": "Control your Windows PC from your iPhone",
   "heroSubtitle": "Power, apps, monitoring, RGB lighting, files and automations — over your home network.",
+  "downloadPaused": "Download temporarily unavailable — a new version is coming soon.",
   "downloadButton": "Download for Windows",
   "downloadButtonA11y": "Download Nexus PC for Windows, version {VERSION}, {SIZE_MB} MB",
   "downloadMeta": "Version {VERSION} · {SIZE_MB} MB · Windows 10/11, 64-bit",

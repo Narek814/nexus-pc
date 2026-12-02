@@ -178,6 +178,60 @@ class BuildTests(unittest.TestCase):
             self.assertNotIn(">" + src + "<", row)
             self.assertIn('class="lic-sep"', html)
 
+    PAUSE = {"en": "Download temporarily unavailable — a new version is coming soon.",
+             "ru": "Скачивание временно недоступно — скоро выйдет новая версия."}
+
+    def _hrefs(self, out):
+        res = {}
+        for p in out.rglob("*.html"):
+            lc = build.LinkCollector()
+            lc.feed(p.read_text(encoding="utf-8"))
+            res[p.relative_to(out).as_posix()] = [v for _, _, v in lc.refs]
+        return res
+
+    def test_downloads_paused(self):
+        out = self.run_build(DOWNLOADS_PAUSED="true", DOWNLOAD_PATH="", SIZE_MB="", SHA256="")
+        for page, refs in self._hrefs(out).items():
+            with self.subTest(page=page):
+                self.assertFalse([r for r in refs if "Setup.exe" in r or "downloads/NexusPC" in r])
+                self.assertNotIn('" download ', (out / page).read_text(encoding="utf-8"))
+        for lang, pre in (("en", ""), ("ru", "ru/")):
+            home = (out / pre / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(home.count(self.PAUSE[lang]), 4)  # hero + Free + Pro + step 1
+            self.assertNotIn('id="sha-value"', home)
+            self.assertNotIn('id="copy-sha"', home)
+            self.assertIn(self.PAUSE[lang], (out / pre / "support/index.html").read_text(encoding="utf-8"))
+            lic = (out / pre / "licenses/index.html").read_text(encoding="utf-8")
+            self.assertIn(CFG["THIRD_PARTY_SOURCES_PATH"], lic)
+            self.assertIn('id="third-party-sources"', lic)
+        self.assertTrue(any("licenses/" in r for r in self._hrefs(out)["index.html"]))
+        for p in out.rglob("*.html"):
+            with self.subTest(text=p.relative_to(out).as_posix()):
+                html = p.read_text(encoding="utf-8")
+                self.assertNotIn("NexusPC-Setup.exe", html)
+                self.assertNotIn('id="faq-verify"', html)
+                self.assertNotIn("Get-FileHash", html)
+        for pre in ("", "ru/"):
+            self.assertEqual((out / pre / "index.html").read_text(encoding="utf-8").count("step-num"), 3)
+
+    def test_downloads_paused_keeps_full_config_valid(self):
+        out = self.run_build(DOWNLOADS_PAUSED="true")
+        self.assertNotIn("NexusPC-Setup.exe", " ".join(sum(self._hrefs(out).values(), [])))
+
+    def test_normal_mode_unchanged(self):
+        for flag in ("", "false"):
+            out = self.run_build(DOWNLOADS_PAUSED=flag)
+            home = (out / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(home.count('href="' + CFG["DOWNLOAD_PATH"] + '"'), 3)
+            self.assertIn('id="sha-value"', home)
+            self.assertIn('id="faq-verify"', home)
+            self.assertIn("Download NexusPC-Setup.exe", home)
+            self.assertNotIn(self.PAUSE["en"], home)
+
+    def test_downloads_paused_invalid_value(self):
+        with self.assertRaises(build.BuildError):
+            self.run_build(DOWNLOADS_PAUSED="yes")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@
   "footerTrademarks": "Windows — товарный знак Microsoft Corporation. iPhone и Siri — товарные знаки Apple Inc. Nexus PC не связан с Microsoft и Apple.",
   "heroTitle": "Управляйте компьютером с iPhone",
   "heroSubtitle": "Питание, программы, мониторинг, подсветка, файлы и автоматизации — по домашней сети.",
+  "downloadPaused": "Скачивание временно недоступно — скоро выйдет новая версия.",
   "downloadButton": "Скачать для Windows",
   "downloadButtonA11y": "Скачать Nexus PC для Windows, версия {VERSION}, {SIZE_MB} МБ",
   "downloadMeta": "Версия {VERSION} · {SIZE_MB} МБ · Windows 10/11, 64-бит",

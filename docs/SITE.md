@@ -23,6 +23,7 @@ python3 -I site/test_build.py
 ```
 
 `release.json`: `VERSION`, `SIZE_MB`, `SHA256` (64 hex), `DOWNLOAD_PATH` и `THIRD_PARTY_SOURCES_PATH` (пути от корня сайта, без `/` в начале), `RELEASE_DATE`, `YEAR` — обязательны; `CONTACT_EMAIL` — пусто → блок «Связь» скрыт.
+`DOWNLOADS_PAUSED` (`"true"`/пусто) — пауза скачивания: `DOWNLOAD_PATH`, `SIZE_MB`, `SHA256` необязательны, кнопки «Скачать» (герой, Free/Pro, Support) заменены текстом `downloadPaused`, блок версии/SHA-256 скрыт, файл установщика в `--artifacts` не нужен; ссылки на исходники сторонних компонентов и страницу лицензий остаются.
 Сборка падает (код 1): пустое обязательное значение, оставшийся `{…}`, битая ссылка или якорь, внешняя загрузка, inline-скрипт/стиль, нет CSP. С `--artifacts DIR` дополнительно проверяется, что установщик и исходники лежат по указанным путям; без него — предупреждение.
 Версии OpenRGB/PawnIO берутся из `windows/ThirdParty/README.md`.
 
