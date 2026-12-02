@@ -25,7 +25,7 @@ python3 -I site/test_build.py
 `release.json`: `VERSION`, `SIZE_MB`, `SHA256` (64 hex), `DOWNLOAD_PATH` и `THIRD_PARTY_SOURCES_PATH` (пути от корня сайта, без `/` в начале), `RELEASE_DATE`, `YEAR` — обязательны; `CONTACT_EMAIL` — пусто → блок «Связь» скрыт.
 `DOWNLOADS_PAUSED` (`"true"`/пусто) — пауза скачивания: `DOWNLOAD_PATH`, `SIZE_MB`, `SHA256` необязательны, кнопки «Скачать» (герой, Free/Pro, Support) заменены текстом `downloadPaused`, блок версии/SHA-256 скрыт, файл установщика в `--artifacts` не нужен; ссылки на исходники сторонних компонентов и страницу лицензий остаются.
 Сборка падает (код 1): пустое обязательное значение, оставшийся `{…}`, битая ссылка или якорь, внешняя загрузка, inline-скрипт/стиль, нет CSP. С `--artifacts DIR` дополнительно проверяется, что установщик и исходники лежат по указанным путям; без него — предупреждение.
-Версии OpenRGB/PawnIO берутся из `windows/ThirdParty/README.md`.
+Версия OpenRGB берётся из `windows/ThirdParty/README.md`. Драйвер PawnIO в установщик не входит (с 0.3.3): на сайте его нет на странице лицензий, а FAQ и шаг «Установка» (`pawnioNote`, ссылка на https://pawnio.eu/, показывается и в режиме паузы) говорят, что его ставят отдельно. Версии PawnIOLib (commit aef64eb) и PawnIO.Modules (0.2.11) зафиксированы в `licenses_page` в `site/build.py` по `windows/ThirdParty/sources.lock` — при их обновлении правятся вручную.
 
 Установщик и архивы исходников в репозиторий не кладутся — их добавляет релизный процесс рядом с `dist/`.
 

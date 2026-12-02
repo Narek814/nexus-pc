@@ -22,8 +22,8 @@ internal sealed class WizardUi(Control window) : ISetupUi
     /// <summary>Kind of the last failure the engine reported (null: none).</summary>
     public SetupFailure? Failure { get; private set; }
 
-    /// <summary>The PawnIO driver was not installed (not fatal: the done page says what is unavailable).</summary>
-    public bool PawnIoSkipped { get; private set; }
+    /// <summary>The PawnIO driver was found by the check at the end (null: not checked). Missing is not an error.</summary>
+    public bool? PawnIoInstalled { get; private set; }
 
     /// <summary>The network question was answered (a later error is then about the network, not the installation).</summary>
     public bool NetworksAsked { get; private set; }
@@ -61,13 +61,9 @@ internal sealed class WizardUi(Control window) : ISetupUi
 
     public void StepNote(string text, bool important)
     {
-        // During the PawnIO stage an important note means the driver was not installed or not verified; the revocation
-        // warning alone does not stop its installation.
-        if (important && _stage == SetupStage.PawnIo && text != SetupPlan.PawnIoRevocationUnknownText)
-        {
-            PawnIoSkipped = true;
-        }
     }
+
+    public void PawnIoChecked(bool installed) => PawnIoInstalled = installed;
 
     public void StepAborted()
     {

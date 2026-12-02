@@ -5,7 +5,7 @@ Used by .github/workflows/third-party-sources.yml. Standard library only; reads 
 except to hash it (files are never unpacked or run).
 
     python3 -I tools/pages/third-party-sources/make_sbom.py --dir DIR --tag TAG --repo OWNER/REPO \
-        --out DIR/sbom.spdx.json [--pawnio-commit SHA] [--modules-tag TAG] [--modules-commit SHA]
+        --out DIR/sbom.spdx.json [--pawniolib-commit SHA] [--modules-tag TAG] [--modules-commit SHA]
 """
 import argparse
 import datetime
@@ -30,7 +30,7 @@ def main() -> int:
     ap.add_argument("--tag", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--pawnio-commit", default="")
+    ap.add_argument("--pawniolib-commit", default="")
     ap.add_argument("--modules-tag", default="")
     ap.add_argument("--modules-commit", default="")
     a = ap.parse_args()
@@ -51,11 +51,10 @@ def main() -> int:
         ("qt5compat", "Qt 5 Core Compat", "6.8.3", "qt5compat-everywhere-src-6.8.3.tar.xz",
          "https://download.qt.io/archive/qt/6.8/6.8.3/submodules/qt5compat-everywhere-src-6.8.3.tar.xz",
          "LGPL-3.0-only", "Qt6Core5Compat inside the OpenRGB archive."),
-        ("PawnIO", "PawnIO driver", "2.2.0", "PawnIO-2.2.0-src.tar.gz",
-         "https://github.com/namazso/PawnIO/tree/2.2.0", "GPL-2.0-or-later WITH LicenseRef-PawnIO-exception",
-         f"git clone --recursive --branch 2.2.0, including submodules (PawnPP). Commit: {a.pawnio_commit or 'unknown'}. "
-         "Installed by PawnIO_setup.exe 2.2.0 (author's signed installer, shipped unmodified; "
-         "PawnIO.Setup sources are not published by the author)."),
+        ("PawnIOLib", "PawnIOLib", a.pawniolib_commit[:7] or "NOASSERTION", "PawnIOLib-aef64eb-src.tar.gz",
+         "https://github.com/namazso/PawnIOLib", "LGPL-2.1-only",
+         f"PawnIOLib.dll inside the OpenRGB archive. git snapshot of commit {a.pawniolib_commit or 'unknown'} "
+         "with submodules. The PawnIO driver itself is not shipped (the user installs it from pawnio.eu)."),
         ("PawnIO-Modules", "PawnIO.Modules", mt or "NOASSERTION",
          f"PawnIO.Modules-{mt}-src.tar.gz" if mt else None,
          "https://github.com/namazso/PawnIO.Modules", "LGPL-2.1-only",
@@ -110,8 +109,6 @@ def main() -> int:
         "documentNamespace": f"https://github.com/{a.repo}/spdx/{a.tag}/{uuid.uuid4()}",
         "creationInfo": {"created": now, "creators": ["Tool: nexus-pc make_sbom.py"]},
         "hasExtractedLicensingInfos": [
-            {"licenseId": "LicenseRef-PawnIO-exception", "name": "PawnIO special exception",
-             "extractedText": "See PawnIO-exception.txt (README.md of PawnIO 2.2.0, section License)."},
             {"licenseId": "LicenseRef-Microsoft-DXIL", "name": "Microsoft license for dxil.dll",
              "extractedText": "LICENSE-MS.txt of the DirectXShaderCompiler release (pending)."},
         ],

@@ -31,9 +31,10 @@ THIRD_PARTY_README = REPO / "windows" / "ThirdParty" / "README.md"
 REPO_URL = "https://github.com/Narek814/nexus-pc"
 GITHUB_PRIVACY_URL = "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement"
 # The only external links allowed (navigation, never resource loads).
-APPLE_EULA_URL = "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+PAWNIO_URL = "https://pawnio.eu/"
+APPLE_EULA_URL ="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
 REPO_SECURITY_URL = REPO_URL + "/security"
-ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL}
+ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL, PAWNIO_URL}
 # Footer links on every page (spec §2.2 + SITE-LEGAL-1): (slug, i18n key).
 FOOTER_PAGES = [("terms", "footerTerms"), ("privacy", "footerPrivacy"), ("security", "footerSecurity"),
                 ("support", "footerSupport"), ("licenses", "footerLicenses")]
@@ -93,8 +94,9 @@ def third_party_versions() -> dict:
     """Versions from windows/ThirdParty/README.md (single source)."""
     text = THIRD_PARTY_README.read_text(encoding="utf-8")
     versions = {}
-    for name, pattern in (("OpenRGB", r"^\|\s*OpenRGB\s*\|\s*([0-9][^\s|(]*)"),
-                          ("PawnIO", r"^\|\s*PawnIO[^|]*\|\s*([0-9][^\s|(]*)")):
+    # PawnIO driver is no longer bundled (installed by the user from pawnio.eu);
+    # PawnIOLib / PawnIO.Modules versions are fixed in licenses_page (sources.lock).
+    for name, pattern in (("OpenRGB", r"^\|\s*OpenRGB\s*\|\s*([0-9][^\s|(]*)"),):
         m = re.search(pattern, text, re.M)
         if not m:
             raise BuildError(f"version of {name} not found in {THIRD_PARTY_README}")
@@ -325,6 +327,10 @@ def home_page(t: dict, lang: str, values: dict) -> str:
         step_key = "downloadPaused" if n == 1 and values["DOWNLOADS_PAUSED"] else f"step{n}Text"
         if note == "step2Note":
             note_html = f'<p class="note"><a href="#faq-smartscreen">{esc(t[note])}</a></p>'
+            # Shown in paused mode too: it links only to the driver author's site.
+            note_html += ('<p class="note" id="pawnio-note">'
+                          + esc(t["pawnioNote"]).replace("pawnio.eu", f'<a href="{PAWNIO_URL}" rel="noopener">pawnio.eu</a>', 1)
+                          + '</p>')
         elif note:
             note_html = f'<p class="note badge-soon">{esc(t[note])}</p>'
         steps += (f'<li class="card step"><span class="step-num" aria-hidden="true">{n}</span>'
@@ -551,13 +557,12 @@ def licenses_page(t: dict, lang: str, values: dict, versions: dict) -> str:
     # (name, version, license, license text path or None); "@key" = text from i18n
     comps = [("OpenRGB", versions["OpenRGB"], "GPL-2.0", "assets/licenses/OpenRGB-LICENSE.txt"),
              ("Qt", "6.8.3", "LGPL-3.0", None),
-             (t["licPawnDriver"], versions["PawnIO"], "@licPawnDriverLic", "assets/licenses/PawnIO-LICENSE.txt"),
-             (t["licPawnLib"], "", "LGPL-2.1", None),
+             ("PawnIOLib", "commit aef64eb", "LGPL-2.1", None),
+             ("PawnIO.Modules", "0.2.11", "LGPL-2.1", None),
              ("libusb", "1.0.27", "LGPL-2.1", None),
              ("hidapi", "", "@licHidapiLic", None),
              ("DirectX Shader Compiler: dxcompiler.dll", "", "NCSA / MIT", None),
-             ("DirectX Shader Compiler: dxil.dll", "", "@licDxilLic", None),
-             ("PawnIO_setup.exe", versions["PawnIO"], "@licPawnSetupLic", None)]
+             ("DirectX Shader Compiler: dxil.dll", "", "@licDxilLic", None)]
     rows = ""
     for name, ver, lic, lic_path in comps:
         lic = t[lic[1:]] if lic.startswith("@") else lic

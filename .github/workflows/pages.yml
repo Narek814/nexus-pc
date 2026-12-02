@@ -36,8 +36,8 @@ jobs:
             (( 10#$n <= 65535 )) || { echo "each part of the version must be <= 65535, got: $V"; exit 1; }
           done
 
-  # The whole CI workflow: every test job and the "installer" job (same pinned OpenRGB/PawnIO, signature
-  # check, KnownDLLs imports check, install/upgrade/uninstall/purge). No secrets are passed, so the
+  # The whole CI workflow: every test job and the "installer" job (same pinned OpenRGB, check that payload.zip
+  # has no PawnIO/, KnownDLLs imports check, install/upgrade/uninstall/purge). No secrets are passed, so the
   # account client of the agent stays off (see docs/SITE.md).
   ci:
     name: CI

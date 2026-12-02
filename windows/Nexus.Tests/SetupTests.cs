@@ -181,17 +181,51 @@ public sealed class SetupPlanTests
         Assert.NotNull(SetupPlan.CheckPayload(traversal));
         using var extra = Zip("Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "autorun.inf");
         Assert.NotNull(SetupPlan.CheckPayload(extra));
-        using var bundled = Zip("Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "OpenRGB/OpenRGB.exe", "OpenRGB/platforms/qwindows.dll", "PawnIO/PawnIO_setup.exe", "version.txt");
+        using var bundled = Zip("Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "OpenRGB/OpenRGB.exe", "OpenRGB/platforms/qwindows.dll", "version.txt");
         Assert.Null(SetupPlan.CheckPayload(bundled));
         using var otherSetup = Zip("Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "PawnIO/other.exe");
         Assert.NotNull(SetupPlan.CheckPayload(otherSetup));
     }
 
+    /// <summary>NP-1: the PawnIO driver is no longer shipped; a payload that still carries its installer is refused.</summary>
     [Fact]
-    public void PawnIo_is_installed_silently_from_the_unpacked_file()
+    public void Payload_with_the_PawnIO_installer_is_refused_as_extra_files()
     {
-        var command = SetupPlan.InstallPawnIo(@"C:\Temp\NexusPC-Setup-1\PawnIO\PawnIO_setup.exe");
-        Assert.Equal(["-install", "-silent"], command.Args);
+        using var withPawnIo = Zip("Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "OpenRGB/OpenRGB.exe", "PawnIO/PawnIO_setup.exe", "version.txt");
+        Assert.Equal("Повреждённый установщик: лишние файлы.", SetupPlan.CheckPayload(withPawnIo));
+    }
+
+    [Fact]
+    public void PawnIo_check_reads_only_its_uninstall_key()
+    {
+        var asked = new List<string>();
+        Assert.True(SetupPlan.IsPawnIoInstalled(key => { asked.Add(key); return true; }));
+        Assert.False(SetupPlan.IsPawnIoInstalled(key => { asked.Add(key); return false; }));
+        Assert.Equal([SetupPlan.PawnIoUninstallKey, SetupPlan.PawnIoUninstallKey], asked);
+        Assert.Equal(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO", SetupPlan.PawnIoUninstallKey);
+        Assert.Equal("https://pawnio.eu", SetupPlan.PawnIoDownloadUrl);
+    }
+
+    /// <summary>NP-1: no installer path starts a PawnIO process: the engine has no PawnIO command or runner, and its
+    /// sources never name the PawnIO installer. The wizard only copies the fixed https://pawnio.eu literal.</summary>
+    [Fact]
+    public void No_installer_path_starts_a_PawnIO_process()
+    {
+        var engine = typeof(SetupPlan).Assembly;
+        Assert.DoesNotContain(engine.GetTypes(), t => t.Name.StartsWith("PawnIo", StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(SetupPlan).GetMethods(), m => m.ReturnType == typeof(Command) && m.Name.Contains("PawnIo", StringComparison.Ordinal));
+        Assert.DoesNotContain(typeof(SetupStage).GetEnumNames(), n => n == "PawnIo");
+        var windows = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        foreach (var file in Directory.GetFiles(Path.Combine(windows, "Nexus.Setup.Engine"), "*.cs")
+                     .Concat(Directory.GetFiles(Path.Combine(windows, "Nexus.Setup"), "*.cs")))
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("PawnIO_setup", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("-install", text, StringComparison.Ordinal);
+        }
+        var wizard = File.ReadAllText(Path.Combine(windows, "Nexus.Setup", "WizardForm.cs"));
+        Assert.Contains("Clipboard.SetText(SetupPlan.PawnIoDownloadUrl)", wizard, StringComparison.Ordinal);
+        Assert.Contains("SetupPlan.IsPawnIoInstalled()", wizard, StringComparison.Ordinal); // "Check again" re-reads the registry
     }
 
     [Fact]

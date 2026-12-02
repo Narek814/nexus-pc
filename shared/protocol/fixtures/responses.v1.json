@@ -533,8 +533,8 @@
             "sendBytesPerSecond": 500
           },
           "unavailable": {
-            "cpu.temperature": "Нет значения от датчика процессора: нужен драйвер PawnIO (ставится вместе с OpenRGB или с pawnio.eu), затем перезапустите ПК.",
-            "cpu.clock": "Нет значения от датчика процессора: нужен драйвер PawnIO (ставится вместе с OpenRGB или с pawnio.eu), затем перезапустите ПК.",
+            "cpu.temperature": "Нет значения от датчика процессора: нужен драйвер PawnIO с pawnio.eu, затем перезапустите ПК.",
+            "cpu.clock": "Нет значения от датчика процессора: нужен драйвер PawnIO с pawnio.eu, затем перезапустите ПК.",
             "gpu": "Нет NVIDIA NVML (nvml.dll): видеокарта не NVIDIA или драйвер не установлен. AMD/Intel — позже."
           },
           "unavailableCodes": {

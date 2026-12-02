@@ -21,15 +21,15 @@
 
 ## Исходники сторонних компонентов (до первой публикации сайта)
 
-Без копий исходников OpenRGB, Qt, PawnIO и PawnIO.Modules сайт не публикуется: `pages.yml` падает, пока в `tools/pages/third-party-sources/sources.lock` есть `PENDING`.
+Без копий исходников OpenRGB, Qt, PawnIOLib и PawnIO.Modules сайт не публикуется: `pages.yml` падает, пока в `tools/pages/third-party-sources/sources.lock` есть `PENDING`. С 0.3.3 драйвер PawnIO и `PawnIO_setup.exe` не поставляются, поэтому `PawnIO-2.2.0-src` в новых выпусках нет (он остаётся только в `third-party-sources-v1`/`v2`, их не трогать).
 
 | # | Шаг | Кто |
 |---|-----|-----|
-| S1 | Узнать у автора PawnIO тег `PawnIO.Modules`, соответствующий модулям (*.bin, PawnIOLib.dll) в архиве OpenRGB 1.1 | владелец |
-| S2 | Actions → «Third-party sources (GitHub Release)» → Run workflow: `tag` = `third-party-sources-v1`, `pawnio_modules_tag` = тег из S1. Если тега нет — оставить пустым (Modules помечаются pending, сайт останется заблокирован) | владелец |
-| S3 | Job зелёный; в Summary — коммит PawnIO 2.2.0, список подмодулей в логе, готовые строки для `sources.lock` | владелец |
-| S4 | Заменить строки `PENDING` в `sources.lock` строками из Summary (для Modules — с реальным именем файла вместо `TAG`); OpenRGB должен совпасть с закреплённым хешем | владелец / release-manager |
-| S5 | Если тег Modules появился позже — новый запуск с `tag` = `third-party-sources-v2`, обновить все URL в `sources.lock` на v2 | владелец |
+| S1 | Тег `PawnIO.Modules` для модулей (*.bin) в архиве OpenRGB 1.1 — `0.2.11`; PawnIOLib.dll — коммит `aef64eb8810d93791dd24d8c318db2e3b119b264` (закреплён в workflow) | — |
+| S2 | Actions → «Third-party sources (GitHub Release)» → Run workflow: `tag` = следующий свободный `third-party-sources-vN` (для 0.3.3 — `third-party-sources-v3`), `pawnio_modules_tag` = `0.2.11` | владелец |
+| S3 | Job зелёный; в Summary — коммит PawnIOLib, коммит PawnIO.Modules, готовые строки для `sources.lock` | владелец |
+| S4 | Заменить в `sources.lock` строки на строки из Summary для: OpenRGB, qtbase, qt5compat, PawnIOLib-aef64eb-src.tar.gz, PawnIO.Modules-0.2.11-src.tar.gz, sbom.spdx.json (все URL — на новый тег). Строки `PawnIO-2.2.0-src.tar.gz` быть не должно. OpenRGB, qtbase, qt5compat и PawnIO.Modules должны совпасть с прежними хешами | владелец / release-manager |
+| S5 | При смене состава компонентов — новый запуск со следующим `third-party-sources-vN`, обновить все URL в `sources.lock` | владелец |
 | S6 | Релиз `third-party-sources-vN` не удалять, пока на сайте предлагается установщик этой версии | владелец |
 | S7 | Открыто: текст лицензии Microsoft для `dxil.dll` (`licenses/DXIL-LICENSE-PENDING.txt`) — нужен номер релиза DXC из OpenRGB 1.1 | владелец |
 
@@ -43,7 +43,8 @@
 | P2 | Summary job `site`: «downloads paused»; `release.json` содержит `"DOWNLOADS_PAUSED":"true"` без `SIZE_MB`/`SHA256`/`DOWNLOAD_PATH` | владелец |
 | P3 | На сайте нет ссылки на установщик; `downloads/NexusPC-Setup.exe` и `.sha256` отдают 404 (job `site` падает, если они попали в артефакт) | владелец |
 | P4 | `downloads/third-party-sources/` по-прежнему опубликован: `index.html`, `src/SHA256SUMS` (проверяется `sha256sum -c` в CI), `licenses/` — обязательство GPL за уже распространённые копии | владелец |
-| P5 | Снять паузу — только с установщиком без PawnIO: обычный запуск с `downloads_paused` выключенным, затем шаги ниже | владелец |
+| P5 | Снять паузу (`DOWNLOADS_PAUSED`) — только после того, как 0.3.3 (установщик без PawnIO) принят QA (NP-5) и аудитом лицензий (NP-4): обычный запуск с `downloads_paused` выключенным и `version` = `0.3.3`, затем шаги ниже | владелец |
+| P6 | Payload без `PawnIO_setup.exe`: в логе job `installer` есть «ok: payload.zip has no PawnIO/ entries», в `manifest.json` нет путей `PawnIO/` | владелец / qa-engineer |
 
 ## Публикация сайта и установщика (GitHub Pages)
 

@@ -109,12 +109,11 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
         }
         using (staging)
         {
-            FileStream? pawnIoHold;
             try
             {
                 ui.Stage(SetupStage.Files);
                 ui.StepStarted("Распаковываю и проверяю файлы", sameLine: true);
-                pawnIoHold = staging.Extract(payload, manifest, manifest.Any(e => e.Path == SetupPlan.PawnIoSetup) ? SetupPlan.PawnIoSetup : null);
+                staging.Extract(payload, manifest, null)?.Dispose();
                 ui.StepDone();
             }
             catch (PayloadRejectedException rejected)
@@ -123,10 +122,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
                 log.WriteLine("payload rejected: " + rejected.Message);
                 return Fail(SetupFailure.Package, SetupPlan.ManifestBrokenText, 3);
             }
-            using (pawnIoHold)
-            {
-                return InstallStaged(payload, newVersion, staging, pawnIoHold);
-            }
+            return InstallStaged(payload, newVersion, staging);
         }
     }
 
@@ -140,7 +136,7 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
         return PayloadManifest.Read(stream); // never more than 4 MB + 1 byte, whatever the entry header says
     }
 
-    private int InstallStaged(ZipArchive payload, string newVersion, StagingDirectory staging, FileStream? pawnIoHold)
+    private int InstallStaged(ZipArchive payload, string newVersion, StagingDirectory staging)
     {
         var agentExe = SetupPlan.AgentExe(Root);
         var oldVersion = File.Exists(agentExe) ? FileVersionInfo.GetVersionInfo(agentExe).ProductVersion?.Split('+')[0] : null;
@@ -192,13 +188,10 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
                     outcome.Error is DataDirectoryRecheckException recheck ? recheck.ExitCode : 5);
         }
 
-        // U7: PawnIO after the main installation; a failure there does not roll anything back.
-        if (pawnIoHold is not null)
-        {
-            ui.Stage(SetupStage.PawnIo);
-            Step("Драйвер PawnIO (температура процессора, подсветка платы и памяти)", () => InstallPawnIo(pawnIoHold, staging.LocalPath(SetupPlan.PawnIoSetup)));
-        }
-        pawnIoHold?.Dispose();
+        // U7: the PawnIO driver is installed by the user (pawnio.eu); the installer only reads its uninstall key.
+        // No process is started; a missing driver is not an error and does not change the exit code.
+        ui.Stage(SetupStage.DriverCheck);
+        CheckPawnIo();
         var left = transaction.Finish(staging.Path);
         log.WriteLine(left.Count == 0
             ? "Journal: committed; staging, old folders and journal removed"
@@ -399,42 +392,25 @@ internal sealed class Installer(SetupOptions options, TextWriter log, ISetupUi u
     private static string DataDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "NexusPC");
 
-    /// <summary>Silent install of the driver, unless it is already there (its installer refuses a second install).</summary>
-    private void InstallPawnIo(FileStream held, string stagedSetup)
+    /// <summary>Reads (only) HKLM Uninstall\PawnIO and tells the interface whether the driver is there. Starts no process.</summary>
+    private void CheckPawnIo()
     {
-        using (var key = Registry.LocalMachine.OpenSubKey(SetupPlan.PawnIoUninstallKey))
-        {
-            if (key is not null)
-            {
-                ui.StepNote("уже установлен — ", important: false);
-                return;
-            }
-        }
-        // T5 section 4: the file written to staging and held with FileShare.Read since then; checked through that handle.
-        PawnIoRun run;
+        bool installed;
         try
         {
-            run = PawnIoRunner.Run(held, stagedSetup, PawnIoPin.FromAssembly(package), SetupPlan.InstallPawnIo(stagedSetup).Args, log, TimeSpan.FromMinutes(10));
+            installed = SetupPlan.IsPawnIoInstalled();
         }
-        catch (System.ComponentModel.Win32Exception ex)
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
-            log.WriteLine("PawnIO not started: " + ex.Message); // stage U7: not fatal, as before
-            run = new PawnIoRun(false, null, false, ex.Message);
+            log.WriteLine("PawnIO check failed: " + ex.Message);
+            installed = false;
         }
-        if (!run.Started || run.Exit is null)
+        log.WriteLine(installed ? "PawnIO driver found" : "PawnIO driver not found; to be installed by the user from " + SetupPlan.PawnIoDownloadUrl);
+        if (!installed)
         {
-            // Not fatal (stage U7): everything else works; CPU temperature and some lighting show "unavailable".
-            ui.StepNote(SetupPlan.PawnIoNotVerifiedText, important: true);
-            return;
+            Say(SetupPlan.PawnIoMissingText);
         }
-        if (run.RevocationUnknown)
-        {
-            ui.StepNote(SetupPlan.PawnIoRevocationUnknownText, important: true);
-        }
-        if (run.Exit != 0)
-        {
-            ui.StepNote($"не установился (код {run.Exit}); температура процессора и подсветка платы будут недоступны — ", important: true);
-        }
+        ui.PawnIoChecked(installed);
     }
 
     /// <summary>

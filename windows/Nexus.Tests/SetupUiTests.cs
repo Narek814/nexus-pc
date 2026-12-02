@@ -24,6 +24,7 @@ internal sealed class FakeSetupUi : ISetupUi
     public void Success(string text) => Infos.Add(text);
     public void Warn(SetupWarning warning) { }
     public void Fail(SetupFailure failure, string logDetail) => Failures.Add((failure, logDetail));
+    public void PawnIoChecked(bool installed) { }
     public string? ReadLine() => null;
 
     public IReadOnlyList<NetworkInfo> ChooseNetworksToMakePrivate(IReadOnlyList<NetworkInfo> networks)

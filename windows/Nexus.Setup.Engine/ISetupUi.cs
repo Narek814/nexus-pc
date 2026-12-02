@@ -7,7 +7,8 @@ internal enum SetupStage
 {
     Files,
     Service,
-    PawnIo,
+    /// <summary>Checking (registry only) whether the separately installed PawnIO driver is there.</summary>
+    DriverCheck,
     Tray,
 }
 
@@ -78,6 +79,9 @@ internal interface ISetupUi
 
     /// <summary>Answer line for the data-folder commands (after a question shown with <see cref="Info"/>); null = no answer.</summary>
     string? ReadLine();
+
+    /// <summary>Result of the PawnIO check after a successful installation (missing = not an error, exit code unchanged).</summary>
+    void PawnIoChecked(bool installed);
 
     /// <summary>False while files are being replaced: cancelling then is not offered.</summary>
     bool CanCancel { set; }

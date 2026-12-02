@@ -6,7 +6,9 @@ The program is provided "as is", without any warranty.
 Nexus PC includes these components. Their licenses and links to the source code:
 
   • OpenRGB 1.1 — GPL-2.0 — source code of this exact version: {THIRD_PARTY_SOURCES_URL}
-  • PawnIO setup 2.2.0 — GPL-2.0 — source code of this exact version: {THIRD_PARTY_SOURCES_URL}
+  • PawnIOLib.dll (PawnIOLib, commit aef64eb) and PawnIO.Modules 0.2.11 (part of OpenRGB's files) — LGPL-2.1-or-later (include/pawnio.inc: 0BSD) — source code: {THIRD_PARTY_SOURCES_URL}
+
+The PawnIO driver is not included; install it from https://pawnio.eu.
   • LibreHardwareMonitorLib 0.9.6 — MPL-2.0 — source code of this version: {THIRD_PARTY_SOURCES_URL}
   • Components used by LibreHardwareMonitorLib (HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD,
     BlackSharp.Core, System.Management, System.IO.Ports, Mono.Posix.NETStandard, System.CodeDom,
@@ -22,7 +24,9 @@ NEXUS PC — ПРЕДВАРИТЕЛЬНАЯ СБОРКА
 В Nexus PC входят эти компоненты. Их лицензии и ссылки на исходный код:
 
   • OpenRGB 1.1 — GPL-2.0 — исходный код именно этой версии: {THIRD_PARTY_SOURCES_URL}
-  • PawnIO setup 2.2.0 — GPL-2.0 — исходный код именно этой версии: {THIRD_PARTY_SOURCES_URL}
+  • PawnIOLib.dll (PawnIOLib, коммит aef64eb) и PawnIO.Modules 0.2.11 (входят в файлы OpenRGB) — LGPL-2.1-or-later (include/pawnio.inc: 0BSD) — исходный код: {THIRD_PARTY_SOURCES_URL}
+
+Драйвер PawnIO не входит в состав; установите его с https://pawnio.eu.
   • LibreHardwareMonitorLib 0.9.6 — MPL-2.0 — исходный код этой версии: {THIRD_PARTY_SOURCES_URL}
   • Компоненты, которые использует LibreHardwareMonitorLib (HidSharp, DiskInfoToolkit, RAMSPDToolkit-NDD,
     BlackSharp.Core, System.Management, System.IO.Ports, Mono.Posix.NETStandard, System.CodeDom,

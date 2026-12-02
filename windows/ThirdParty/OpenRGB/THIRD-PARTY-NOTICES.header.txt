@@ -9,14 +9,14 @@ Components, versions and licenses:
   qmodernwindowsstyle, qgif, qico, qjpeg - LGPL-3.0 (text below; it supplements GPL-3.0, also below)
 - libusb-1.0.dll 1.0.27 - LGPL-2.1 (text below)
 - hidapi-hotplug.dll (HIDAPI)
-- PawnIOLib.dll (PawnIO 2.2.0) - LGPL-2.1 (text below)
+- PawnIOLib.dll (namazso/PawnIOLib, commit aef64eb) - LGPL-2.1-or-later (text below)
 - PawnIO modules LpcIO, LedsValve, SmbusI801, SmbusIntelSkylakeIMC, SmbusNCT6793, SmbusPIIX4
-  (*.bin, PawnIO.Modules) - LGPL-2.1 (text below)
+  (*.bin, PawnIO.Modules 0.2.11) - LGPL-2.1-or-later (text below) (include/pawnio.inc: 0BSD)
 - dxcompiler.dll (DirectX Shader Compiler) - NCSA/MIT
 - dxil.dll (DirectX Shader Compiler) - Microsoft license
 
-PawnIO_setup.exe 2.2.0 is the author's installer, shipped unmodified.
+PawnIO driver is not included; install it from https://pawnio.eu
 
-Source code of these components (OpenRGB, Qt, PawnIO 2.2.0 with submodules, PawnIO.Modules):
+Source code of these components (OpenRGB, Qt, PawnIOLib aef64eb, PawnIO.Modules 0.2.11):
 https://narek814.github.io/nexus-pc/downloads/third-party-sources/
 

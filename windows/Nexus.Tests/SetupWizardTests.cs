@@ -21,12 +21,13 @@ public sealed class SetupWizardTests
     [
         "SetupTitle", "SetupStepOf", "SetupWelcome", "SetupWelcomeUpdate", "SetupLicensesStep", "SetupLicenseAccept", "SetupThirdParty",
         "SetupContentsStep", "SetupFolder", "SetupAdminNote", "SetupInstall", "SetupInstalling", "SetupStageFiles", "SetupStageService",
-        "SetupStagePawnIo", "SetupStageTray", "SetupNetworkStep", "SetupNetworkBody", "SetupNetworkItem", "SetupNetworkHint",
+        "SetupStageDriverCheck", "SetupStageTray", "SetupNetworkStep", "SetupNetworkBody", "SetupNetworkItem", "SetupNetworkHint",
         "SetupNetworkFailed", "SetupDoneStep", "SetupDone", "SetupDoneNext", "SetupLaunch", "SetupBack", "SetupNext", "SetupCancel",
         "SetupFinish", "SetupClose", "SetupOpenLog", "SetupCancelConfirm", "SetupUninstallConfirm", "SetupUninstallPurge", "SetupWindowsOnly",
         "SetupFailedRolledBack", "SetupFailedRolledBackUpdate", "SetupFailedFileBusy", "SetupFailedDataFolder", "SetupFailedRecovery",
-        "SetupFailedUnsafePath", "SetupFailedPackage", "SetupFailedGeneric", "SetupPawnIoSkipped",
-        "SetupItemApp", "SetupItemFirewall", "SetupItemOpenRgb", "SetupItemPawnIo", "SetupItemStartMenu",
+        "SetupFailedUnsafePath", "SetupFailedPackage", "SetupFailedGeneric", "SetupPawnIoInstallTitle", "SetupPawnIoInstallBody",
+        "SetupPawnIoCheckAgain", "SetupPawnIoFound", "SetupPawnIoCopyLink", "SetupPawnIoLinkCopied", "SetupPawnIoStillMissing",
+        "SetupItemApp", "SetupItemFirewall", "SetupItemOpenRgb", "SetupItemPawnIoCheck", "SetupItemStartMenu",
         "SetupUninstallTitle", "SetupRemove", "SetupUninstalling", "SetupUninstallDone", "SetupUninstallAfterRestart",
         "SetupUninstallPawnIoKept", "SetupUninstallFailed", "SetupUninstallBlocked", "SetupWelcomeStep",
         "SetupLogTitle", "SetupLogLocation", "SetupCopyPath", "SetupLogUnavailable", "SetupSelfCheckFailed",
@@ -149,10 +150,15 @@ public sealed class SetupWizardTests
         Assert.Contains("Окончательные условия лицензии будут опубликованы до выпуска.", text, StringComparison.Ordinal);
         Assert.Contains("«как есть», без гарантий", text, StringComparison.Ordinal);
         Assert.Contains("final license terms will be published before release", text, StringComparison.Ordinal);
-        foreach (var component in new[] { "OpenRGB 1.1", "PawnIO setup 2.2.0", "LibreHardwareMonitorLib 0.9.6", "HidSharp", "GPL-2.0", "MPL-2.0" })
+        foreach (var component in new[] { "OpenRGB 1.1", "PawnIOLib.dll", "aef64eb", "PawnIO.Modules 0.2.11", "LGPL-2.1-or-later", "include/pawnio.inc: 0BSD",
+                     "LibreHardwareMonitorLib 0.9.6", "HidSharp", "GPL-2.0", "MPL-2.0",
+                     "The PawnIO driver is not included; install it from https://pawnio.eu",
+                     "Драйвер PawnIO не входит в состав; установите его с https://pawnio.eu" })
         {
             Assert.Contains(component, text, StringComparison.Ordinal);
         }
+        Assert.DoesNotContain("PawnIO setup", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("PawnIO_setup", text, StringComparison.Ordinal);
         Assert.Contains("{THIRD_PARTY_SOURCES_URL}", text, StringComparison.Ordinal);
     }
 
@@ -164,11 +170,15 @@ public sealed class SetupWizardTests
         var text = File.ReadAllText(Path.Combine(WindowsFolder(), "ThirdParty", "OpenRGB", "THIRD-PARTY-NOTICES.header.txt"));
         foreach (var item in new[] { "OpenRGB.exe 1.1", "GPL-2.0", "Qt 6.8.3", "Qt6Core5Compat", "qmodernwindowsstyle", "LGPL-3.0", "GPL-3.0",
                      "libusb-1.0.dll 1.0.27", "LGPL-2.1", "hidapi-hotplug.dll", "PawnIOLib.dll", "SmbusIntelSkylakeIMC", "SmbusPIIX4",
-                     "dxcompiler.dll", "NCSA/MIT", "dxil.dll", "PawnIO_setup.exe 2.2.0",
+                     "dxcompiler.dll", "NCSA/MIT", "dxil.dll",
+                     "PawnIOLib.dll (namazso/PawnIOLib, commit aef64eb) - LGPL-2.1-or-later", "PawnIO.Modules 0.2.11", "include/pawnio.inc: 0BSD",
+                     "PawnIO driver is not included; install it from https://pawnio.eu",
                      "https://narek814.github.io/nexus-pc/downloads/third-party-sources/" })
         {
             Assert.Contains(item, text, StringComparison.Ordinal);
         }
+        Assert.DoesNotContain("PawnIO_setup", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("installed by its own installer", text, StringComparison.Ordinal);
         var licenses = Path.Combine(WindowsFolder(), "..", "tools", "pages", "third-party-sources", "licenses");
         foreach (var name in new[] { "LGPL-2.1.txt", "LGPL-3.0.txt", "GPL-3.0.txt" })
         {

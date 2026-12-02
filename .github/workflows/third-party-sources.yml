@@ -35,6 +35,8 @@ jobs:
       # Codeberg archive of OpenRGB release_1.1, pinned (same value as in sources.lock).
       OPENRGB_SRC_SHA256: 8b919ad446de7f0415e2271a1881f94cd4f14e384a3c59acfcb3f540125f0107
       QT_BASE: https://download.qt.io/archive/qt/6.8/6.8.3/submodules
+      # PawnIOLib (PawnIOLib.dll inside the OpenRGB 1.1 archive), pinned by full commit SHA.
+      PAWNIOLIB_COMMIT: aef64eb8810d93791dd24d8c318db2e3b119b264
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -75,7 +77,7 @@ jobs:
             fi
           done
 
-      - name: Archive PawnIO 2.2.0 (and PawnIO.Modules) with submodules
+      - name: Archive PawnIOLib (pinned commit) and PawnIO.Modules with submodules
         id: git
         env:
           OUT: ${{ runner.temp }}/out
@@ -83,10 +85,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$WORK"
-          # Deterministic tarball: sorted names, fixed owner, mtime = tag commit time, gzip without name/time.
+          # Deterministic tarball: sorted names, fixed owner, mtime = commit time, gzip without name/time.
+          # ref is a tag/branch name or a full 40-character commit SHA.
           snapshot() {  # repo-url ref dir-name out-file
-            git -c advice.detachedHead=false clone --quiet --recursive --depth 1 --shallow-submodules \
-              --branch "$2" "$1" "$WORK/$3"
+            if [[ "$2" =~ ^[0-9a-f]{40}$ ]]; then
+              git init --quiet "$WORK/$3"
+              git -C "$WORK/$3" fetch --quiet --depth 1 "$1" "$2"
+              git -c advice.detachedHead=false -C "$WORK/$3" checkout --quiet FETCH_HEAD
+              git -C "$WORK/$3" submodule update --quiet --init --recursive --depth 1
+              [ "$(git -C "$WORK/$3" rev-parse HEAD)" = "$2" ] || { echo "commit mismatch for $1" >&2; exit 1; }
+            else
+              git -c advice.detachedHead=false clone --quiet --recursive --depth 1 --shallow-submodules \
+                --branch "$2" "$1" "$WORK/$3"
+            fi
             local commit ts
             commit=$(git -C "$WORK/$3" rev-parse HEAD)
             ts=$(git -C "$WORK/$3" log -1 --format=%ct)
@@ -95,10 +106,11 @@ jobs:
               --exclude-vcs --format=gnu -cf - "$3" | gzip -n -9 > "$4"
             echo "$commit"
           }
-          c=$(snapshot https://github.com/namazso/PawnIO.git 2.2.0 PawnIO-2.2.0 "$OUT/PawnIO-2.2.0-src.tar.gz")
-          echo "pawnio_commit=$c" >> "$GITHUB_OUTPUT"
-          echo "PawnIO 2.2.0 commit $c, submodules:"; cat "$WORK/PawnIO-2.2.0.submodules.txt"
-          test -s "$WORK/PawnIO-2.2.0.submodules.txt" || { echo "PawnIO submodules missing (PawnPP expected)"; exit 1; }
+          # The PawnIO driver (PawnIO 2.2.0) is no longer shipped since 0.3.3, so its source is not collected.
+          c=$(snapshot https://github.com/namazso/PawnIOLib.git "$PAWNIOLIB_COMMIT" PawnIOLib-aef64eb \
+            "$OUT/PawnIOLib-aef64eb-src.tar.gz")
+          echo "pawniolib_commit=$c" >> "$GITHUB_OUTPUT"
+          echo "PawnIOLib commit $c, submodules (may be empty):"; cat "$WORK/PawnIOLib-aef64eb.submodules.txt"
           if [ -n "$MODULES_TAG" ]; then
             m=$(snapshot https://github.com/namazso/PawnIO.Modules.git "$MODULES_TAG" "PawnIO.Modules-$MODULES_TAG" \
               "$OUT/PawnIO.Modules-$MODULES_TAG-src.tar.gz")
@@ -111,19 +123,20 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/out
           REPO: ${{ github.repository }}
-          PAWNIO_COMMIT: ${{ steps.git.outputs.pawnio_commit }}
+          PAWNIOLIB_COMMIT_OUT: ${{ steps.git.outputs.pawniolib_commit }}
           MODULES_COMMIT: ${{ steps.git.outputs.modules_commit }}
         run: |
           set -euo pipefail
           cp tools/pages/third-party-sources/licenses/*.txt "$OUT/"
           python3 -I tools/pages/third-party-sources/make_sbom.py --dir "$OUT" --tag "$TAG" --repo "$REPO" \
-            --out "$OUT/sbom.spdx.json" --pawnio-commit "$PAWNIO_COMMIT" \
+            --out "$OUT/sbom.spdx.json" --pawniolib-commit "$PAWNIOLIB_COMMIT_OUT" \
             --modules-tag "$MODULES_TAG" --modules-commit "$MODULES_COMMIT"
           python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["spdxVersion"]=="SPDX-2.3"' "$OUT/sbom.spdx.json"
           (cd "$OUT" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
           {
             echo "### Third-party sources $TAG"
-            echo "PawnIO 2.2.0 commit: \`$PAWNIO_COMMIT\`"
+            echo "PawnIOLib commit: \`$PAWNIOLIB_COMMIT_OUT\` (file PawnIOLib-aef64eb-src.tar.gz)"
+            echo "PawnIO driver: not shipped since 0.3.3, no source copy (PawnIO-2.2.0-src stays only in v1/v2)"
             [ -n "$MODULES_TAG" ] && echo "PawnIO.Modules $MODULES_TAG commit: \`$MODULES_COMMIT\`" || echo "PawnIO.Modules: **pending** (no tag given)"
             echo
             echo "Lines for tools/pages/third-party-sources/sources.lock:"
@@ -144,7 +157,8 @@ jobs:
           set -euo pipefail
           {
             echo "Source code of the third-party components shipped unmodified in NexusPC-Setup.exe"
-            echo "(OpenRGB 1.1, Qt 6.8.3, PawnIO 2.2.0, PawnIO.Modules), license texts and an SPDX SBOM."
+            echo "(OpenRGB 1.1, Qt 6.8.3, PawnIOLib commit $PAWNIOLIB_COMMIT, PawnIO.Modules), license texts and an SPDX SBOM."
+            echo "The PawnIO driver is not shipped: the user installs it from pawnio.eu."
             echo "Verify with: sha256sum -c SHA256SUMS"
             if [ -z "$MODULES_TAG" ]; then echo "PawnIO.Modules source: pending."; fi
           } > "$RUNNER_TEMP/notes.md"

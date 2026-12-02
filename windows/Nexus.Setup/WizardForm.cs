@@ -180,7 +180,7 @@ internal sealed class WizardForm : Form
                 break;
             case Page.Contents:
                 StepTitle(3, "SetupContentsStep");
-                foreach (var item in new[] { "SetupItemApp", "SetupItemFirewall", "SetupItemOpenRgb", "SetupItemPawnIo", "SetupItemStartMenu" })
+                foreach (var item in new[] { "SetupItemApp", "SetupItemFirewall", "SetupItemOpenRgb", "SetupItemPawnIoCheck", "SetupItemStartMenu" })
                 {
                     _body.Controls.Add(WizardControls.Text("•  " + SetupText.Get(item)));
                 }
@@ -201,10 +201,7 @@ internal sealed class WizardForm : Form
                 StepTitle(5, "SetupDoneStep");
                 _body.Controls.Add(WizardControls.Text(SetupText.Get("SetupDone"), 11f, bold: true));
                 _body.Controls.Add(WizardControls.Text(SetupText.Get("SetupDoneNext")));
-                if (_ui.PawnIoSkipped)
-                {
-                    _body.Controls.Add(WizardControls.Text(SetupText.Get("SetupPawnIoSkipped"), muted: true));
-                }
+                AddPawnIoBlock(_ui.PawnIoInstalled);
                 if (_code != 0)
                 {
                     _body.Controls.Add(WizardControls.Text(SetupText.Get("SetupNetworkFailed"), muted: true));
@@ -224,6 +221,85 @@ internal sealed class WizardForm : Form
         {
             _next.Focus();
         }
+    }
+
+    /// <summary>
+    /// Done page: the PawnIO driver is installed by the user (not shipped). Missing → "Install PawnIO" with the address and
+    /// "Check again" (reads the registry key again; nothing is started). Not an error and no change to the exit code.
+    /// </summary>
+    private void AddPawnIoBlock(bool? installed)
+    {
+        if (installed is null)
+        {
+            return; // not checked (the installation stopped before the check)
+        }
+        if (installed.Value)
+        {
+            _body.Controls.Add(WizardControls.Text(SetupText.Get("SetupPawnIoFound"), muted: true));
+            return;
+        }
+        var heading = WizardControls.Text(SetupText.Get("SetupPawnIoInstallTitle"), bold: true);
+        var body = WizardControls.Text(SetupText.Get("SetupPawnIoInstallBody"), muted: true);
+        // SETUP-SEC2 N-2: the elevated installer starts no outside program (a browser started from here would run elevated),
+        // so the fixed address is shown and copied to the clipboard instead of being opened.
+        var link = WizardControls.Button(SetupText.Get("SetupPawnIoCopyLink"), 0, 0);
+        link.Margin = new Padding(3, 6, 3, 3);
+        link.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(SetupPlan.PawnIoDownloadUrl);
+                link.Text = SetupText.Get("SetupPawnIoLinkCopied");
+            }
+            catch (System.Runtime.InteropServices.ExternalException ex)
+            {
+                Program.LogSafely(_log, "clipboard busy: " + ex.Message); // the address stays visible on the button
+            }
+        };
+        var recheck = WizardControls.Button(SetupText.Get("SetupPawnIoCheckAgain"), 0, 0);
+        recheck.Margin = new Padding(3, 6, 3, 3);
+        Label? result = null;
+        recheck.Click += (_, _) =>
+        {
+            bool now;
+            try
+            {
+                now = SetupPlan.IsPawnIoInstalled();
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                now = false;
+            }
+            if (now)
+            {
+                _body.SuspendLayout();
+                foreach (var control in new Control[] { heading, body, link, recheck })
+                {
+                    _body.Controls.Remove(control);
+                    control.Dispose();
+                }
+                if (result is not null)
+                {
+                    _body.Controls.Remove(result);
+                    result.Dispose();
+                }
+                var found = WizardControls.Text(SetupText.Get("SetupPawnIoFound"), muted: true);
+                _body.Controls.Add(found);
+                _body.Controls.SetChildIndex(found, 2);
+                _body.ResumeLayout();
+                return;
+            }
+            if (result is null)
+            {
+                result = WizardControls.Text(SetupText.Get("SetupPawnIoStillMissing"), muted: true);
+                _body.Controls.Add(result);
+                _body.Controls.SetChildIndex(result, _body.Controls.GetChildIndex(recheck) + 1);
+            }
+        };
+        _body.Controls.Add(heading);
+        _body.Controls.Add(body);
+        _body.Controls.Add(link);
+        _body.Controls.Add(recheck);
     }
 
     private void StepTitle(int number, string key) =>
@@ -286,7 +362,7 @@ internal sealed class WizardForm : Form
         {
             SetupStage.Files => (SetupText.Get("SetupStageFiles"), 15),
             SetupStage.Service => (SetupText.Get("SetupStageService"), 45),
-            SetupStage.PawnIo => (SetupText.Get("SetupStagePawnIo"), 75),
+            SetupStage.DriverCheck => (SetupText.Get("SetupStageDriverCheck"), 75),
             _ => (SetupText.Get("SetupStageTray"), 90),
         };
     }

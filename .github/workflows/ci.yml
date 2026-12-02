@@ -100,14 +100,12 @@ jobs:
     env:
       # push/PR: 0.2.<run_number>; pages.yml passes an explicit version (its run_number is another counter).
       NEXUS_VERSION: ${{ inputs.version || format('0.2.{0}', github.run_number) }}
-      # PawnIO_setup.exe 2.2.0, pinned: used by the download check and by Nexus.Setup (-p:PawnIoSha256).
-      PAWNIO_SHA256: 1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - name: Build Agent and Tray (with .NET inside) into payload.zip, add OpenRGB and PawnIO
+      - name: Build Agent and Tray (with .NET inside) into payload.zip, add OpenRGB (PawnIO is not shipped)
         shell: pwsh
         env:
           # Account server (E5-3) for the release agent. Missing secrets (forks, PRs) give empty
@@ -157,11 +155,8 @@ jobs:
           if ($openRgbExeSha -ne "e26ae71162795a8abcfb90c05c1572a00ba06ca63b886aca57392a0138963b1e") { Write-Error "SHA-256 mismatch for OpenRGB.exe : $openRgbExeSha"; exit 1 }
           "ok: OpenRGB.exe $openRgbExeSha"
 
-          New-Item -ItemType Directory staging/PawnIO | Out-Null
-          Fetch "https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe" $env:PAWNIO_SHA256 staging/PawnIO/PawnIO_setup.exe
-          $sig = Get-AuthenticodeSignature staging/PawnIO/PawnIO_setup.exe
-          "PawnIO signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
-          if ($sig.Status -ne 'Valid') { Write-Error "PawnIO_setup.exe signature is not valid"; exit 1 }
+          # PawnIO is installed by the user from pawnio.eu; the setup only checks that it is present (NP-1).
+          if (Test-Path staging/PawnIO) { Write-Error "staging/PawnIO must not exist: PawnIO is not shipped"; exit 1 }
 
           Set-Content -Path staging/version.txt -Value $v -NoNewline
 
@@ -177,7 +172,7 @@ jobs:
           })
           $dups = @($files | Group-Object { $_.path.ToLowerInvariant() } | Where-Object Count -gt 1)
           if ($dups.Count) { Write-Error "Duplicate paths in staging (case-insensitive): $($dups.Name -join ', ')"; exit 1 }
-          foreach ($req in 'version.txt', 'PawnIO/PawnIO_setup.exe', 'OpenRGB/OpenRGB.exe', 'Agent/Nexus.Agent.exe') {
+          foreach ($req in 'version.txt', 'OpenRGB/OpenRGB.exe', 'Agent/Nexus.Agent.exe') {
             if (-not ($files | Where-Object { $_.path -ceq $req })) { Write-Error "manifest.json misses $req"; exit 1 }
           }
           $json = [ordered]@{ version = 1; files = $files } | ConvertTo-Json -Depth 5 -Compress
@@ -189,7 +184,10 @@ jobs:
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path windows/Nexus.Setup/payload.zip).Path)
           $atRoot = @($zip.Entries | Where-Object { $_.FullName -eq 'manifest.json' }).Count
           $zipNames = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') } | Where-Object { -not $_.EndsWith('/') -and $_ -cne 'manifest.json' })
+          $pawnEntries = @($zip.Entries | Where-Object { $_.FullName.Replace('\', '/').StartsWith('PawnIO/', [StringComparison]::OrdinalIgnoreCase) })
           $zip.Dispose()
+          if ($pawnEntries.Count) { Write-Error "payload.zip must not contain PawnIO/: $(($pawnEntries | ForEach-Object FullName) -join ', ')"; exit 1 }
+          "ok: payload.zip has no PawnIO/ entries"
           $manNames = @($files | ForEach-Object { $_.path })
           if ($zipNames.Count -ne $manNames.Count) { Write-Error "payload.zip has $($zipNames.Count) file entries, manifest.json has $($manNames.Count)"; exit 1 }
           $diff = @(Compare-Object -CaseSensitive -ReferenceObject $manNames -DifferenceObject $zipNames)
@@ -200,7 +198,7 @@ jobs:
       - name: Build NexusPC-Setup.exe
         shell: pwsh
         run: |
-          dotnet publish windows/Nexus.Setup -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:PawnIoSha256=$env:PAWNIO_SHA256 -p:PawnIoLeafCertSha256=8166cb6a0b4d058ecf5e499193e3ee74f1da7b3aaa6fde89ca2111e61f0af792 -p:PawnIoVersion=2.2.0 "-p:Version=$env:NEXUS_VERSION" -o out
+          dotnet publish windows/Nexus.Setup -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true "-p:Version=$env:NEXUS_VERSION" -o out
           if ($LASTEXITCODE) { exit 1 }
           Get-Item out/NexusPC-Setup.exe | Format-List Name, Length
       - name: Setup exe imports only KnownDLLs (S-4)

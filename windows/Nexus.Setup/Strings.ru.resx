@@ -48,8 +48,8 @@
   <data name="SetupItemOpenRgb" xml:space="preserve">
     <value>OpenRGB — управление подсветкой</value>
   </data>
-  <data name="SetupItemPawnIo" xml:space="preserve">
-    <value>Драйвер PawnIO — температура процессора, подсветка платы и памяти</value>
+  <data name="SetupItemPawnIoCheck" xml:space="preserve">
+    <value>Проверка драйвера PawnIO (устанавливается отдельно)</value>
   </data>
   <data name="SetupItemStartMenu" xml:space="preserve">
     <value>Ярлык в меню «Пуск» и запуск при входе в Windows</value>
@@ -72,8 +72,8 @@
   <data name="SetupStageService" xml:space="preserve">
     <value>Настройка Nexus PC…</value>
   </data>
-  <data name="SetupStagePawnIo" xml:space="preserve">
-    <value>Установка драйвера PawnIO…</value>
+  <data name="SetupStageDriverCheck" xml:space="preserve">
+    <value>Проверка драйвера PawnIO…</value>
   </data>
   <data name="SetupStageTray" xml:space="preserve">
     <value>Запуск Nexus PC…</value>
@@ -159,8 +159,26 @@
   <data name="SetupFailedGeneric" xml:space="preserve">
     <value>Установка не удалась. Если повторяется — нажмите «Открыть журнал» и пришлите файл в поддержку.</value>
   </data>
-  <data name="SetupPawnIoSkipped" xml:space="preserve">
-    <value>Драйвер PawnIO не установлен. Nexus PC работает, но температура процессора и часть подсветки будут недоступны.</value>
+  <data name="SetupPawnIoInstallTitle" xml:space="preserve">
+    <value>Установите PawnIO</value>
+  </data>
+  <data name="SetupPawnIoInstallBody" xml:space="preserve">
+    <value>Без PawnIO недоступны температура и частота процессора и подсветка модулей памяти и некоторых материнских плат. Остальное работает. PawnIO — отдельная программа другого автора: установите её с pawnio.eu и нажмите «Проверить снова».</value>
+  </data>
+  <data name="SetupPawnIoCopyLink" xml:space="preserve">
+    <value>Скопировать ссылку https://pawnio.eu</value>
+  </data>
+  <data name="SetupPawnIoLinkCopied" xml:space="preserve">
+    <value>Ссылка скопирована: вставьте её в браузер</value>
+  </data>
+  <data name="SetupPawnIoCheckAgain" xml:space="preserve">
+    <value>Проверить снова</value>
+  </data>
+  <data name="SetupPawnIoFound" xml:space="preserve">
+    <value>Драйвер PawnIO найден.</value>
+  </data>
+  <data name="SetupPawnIoStillMissing" xml:space="preserve">
+    <value>PawnIO пока не найден. Если вы только что его установили, дождитесь окончания установки и попробуйте ещё раз.</value>
   </data>
   <data name="SetupUninstallTitle" xml:space="preserve">
     <value>Удаление Nexus PC</value>

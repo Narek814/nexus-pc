@@ -215,7 +215,7 @@ public sealed class StagingPathShapeTests
         using var memory = new MemoryStream();
         using (var zip = new System.IO.Compression.ZipArchive(memory, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
         {
-            foreach (var name in new[] { "Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "manifest.json", "version.txt", SetupPlan.PawnIoSetup })
+            foreach (var name in new[] { "Agent/Nexus.Agent.exe", "Tray/Nexus.Tray.exe", "manifest.json", "version.txt" })
             {
                 zip.CreateEntry(name);
             }
@@ -224,84 +224,6 @@ public sealed class StagingPathShapeTests
         using var read = new System.IO.Compression.ZipArchive(memory);
         Assert.Null(SetupPlan.CheckPayload(read));
     }
-}
-
-public sealed class PawnIoPolicyTests
-{
-    private const string FileHash = "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032";
-    private const string Leaf = "8166cb6a0b4d058ecf5e499193e3ee74f1da7b3aaa6fde89ca2111e61f0af792";
-    private static readonly PawnIoPin Pin = new(FileHash, Leaf, "2.2.0");
-
-    private static Func<bool, (int, string?)> Verify(int strict, int relaxed = 0, string? leaf = Leaf, List<bool>? calls = null) => revocation =>
-    {
-        calls?.Add(revocation);
-        var code = revocation ? strict : relaxed;
-        return (code, code == 0 ? leaf : null);
-    };
-
-    [Fact]
-    public void Pinned_file_with_valid_signature_and_exact_leaf_is_allowed()
-    {
-        var verdict = PawnIoPolicy.Check(Pin, FileHash.ToUpperInvariant(), Verify(0));
-        Assert.True(verdict.Allowed);
-        Assert.False(verdict.RevocationUnknown);
-    }
-
-    [Fact]
-    public void Missing_pins_refuse_without_checking()
-    {
-        var calls = new List<bool>();
-        Assert.False(PawnIoPolicy.Check(new PawnIoPin("", "", ""), FileHash, Verify(0, calls: calls)).Allowed);
-        Assert.False(PawnIoPolicy.Check(Pin with { LeafCertSha256 = "abc" }, FileHash, Verify(0, calls: calls)).Allowed);
-        Assert.Empty(calls);
-    }
-
-    [Fact]
-    public void Wrong_file_hash_is_refused_before_the_signature_is_looked_at()
-    {
-        var calls = new List<bool>();
-        Assert.False(PawnIoPolicy.Check(Pin, Leaf, Verify(0, calls: calls)).Allowed);
-        Assert.Empty(calls);
-    }
-
-    [Fact]
-    public void Other_leaf_certificate_is_refused_even_with_a_valid_signature() =>
-        Assert.False(PawnIoPolicy.Check(Pin, FileHash, Verify(0, leaf: FileHash)).Allowed);
-
-    [Fact]
-    public void Revoked_or_invalid_signature_is_refused_and_not_retried()
-    {
-        var calls = new List<bool>();
-        Assert.False(PawnIoPolicy.Check(Pin, FileHash, Verify(PawnIoPolicy.CertERevoked, calls: calls)).Allowed);
-        Assert.False(PawnIoPolicy.Check(Pin, FileHash, Verify(unchecked((int)0x800B0100), calls: calls)).Allowed);
-        Assert.Equal([true, true], calls);
-    }
-
-    [Theory]
-    [InlineData(PawnIoPolicy.CryptERevocationOffline)]
-    [InlineData(PawnIoPolicy.CryptENoRevocationCheck)]
-    [InlineData(PawnIoPolicy.CertERevocationFailure)]
-    public void Unknown_revocation_is_allowed_only_with_valid_signature_and_exact_leaf_and_is_flagged(int offline)
-    {
-        var allowed = PawnIoPolicy.Check(Pin, FileHash, Verify(offline));
-        Assert.True(allowed.Allowed);
-        Assert.True(allowed.RevocationUnknown);
-        Assert.False(PawnIoPolicy.Check(Pin, FileHash, Verify(offline, relaxed: unchecked((int)0x800B0109))).Allowed);
-        Assert.False(PawnIoPolicy.Check(Pin, FileHash, Verify(offline, leaf: FileHash)).Allowed);
-    }
-
-    [Fact]
-    public void Started_image_must_be_the_staged_file()
-    {
-        const string staged = @"C:\Program Files\NexusPC\.staging-1\PawnIO\PawnIO_setup.exe";
-        Assert.True(PawnIoPolicy.SameImage(staged.ToUpperInvariant(), staged));
-        Assert.True(PawnIoPolicy.SameImage(@"\\?\" + staged, staged));
-        Assert.False(PawnIoPolicy.SameImage(@"C:\Users\x\AppData\Local\Temp\PawnIO_setup.exe", staged));
-        Assert.False(PawnIoPolicy.SameImage(null, staged));
-    }
-
-    [Fact]
-    public void Developer_build_has_no_pins() => Assert.False(PawnIoPin.FromAssembly().Complete);
 }
 
 public sealed class PayloadBackslashNameTests
