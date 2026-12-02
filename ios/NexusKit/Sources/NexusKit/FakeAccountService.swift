@@ -38,6 +38,16 @@ public actor FakeAccountService: AccountService {
         case deleteInternal
         /// A9: two-step verification on: no code → `.totpRequired`, `deleteTotpCode` → success.
         case deleteNeedsTotp
+        /// A9 Apple: `apple.code_required`.
+        case deleteAppleCodeRequired
+        /// A9 Apple: `apple.code_invalid` (nothing deleted).
+        case deleteAppleCodeInvalid
+        /// A9 Apple: deleted, `apple_revoke: "failed"`.
+        case deleteAppleRevokeFailed
+        /// A9: deleted, `subscription_active: true`.
+        case deleteSubscriptionActive
+        /// A10: `appstore-verify` answers `appstore.account_mismatch` (`success` grants Pro).
+        case appStoreMismatch
     }
 
     /// The only code `deleteNeedsTotp` accepts.
@@ -338,6 +348,36 @@ public actor FakeAccountService: AccountService {
         pcs = nil
     }
 
+    /// The authorization code is not recorded (steps only).
+    public func deleteAppleAccount(identityToken: Data, nonce: String,
+                                   authorizationCode: String, totpCode: String?) async throws -> DeleteAccountResult {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        deleteSteps.append("apple")
+        if scenario == .appleCancelled { throw AccountError.appleCancelled }
+        if scenario == .appleFailed || authorizationCode.isEmpty { throw AccountError.appleFailed }
+        if scenario == .deleteNeedsTotp {
+            guard let totpCode else { throw AccountError.totpRequired }
+            deleteSteps.append("totp")
+            guard AccountForms.normalizeTotp(totpCode) == Self.deleteTotpCode else { throw AccountError.totpInvalid }
+        }
+        deleteSteps.append("delete")
+        deleteAttempts += 1
+        switch scenario {
+        case .deleteReauthRequired: throw AccountError.reauthRequired
+        case .deleteAppleCodeRequired: throw AccountError.appleCodeRequired
+        case .deleteAppleCodeInvalid: throw AccountError.appleCodeInvalid
+        case .deleteRateLimited: throw AccountError.rateLimited(retryAfter: Self.rateLimitRetryAfter)
+        case .deleteInternal where deleteAttempts == 1: throw AccountError.internal
+        default: break
+        }
+        account = nil
+        pendingEmail = nil
+        pcs = nil
+        return DeleteAccountResult(appleRevokeFailed: scenario == .deleteAppleRevokeFailed,
+                                   subscriptionActive: scenario == .deleteSubscriptionActive)
+    }
+
     private func currentPcs() -> [AccountPc] {
         if let pcs { return pcs }
         let today = now()
@@ -375,6 +415,22 @@ public actor FakeAccountService: AccountService {
     private static func copy(_ account: AccountSnapshot, totp: Bool, at date: Date) -> AccountSnapshot {
         AccountSnapshot(email: account.email, signInMethod: account.signInMethod, plan: account.plan,
                         totpEnabled: totp, fetchedAt: date)
+    }
+}
+
+// A10 in Debug with `NexusPC.storekit`: verify grants Pro to the signed-in fake account (no server).
+extension FakeAccountService: AppStoreVerifying {
+    public func accountUserId() async -> UUID? {
+        account == nil ? nil : UUID(uuidString: Self.sampleAccountId)
+    }
+
+    public func verifyAppStoreTransaction(id: UInt64) async throws -> AppStoreEntitlement {
+        try await common()
+        guard let current = account else { throw AccountError.authRequired }
+        if scenario == .appStoreMismatch { throw AccountError.appStoreAccountMismatch }
+        account = AccountSnapshot(email: current.email, signInMethod: current.signInMethod, plan: .pro,
+                                  totpEnabled: current.totpEnabled, fetchedAt: now())
+        return AppStoreEntitlement(plan: .pro, state: "active", expires: nil)
     }
 }
 #endif

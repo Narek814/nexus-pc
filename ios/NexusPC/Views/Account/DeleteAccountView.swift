@@ -1,18 +1,15 @@
+import AuthenticationServices
 import NexusKit
+import StoreKit
 import SwiftUI
 
 /// A9 Delete account (docs/design/ios-account.md 2.10, Guideline 5.1.1(v)). Step 1 — what is deleted and what stays;
-/// step 2 — password (+ 2FA code) and deletion right away. Pairings with PCs and the device key are not touched.
-/// Apple-only accounts: re-sign-in with Apple is not available yet (owner decision 2026-11-30) — a notice instead.
+/// step 2 — password (+ 2FA code), or Sign in with Apple for Apple accounts (E7-5), and deletion right away.
+/// Pairings with PCs and the device key are not touched. `.done` — notices after deletion, when there are any.
 struct DeleteAccountView: View {
     @Bindable var model: AccountModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    /// Gives the PC controller for the Help & Support link (Apple-only notice).
-    @Environment(\.pairingContext) private var pairing
-
-    /// Subscription warning (`account.delete.sub.*`): off until E7.
-    static let showsSubscriptionBlock = false
 
     init(model: AccountModel) {
         self.model = model
@@ -26,6 +23,7 @@ struct DeleteAccountView: View {
                     switch model.deleteStep {
                     case .overview: overview
                     case .reauth: reauth
+                    case .done: done
                     }
                 }
                 .padding(Theme.Space.xl)
@@ -34,13 +32,20 @@ struct DeleteAccountView: View {
         .navigationTitle(Text("account.delete.row"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.beginDelete() }
-        .onDisappear { if !model.accountDeleted { model.cancelDelete() } }
+        .onDisappear {
+            if model.deleteStep == .done {
+                model.acknowledgeDeletion()
+            } else if !model.accountDeleted {
+                model.cancelDelete()
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.deleteWentToBackground() }
         }
         .onChange(of: model.accountDeleted) { _, deleted in
-            if deleted { dismiss() }
+            if deleted && !model.deleteHasNotices { dismiss() }
         }
+        .manageSubscriptionsSheet(isPresented: $model.isManageSubscriptionsPresented)
     }
 
     // MARK: Step 1
@@ -62,9 +67,8 @@ struct DeleteAccountView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("account.delete.list"))
         paragraph("account.delete.keeps")
-        if Self.showsSubscriptionBlock {
-            // E7: App Store / website subscription warning and "Manage Subscriptions".
-            WarningBlock("account.delete.sub.appstore")
+        if model.deleteShowsSubscriptionWarning {
+            subscriptionBlock
         }
         NeonButton(title: "account.delete.continue", systemImage: "arrow.right", role: .destructive) {
             model.continueDelete()
@@ -78,15 +82,40 @@ struct DeleteAccountView: View {
     @ViewBuilder
     private var reauth: some View {
         if model.isAppleUser {
-            // TEMP until Apple re-sign-in: no password field, no Apple button.
-            WarningBlock("account.delete.apple.unavailable")
-            if let controller = pairing?.controller {
-                NavigationLink {
-                    HelpView(controller: controller)
-                } label: {
-                    NavRow(title: "more.help", systemImage: "questionmark.circle")
-                }
-                .buttonStyle(PressableButtonStyle())
+            Text("account.delete.reauth.title")
+                .font(Theme.Typography.title)
+                .foregroundStyle(Theme.Palette.textPrimary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            paragraph("account.delete.apple.body")
+            if let error = model.deleteError {
+                ErrorCard(message: String(localized: error))
+            }
+            if model.deleteShowsTotp {
+                // Entered before the Apple sheet: the one-time Apple code is then used right away.
+                CodeField("account.totp.title", code: $model.deleteTotpCode, error: model.deleteTotpError,
+                          isLoading: model.isDeleting)
+                    .disabled(model.isDeleting)
+                    .onChange(of: model.deleteTotpCode) { _, _ in model.deleteTotpChanged() }
+            }
+            SignInWithAppleButton(.continue) { request in
+                model.prepareAppleDeleteRequest(request)
+            } onCompletion: { result in
+                Task { await model.completeAppleDelete(result) }
+            }
+            .signInWithAppleButtonStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: Theme.Size.hit)
+            .frame(height: 50)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            .disabled(!model.canStartAppleDelete)
+            .opacity(model.canStartAppleDelete ? 1 : Theme.Size.disabledOpacity)
+            .accessibilityLabel(Text("account.delete.apple.button"))
+            .padding(.top, Theme.Space.m)
+            if model.isDeleting {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(Text("common.inProgress"))
             }
             cancelButton
         } else {
@@ -126,7 +155,46 @@ struct DeleteAccountView: View {
         }
     }
 
+    // MARK: Done (notices after deletion)
+
+    @ViewBuilder
+    private var done: some View {
+        Text("account.delete.done")
+            .font(Theme.Typography.title)
+            .foregroundStyle(Theme.Palette.textPrimary)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+        if model.deleteResult?.appleRevokeFailed == true {
+            WarningBlock("account.delete.apple.revokeFailed")
+        }
+        if model.deleteResult?.subscriptionActive == true {
+            subscriptionBlock
+        }
+        NeonButton(title: "common.done", systemImage: "checkmark") {
+            dismiss() // onDisappear → acknowledgeDeletion()
+        }
+        .padding(.top, Theme.Space.m)
+    }
+
     // MARK: Parts
+
+    /// Deleting the account does not cancel an App Store subscription: warning and the Apple sheet.
+    @ViewBuilder
+    private var subscriptionBlock: some View {
+        WarningBlock("account.delete.sub.appstore")
+        Button {
+            model.isManageSubscriptionsPresented = true
+        } label: {
+            Text("account.delete.sub.manage")
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Theme.Palette.accentPrimary)
+                .lineLimit(nil)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.hit)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private var cancelButton: some View {
         Button {

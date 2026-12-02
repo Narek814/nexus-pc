@@ -125,7 +125,12 @@ final class AccountModel {
     private(set) var totpEnabledJustNow = false
 
     // MARK: A9 Delete account
-    enum DeleteStep: Equatable { case overview, reauth }
+    /// `.done`: deleted, with notices to read (Apple access not revoked, subscription still active).
+    enum DeleteStep: Equatable { case overview, reauth, done }
+    /// 200 answer of the last successful deletion (notices only; no secrets).
+    private(set) var deleteResult: DeleteAccountResult?
+    /// Nonce for the Apple re-sign-in of A9 (memory only).
+    private var appleDeleteNonce: AppleSignInNonce?
     private(set) var deleteStep: DeleteStep = .overview
     var deletePassword = ""
     var deleteTotpCode = ""
@@ -144,22 +149,53 @@ final class AccountModel {
     /// A8a notifications and the A5 badge (memory cache for the app run).
     let events: AccountEventsModel
 
-    init(service: any AccountService) {
+    // MARK: A10 Pro purchase (StoreKit 2, E7-4)
+    enum ProductsState: Equatable { case idle, loading, loaded([StoreProduct]), failed }
+    private(set) var productsState: ProductsState = .idle
+    private(set) var isPurchasing = false
+    private(set) var isRestoring = false
+    /// Last purchase / restore message shown under the buttons; `nil` → nothing.
+    private(set) var purchaseMessage: LocalizedStringResource?
+    /// Ask to Buy / extra confirmation: waiting, Pro is not granted.
+    private(set) var purchasePending = false
+    /// StoreKit has a local Pro subscription. A hint only ("updating" text, the Manage link); Pro itself comes
+    /// from the server.
+    private(set) var hasLocalProHint = false
+    var isManageSubscriptionsPresented = false
+    /// `nil` when there is no StoreKit or the account service cannot verify purchases: buying is off.
+    private let purchases: PurchaseCoordinator?
+    private let store: (any StoreService)?
+    private var updatesTask: Task<Void, Never>?
+
+    init(service: any AccountService, store: (any StoreService)? = nil) {
         self.service = service
         #if DEBUG
         self.fake = service as? FakeAccountService
         #endif
         self.events = AccountEventsModel(service: service)
+        self.store = store
+        if let store, let verifier = service as? AppStoreVerifying {
+            self.purchases = PurchaseCoordinator(store: store, verifier: verifier)
+        } else {
+            self.purchases = nil
+        }
         events.account = self
     }
 
     /// The one app-wide model: More → Account and email links (`RootTabView`) use the same instance.
+    /// The StoreKit listener starts here, at app launch.
     static let shared: AccountModel? = {
         if let config = AccountFeature.config {
-            return AccountModel(service: GoTrueAccountService(config: config, store: KeychainAccountSessionStore()))
+            let model = AccountModel(service: GoTrueAccountService(config: config, store: KeychainAccountSessionStore()),
+                                     store: StoreKitStoreService())
+            model.startStoreListener()
+            return model
         }
         #if DEBUG
-        return .debug()
+        // Debug without a server: the fake grants Pro on verify (StoreKit Configuration `NexusPC.storekit`).
+        let model = AccountModel(service: FakeAccountService(), store: StoreKitStoreService())
+        model.startStoreListener()
+        return model
         #else
         return nil // Release without an account server: no Account row
         #endif
@@ -710,6 +746,8 @@ final class AccountModel {
         deleteTotpCode = ""
         deleteNeedsTotp = false
         accountDeleted = false
+        deleteResult = nil
+        appleDeleteNonce = nil
         clearDeleteErrors()
     }
 
@@ -810,11 +848,263 @@ final class AccountModel {
         }
     }
 
+    // MARK: A9 for Sign in with Apple accounts (E7-5)
+
+    /// Before deletion, by the entitlement: Pro from the server or a local App Store subscription. Deleting the
+    /// account does not cancel an App Store subscription.
+    var deleteShowsSubscriptionWarning: Bool { snapshot?.plan == .pro || hasLocalProHint }
+
+    var canStartAppleDelete: Bool {
+        guard isAppleUser, !isDeleting, !isRateLimited, !isOffline else { return false }
+        return !deleteShowsTotp || AccountForms.normalizeTotp(deleteTotpCode) != nil
+    }
+
+    /// After deletion the screen stays open only to show notices (`.done`).
+    var deleteHasNotices: Bool {
+        guard let result = deleteResult else { return false }
+        return result.appleRevokeFailed || result.subscriptionActive
+    }
+
+    /// Re-sign-in with Apple for deletion: a new nonce every time; only the hash goes to Apple.
+    func prepareAppleDeleteRequest(_ request: ASAuthorizationAppleIDRequest) {
+        clearDeleteErrors()
+        let nonce = AppleSignInNonce.random()
+        appleDeleteNonce = nonce
+        request.requestedScopes = []
+        request.nonce = nonce.hashed
+    }
+
+    /// The Apple authorization code lives only inside this call: it is sent once and never stored or logged.
+    func completeAppleDelete(_ result: Result<ASAuthorization, Error>) async {
+        let nonce = appleDeleteNonce
+        appleDeleteNonce = nil
+        switch result {
+        case let .failure(error):
+            if let authError = error as? ASAuthorizationError, authError.code == .canceled { return }
+            applyAppleDelete(.from(.failure(.appleFailed)))
+        case let .success(authorization):
+            guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let token = credential.identityToken,
+                  let codeData = credential.authorizationCode,
+                  let code = String(data: codeData, encoding: .utf8),
+                  let nonce else {
+                applyAppleDelete(.from(.failure(.appleFailed)))
+                return
+            }
+            // The TOTP code is entered before the Apple sheet, so the one-time Apple code is used at once.
+            let totp = deleteShowsTotp ? AccountForms.normalizeTotp(deleteTotpCode) : nil
+            isDeleting = true
+            defer { isDeleting = false }
+            let outcome: AppleDeleteOutcome
+            do {
+                let value = try await service.deleteAppleAccount(identityToken: token, nonce: nonce.raw,
+                                                                 authorizationCode: code, totpCode: totp)
+                outcome = .from(.success(value))
+            } catch {
+                outcome = .from(.failure(error as? AccountError ?? .internal))
+            }
+            applyAppleDelete(outcome)
+        }
+    }
+
+    private func applyAppleDelete(_ outcome: AppleDeleteOutcome) {
+        clearDeleteErrors()
+        switch outcome {
+        case let .deleted(result):
+            deleteTotpCode = ""
+            deleteNeedsTotp = false
+            deleteResult = result
+            finishDeletion()
+        case .signInAgain(.notFresh):
+            deleteTotpCode = ""
+            deleteError = "account.delete.apple.reauthRequired"
+        case .signInAgain(.codeRejected):
+            deleteTotpCode = "" // a TOTP code expires too; a new one goes with the new Apple sign-in
+            deleteError = "account.delete.apple.codeInvalid"
+        case .signInAgain(.otherAppleId):
+            deleteTotpCode = ""
+            deleteError = "account.delete.apple.otherAppleId"
+        case .needsTotp:
+            deleteNeedsTotp = true
+            deleteTotpCode = ""
+            deleteError = "account.delete.apple.totp"
+        case .totpInvalid:
+            deleteNeedsTotp = true
+            deleteTotpCode = ""
+            deleteTotpError = "account.error.totpInvalid"
+        case .cancelled:
+            break
+        case .offline:
+            deleteError = "account.offline"
+        case let .rateLimited(retryAfter):
+            deleteError = "error.rateLimited"
+            applyRateLimit(AccountError.rateLimited(retryAfter: retryAfter))
+        case .failed:
+            deleteError = "account.delete.failed"
+        case .signedOut:
+            deleteError = "account.error.authRequired"
+            clearAccountState()
+        }
+    }
+
+    /// Same path as sign-out; pairings with PCs are not touched. With notices the screen shows `.done` first:
+    /// the local account state is cleared on "Done" or when A9 closes (`acknowledgeDeletion`), otherwise the
+    /// A9 link would vanish with the snapshot and close the screen before the notices are read. The service has
+    /// already wiped the stored session either way.
+    private func finishDeletion() {
+        accountDeleted = true
+        AccessibilityNotification.Announcement(String(localized: "account.delete.done")).post()
+        if deleteHasNotices {
+            deleteStep = .done
+        } else {
+            clearDeletedAccount()
+            deleteStep = .reauth
+        }
+    }
+
+    /// Leaving the `.done` step: the deleted account disappears from the app.
+    func acknowledgeDeletion() {
+        guard deleteStep == .done else { return }
+        clearDeletedAccount()
+        beginDelete()
+    }
+
+    private func clearDeletedAccount() {
+        clearAccountState()
+        events.forget()
+        snapshot = nil
+        hasLoaded = true
+    }
+
     private func clearDeleteErrors() {
         deleteError = nil
         deleteTotpError = nil
         deleteCanRetry = false
         isDeleteOffline = false
+    }
+
+    // MARK: - A10 Pro purchase (rules in `PurchaseCoordinator`, NexusKit)
+
+    /// Purchases can work in this build (StoreKit and an account server that verifies them).
+    var isPurchaseAvailable: Bool { purchases != nil }
+
+    var loadedProducts: [StoreProduct] {
+        if case let .loaded(products) = productsState { return products }
+        return []
+    }
+
+    /// Subscribe is active: signed in, products loaded, nothing in progress, online.
+    var canPurchase: Bool {
+        snapshot != nil && !loadedProducts.isEmpty && !isPurchasing && !isRestoring && !isOffline
+    }
+
+    /// `Transaction.updates` from app launch, after the transactions an earlier run left unfinished.
+    func startStoreListener() {
+        guard updatesTask == nil, let purchases, let store else { return }
+        updatesTask = Task { [weak self] in
+            if let entitlement = await purchases.processUnfinished() {
+                await self?.applyServer(entitlement)
+            }
+            for await result in store.updates() {
+                guard let outcome = await purchases.handle(result) else { continue }
+                await self?.applyUpdate(outcome)
+            }
+        }
+    }
+
+    /// A10 open and "Try Again": products from the App Store, plus the local hint.
+    func loadProducts() async {
+        guard let store else { return }
+        if case .loading = productsState { return }
+        productsState = .loading
+        do {
+            let products = try await store.loadProducts()
+            productsState = products.isEmpty ? .failed : .loaded(products)
+        } catch {
+            productsState = .failed
+        }
+        await refreshLocalHint()
+    }
+
+    func purchase(_ product: ProProduct) async {
+        guard let purchases, canPurchase else { return }
+        purchaseMessage = nil
+        isPurchasing = true
+        defer { isPurchasing = false }
+        await apply(await purchases.purchase(product))
+    }
+
+    func restorePurchases() async {
+        guard let purchases, !isPurchasing, !isRestoring else { return }
+        purchaseMessage = nil
+        isRestoring = true
+        defer { isRestoring = false }
+        await apply(await purchases.restore())
+    }
+
+    private func refreshLocalHint() async {
+        guard let purchases else { return }
+        hasLocalProHint = await purchases.hasLocalProEntitlement()
+    }
+
+    private func apply(_ outcome: PurchaseOutcome) async {
+        switch outcome {
+        case let .entitlement(entitlement):
+            purchasePending = false
+            await applyServer(entitlement)
+            if entitlement.plan != .pro { purchaseMessage = "pro.restore.inactive" }
+        case .pending:
+            purchasePending = true
+            purchaseMessage = "pro.purchase.pending"
+        case .cancelled:
+            break
+        case .nothingToRestore:
+            purchaseMessage = "pro.restore.nothing"
+        case let .failed(failure):
+            purchaseMessage = Self.message(for: failure)
+            if case let .rateLimited(retryAfter) = failure {
+                applyRateLimit(AccountError.rateLimited(retryAfter: retryAfter))
+            }
+            if failure == .signInRequired, snapshot != nil { await refresh() }
+        }
+        await refreshLocalHint()
+    }
+
+    /// From `Transaction.updates`: only the server answer and "another account" are shown; network failures stay
+    /// silent (the transaction stays unfinished and is sent again on the next launch).
+    private func applyUpdate(_ outcome: PurchaseOutcome) async {
+        switch outcome {
+        case let .entitlement(entitlement):
+            purchasePending = false
+            await applyServer(entitlement)
+        case .failed(.accountMismatch):
+            purchaseMessage = "pro.purchase.mismatch"
+        default:
+            break
+        }
+        await refreshLocalHint()
+    }
+
+    /// The server answer is the plan; then the full account is read again (A5).
+    private func applyServer(_ entitlement: AppStoreEntitlement) async {
+        if let current = snapshot {
+            snapshot = AccountSnapshot(email: current.email, signInMethod: current.signInMethod, plan: entitlement.plan,
+                                       totpEnabled: current.totpEnabled, fetchedAt: Date())
+        }
+        await refresh()
+    }
+
+    static func message(for failure: PurchaseFailure) -> LocalizedStringResource {
+        switch failure {
+        case .signInRequired: return "pro.purchase.signIn"
+        case .unverified: return "pro.purchase.unverified"
+        case .accountMismatch: return "pro.purchase.mismatch"
+        case .offline: return "account.offline"
+        case .rateLimited: return "error.rateLimited"
+        case .storeUnavailable: return "pro.purchase.storeUnavailable"
+        case .productUnavailable: return "pro.loadFailed"
+        case .server: return "account.error.internal"
+        }
     }
 
     // MARK: - Errors
@@ -840,6 +1130,10 @@ final class AccountModel {
         case .badRequest: return "account.error.badRequest"
         case .pcNotFound: return "account.error.pcNotFound"
         case .reauthRequired: return "account.error.reauthRequired"
+        case .appStoreAccountMismatch: return "pro.purchase.mismatch"
+        case .appStoreUnavailable: return "pro.purchase.storeUnavailable"
+        case .appleCodeRequired, .appleCodeInvalid: return "account.delete.apple.codeInvalid"
+        case .appleAccountMismatch: return "account.delete.apple.otherAppleId"
         }
     }
 

@@ -1210,6 +1210,121 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.requests.filter { $0.path == "/functions/v1/delete-account" }.count, 1, "no retry")
     }
 
+    // MARK: A9 Apple (E7-5)
+
+    private let appleIdToken = Data("apple-id-token".utf8)
+    private let appleCode = "apple-auth-code"
+
+    func testDeleteAppleAccountIdTokenThenDeleteWithCode() async throws {
+        let store = signedInStore()
+        let stored = try XCTUnwrap(store.loadSession()?.accessToken)
+        deleteStub(delete: .json(200, ["apple_revoke": "failed", "subscription_active": true]))
+        let result = try await service(store).deleteAppleAccount(identityToken: appleIdToken, nonce: "raw-nonce",
+                                                                 authorizationCode: appleCode, totpCode: nil)
+        XCTAssertEqual(result, DeleteAccountResult(appleRevokeFailed: true, subscriptionActive: true))
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "GET /auth/v1/user", "POST /functions/v1/delete-account"])
+        let requests = StubURLProtocol.requests
+        XCTAssertEqual(requests[0].query["grant_type"], "id_token")
+        XCTAssertEqual(requests[0].json?["provider"] as? String, "apple")
+        XCTAssertEqual(requests[0].json?["id_token"] as? String, "apple-id-token")
+        XCTAssertEqual(requests[0].json?["nonce"] as? String, "raw-nonce")
+        assertCommonHeaders(requests[1], bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertEqual(requests[2].json?["apple_authorization_code"] as? String, appleCode)
+        XCTAssertEqual(requests[2].json?.count, 1)
+        assertCommonHeaders(requests[2], bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertNotEqual(requests[2].headers["Authorization"], "Bearer \(stored)")
+        XCTAssertNil(store.loadSession(), "account data cleared after deletion")
+    }
+
+    func testDeleteAppleAccountCodeErrorsKeepSession() async throws {
+        let cases: [(String, Int, AccountError)] = [("apple.code_invalid", 400, .appleCodeInvalid),
+                                                    ("apple.code_required", 400, .appleCodeRequired),
+                                                    ("reauth.required", 401, .reauthRequired)]
+        for (code, status, expected) in cases {
+            let store = signedInStore()
+            let before = store.loadSession()
+            deleteStub(delete: .json(status, ["error": code]))
+            await assertThrows(expected) {
+                _ = try await self.service(store).deleteAppleAccount(identityToken: self.appleIdToken, nonce: "n",
+                                                                     authorizationCode: self.appleCode, totpCode: nil)
+            }
+            XCTAssertEqual(store.loadSession(), before, "\(code): the stored session stays, nothing deleted")
+            XCTAssertEqual(StubURLProtocol.requests.last?.path, "/auth/v1/logout", "the fresh session is ended")
+            XCTAssertEqual(StubURLProtocol.requests.filter { $0.path == "/functions/v1/delete-account" }.count, 1)
+        }
+    }
+
+    func testDeleteAppleAccountFailedAppleGrantSendsNoDelete() async throws {
+        let store = signedInStore()
+        deleteStub(grant: error(400, "invalid_grant"))
+        await assertThrows(.appleFailed) {
+            _ = try await self.service(store).deleteAppleAccount(identityToken: self.appleIdToken, nonce: "n",
+                                                                 authorizationCode: self.appleCode, totpCode: nil)
+        }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/functions/v1/delete-account" })
+        XCTAssertNotNil(store.loadSession())
+    }
+
+    func testDeleteAppleAccountOtherAppleIdIsRejected() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        let claims = ["aal": "aal1", "sid": "fresh", "sub": "other-user"]
+        let payload = Base64URL.encode(try JSONSerialization.data(withJSONObject: claims, options: [.sortedKeys]))
+        let otherJwt = "eyJhbGciOiJIUzI1NiJ9.\(payload).sig"
+        var grant = freshToken()
+        grant["access_token"] = otherJwt
+        deleteStub(grant: .json(200, grant))
+        await assertThrows(.appleAccountMismatch) {
+            _ = try await self.service(store).deleteAppleAccount(identityToken: self.appleIdToken, nonce: "n",
+                                                                 authorizationCode: self.appleCode, totpCode: nil)
+        }
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "POST /auth/v1/logout"])
+        assertCommonHeaders(StubURLProtocol.requests[1], bearer: otherJwt)
+        XCTAssertEqual(store.loadSession(), before, "nothing deleted, nothing local cleared")
+        XCTAssertEqual(store.items["pc.paired"], paired["pc.paired"])
+    }
+
+    func testDeleteAppleAccountWithTotpVerifiesToAal2ThenDeletes() async throws {
+        let store = signedInStore()
+        deleteStub(user: user(totp: "verified", provider: "apple"))
+        _ = try await service(store).deleteAppleAccount(identityToken: appleIdToken, nonce: "n",
+                                                        authorizationCode: appleCode, totpCode: "123456")
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "GET /auth/v1/user",
+                                     "POST /auth/v1/factors/factor-1/challenge", "POST /auth/v1/factors/factor-1/verify",
+                                     "POST /functions/v1/delete-account"])
+        let delete = try XCTUnwrap(StubURLProtocol.requests.last)
+        assertCommonHeaders(delete, bearer: Self.freshJwt(aal: "aal2"))
+        XCTAssertEqual(delete.json?["apple_authorization_code"] as? String, appleCode)
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testDeleteAppleAccountTotpMissingOrWrongSendsNoDelete() async throws {
+        for (code, expected) in [(nil, AccountError.totpRequired), ("000000", .totpInvalid)] as [(String?, AccountError)] {
+            let store = signedInStore()
+            let before = store.loadSession()
+            deleteStub(user: user(totp: "verified", provider: "apple"))
+            await assertThrows(expected) {
+                _ = try await self.service(store).deleteAppleAccount(identityToken: self.appleIdToken, nonce: "n",
+                                                                     authorizationCode: self.appleCode, totpCode: code)
+            }
+            XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/functions/v1/delete-account" },
+                           "the Apple code is never sent without aal2")
+            XCTAssertEqual(StubURLProtocol.requests.last?.path, "/auth/v1/logout", "the aal1 session is ended")
+            XCTAssertEqual(store.loadSession(), before)
+        }
+    }
+
+    func testDeleteAppleAccountTotpThenStaleAppleCode() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        deleteStub(user: user(totp: "verified", provider: "apple"), delete: .json(400, ["error": "apple.code_invalid"]))
+        await assertThrows(.appleCodeInvalid) {
+            _ = try await self.service(store).deleteAppleAccount(identityToken: self.appleIdToken, nonce: "n",
+                                                                 authorizationCode: self.appleCode, totpCode: "123456")
+        }
+        XCTAssertEqual(store.loadSession(), before, "nothing deleted: sign in with Apple again")
+    }
+
     func testDeleteAccountTotpRequiredWithoutCode() async throws {
         let store = signedInStore(aal: "aal2")
         let before = store.loadSession()

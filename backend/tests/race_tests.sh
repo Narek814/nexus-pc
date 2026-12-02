@@ -505,5 +505,53 @@ SQL
   || { echo "FAIL race_pc_lock_restored" >&2; exit 1; }
 race_passed=$((race_passed + 1))
 
+# 9. E7-2: two parallel apply_appstore_event for one new original transaction
+#    id (different event ids), each transaction held open 0.5 s. The per-otid
+#    advisory lock serializes them: both 'applied' (insert, then update), one
+#    subscriptions row, two ledger rows, no ERROR (no unique_violation).
+#    Then the same event id twice in parallel: one 'applied', one 'duplicate'.
+psql_run >/dev/null <<SQL
+insert into auth.users values ('00000000-0000-0000-0000-0000000ace75', 'race75@example.test');
+SQL
+for i in 1 2; do
+  psql_run >"$race_dir/as$i" 2>&1 <<SQL &
+begin;
+set local role service_role;
+select pg_sleep(0.2) \g /dev/null
+select public.apply_appstore_event('race-as-$i', 'Production', 'DID_RENEW',
+  '00000000-0000-0000-0000-0000000ace75', 'race-otid-1', 'pro_monthly', 'active',
+  now() + interval '30 days', null, true, '2026-12-01 00:00:00+00', 'race-tx-$i');
+select pg_sleep(0.5) \g /dev/null
+commit;
+SQL
+done
+wait
+ok="$(cat "$race_dir"/as? | grep -c '^applied$' || true)"
+err="$(cat "$race_dir"/as? | grep -c 'ERROR' || true)"
+rows="$(psql_run -c "select count(*) from public.subscriptions where original_transaction_id = 'race-otid-1'")"
+evs="$(psql_run -c "select count(*) from public.payment_events where event_id in ('race-as-1', 'race-as-2')")"
+[ "$ok" = 2 ] && [ "$err" = 0 ] && [ "$rows" = 1 ] && [ "$evs" = 2 ] \
+  || { echo "FAIL race_appstore_same_otid applied=$ok errors=$err rows=$rows events=$evs" >&2; cat "$race_dir"/as? >&2; exit 1; }
+race_passed=$((race_passed + 1))
+
+for i in 1 2; do
+  psql_run >"$race_dir/ad$i" 2>&1 <<SQL &
+begin;
+set local role service_role;
+select pg_sleep(0.2) \g /dev/null
+select public.apply_appstore_event('race-ad', 'Production', 'SUBSCRIBED',
+  '00000000-0000-0000-0000-0000000ace75', 'race-otid-2', 'pro_monthly', 'active',
+  now() + interval '30 days', null, true, now());
+select pg_sleep(0.5) \g /dev/null
+commit;
+SQL
+done
+wait
+o="$(cat "$race_dir"/ad? | sort | tr '\n' ' ')"
+rows="$(psql_run -c "select count(*) from public.subscriptions where original_transaction_id = 'race-otid-2'")"
+[ "$o" = "applied duplicate " ] && [ "$rows" = 1 ] \
+  || { echo "FAIL race_appstore_same_event got='$o' rows=$rows" >&2; exit 1; }
+race_passed=$((race_passed + 1))
+
 echo "race_tests: $race_passed checks passed"
 total=$((total + race_passed))

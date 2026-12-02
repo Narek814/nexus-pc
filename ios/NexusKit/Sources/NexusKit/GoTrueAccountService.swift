@@ -8,7 +8,7 @@ import Foundation
 /// - The password is kept in memory only for "I've Confirmed" (A2) and only up to 15 minutes.
 /// - Nothing here is logged: not tokens, codes, passwords, emails, response bodies or link URLs.
 /// - Server texts never reach the user: errors become neutral `AccountError` values.
-public actor GoTrueAccountService: AccountService, AccountLinkHandling {
+public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStoreVerifying {
     public static let confirmRedirect = "nexuspc://auth/confirm"
     public static let resetRedirect = "nexuspc://auth/reset"
     /// Refresh when the access token has less than this left.
@@ -517,6 +517,80 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         wipeLocal() // account data only: pairings, the Secure Enclave key and the PC cache are not touched
     }
 
+    /// The Apple authorization code is one-time: it lives only in this call and is never stored or logged.
+    public func deleteAppleAccount(identityToken: Data, nonce: String,
+                                   authorizationCode: String, totpCode: String?) async throws -> DeleteAccountResult {
+        let stored = try await validSession() // no session → .authRequired, nothing is sent
+        guard let idToken = String(data: identityToken, encoding: .utf8), !authorizationCode.isEmpty else {
+            throw AccountError.appleFailed
+        }
+        var fresh: AccountSession
+        do {
+            let (data, _) = try await send(.post, auth: "token", query: [URLQueryItem(name: "grant_type", value: "id_token")],
+                                           body: ["provider": "apple", "id_token": idToken, "nonce": nonce])
+            guard let parsed = try decode(TokenResponse.self, data).session(now: now()) else { throw AccountError.internal }
+            fresh = parsed
+        } catch {
+            switch Self.accountError(for: error, userCall: false) {
+            case .offline: throw AccountError.offline
+            case let .rateLimited(retryAfter): throw AccountError.rateLimited(retryAfter: retryAfter)
+            default: throw AccountError.appleFailed // nothing deleted
+            }
+        }
+        // Another Apple ID signs in to another (or a new) user: that user must never be deleted, and nothing local
+        // is cleared. A missing `sub` on either side counts as a mismatch.
+        guard let freshSubject = fresh.subject, let storedSubject = stored.subject, freshSubject == storedSubject else {
+            await endFreshSession(fresh)
+            throw AccountError.appleAccountMismatch
+        }
+        // delete-account needs aal2 when the account has a verified TOTP factor: same steps as the password path.
+        if fresh.assuranceLevel != "aal2" {
+            let factorId: String?
+            do {
+                factorId = try await fetchUser(token: fresh.accessToken).verifiedTotpId
+            } catch {
+                await endFreshSession(fresh)
+                throw Self.accountError(for: error, userCall: false) // never wipes the stored session
+            }
+            if let factorId {
+                guard let totpCode else {
+                    await endFreshSession(fresh)
+                    throw AccountError.totpRequired
+                }
+                let aal1 = fresh
+                do {
+                    fresh = try await challengeAndVerify(factorId: factorId, code: totpCode, token: aal1.accessToken,
+                                                         isFreshSession: true)
+                } catch {
+                    await endFreshSession(aal1)
+                    throw error
+                }
+            }
+        }
+        // Straight to deletion: no other request between the Apple re-sign-in and delete-account (freshness 300 s).
+        let data: Data
+        do {
+            data = try await postFunction("delete-account", body: ["apple_authorization_code": authorizationCode],
+                                          token: fresh.accessToken)
+        } catch {
+            await endFreshSession(fresh)
+            let mapped = Self.accountError(for: error, userCall: true)
+            switch mapped {
+            case .authRequired:
+                // Safe to wipe: the fresh session's `sub` equals the stored one (checked above), so a 401 on a
+                // token issued seconds ago means this user is deleted or all sessions are revoked.
+                wipeLocal()
+                throw mapped
+            case .reauthRequired, .appleCodeRequired, .appleCodeInvalid, .rateLimited, .internal, .badRequest, .offline:
+                throw mapped // nothing deleted; the stored session stays
+            default:
+                throw AccountError.internal
+            }
+        }
+        wipeLocal() // account data only: pairings, the Secure Enclave key and the PC cache are not touched
+        return DeleteAccountResult.parse(data)
+    }
+
     /// Ends a session made only for a check (never stored). Failures are ignored.
     private func endFreshSession(_ session: AccountSession) async {
         _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "local")],
@@ -576,6 +650,10 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         case "bad.request": return .badRequest
         case "pc.not_found": return .pcNotFound
         case "reauth.required": return .reauthRequired
+        case "appstore.account_mismatch": return .appStoreAccountMismatch
+        case "appstore.unavailable": return .appStoreUnavailable
+        case "apple.code_required": return .appleCodeRequired
+        case "apple.code_invalid": return .appleCodeInvalid
         case "rate.limited":
             let fromBody: Int? = (object?["retryAfter"] as? NSNumber).flatMap { number in
                 CFGetTypeID(number) == CFBooleanGetTypeID() ? nil : max(0, min(number.intValue, 3600))
@@ -584,6 +662,22 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling {
         default:
             return .internal // "internal", unknown codes, 5xx and bodies without a code
         }
+    }
+
+    // MARK: - A10 App Store (appstore-verify, docs/BACKEND.md)
+    // The transaction id, the JWT and the user id are never logged. No automatic retries.
+
+    /// Sends a StoreKit transaction id to `appstore-verify`; the answer is the account entitlement from the server.
+    public func verifyAppStoreTransaction(id: UInt64) async throws -> AppStoreEntitlement {
+        let data = try await callFunction("appstore-verify", body: ["transactionId": String(id)])
+        guard let entitlement = AppStoreEntitlement.parse(data) else { throw AccountError.badRequest }
+        return entitlement
+    }
+
+    /// The signed-in user id (`sub` of the stored session) for `appAccountToken`; `nil` when signed out.
+    public func accountUserId() async -> UUID? {
+        guard let session = try? await validSession(), let subject = session.subject else { return nil }
+        return UUID(uuidString: subject)
     }
 
     // MARK: - A5

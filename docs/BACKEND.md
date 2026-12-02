@@ -45,7 +45,7 @@
   **Запрещено хранить** в этой и любой другой таблице сетевые и аппаратные данные ПК: IP-адреса, MAC, имена хостов в сети, отпечатки оборудования и сертификатов, ключи и токены сопряжения. Тест `exact_columns_no_network_data` сверяет точный список колонок через `information_schema`; новая колонка — только через решение владельца.
 
   Права: `authenticated` видит и переименовывает (только `display_name`) только свои ПК (политики `my_pcs_select_own`, `my_pcs_update_own`); прямого DELETE у клиента нет (ни права, ни политики) — ПК удаляется только через `pc_release`, который отзывает refresh-токены и аннулирует живые коды входа (E3-5c); вставка клиентом запрещена — запись создаёт сервер при входе ПК (E3-5, `service_role`). У `anon` прав нет. Лимит — не больше 20 ПК на пользователя: триггер `my_pcs_limit` (BEFORE INSERT / UPDATE OF `user_id`, функция `my_pcs_enforce_limit`, SECURITY DEFINER, `search_path = ''`, advisory-блокировка по пользователю против гонок) действует для всех ролей, включая `service_role` и владельца таблицы.
-- `public.subscriptions` — подписки (заготовка под E7; данных карт нет): `id`, `user_id` → `auth.users` (каскад), `source` ∈ {`manual`,`web`,`appstore`}, `status` ∈ {`active`,`canceled`,`refunded`,`revoked`,`expired`}, `product` ∈ {`pro_monthly`,`pro_yearly`}, `current_period_end`, `revoked_at`, `created_at`, `updated_at`. `authenticated` только читает свои строки (`subscriptions_select_own`); пишет только `service_role`; у `anon` прав нет.
+- `public.subscriptions` — подписки (заготовка под E7; данных карт нет): `id`, `user_id` → `auth.users` (каскад), `source` ∈ {`manual`,`web`,`appstore`}, `status` ∈ {`active`,`canceled`,`grace`,`billing_retry`,`refunded`,`revoked`,`expired`} (E7-1: плюс App Store-столбцы, см. раздел App Store), `product` ∈ {`pro_monthly`,`pro_yearly`}, `current_period_end`, `revoked_at`, `created_at`, `updated_at`. `authenticated` только читает свои строки (`subscriptions_select_own`); пишет только `service_role`; у `anon` прав нет.
 - `public.payment_events` (`provider`, `event_id`, `received_at`; PK `(provider, event_id)`) — журнал идемпотентности webhooks для E7. Доступ только у `service_role` (select, insert), политик нет.
 
 Функция `public.entitlement_for_pc(p_pc_id uuid) → (state, plan, features[])` — SECURITY DEFINER, `search_path = ''`, EXECUTE только у `service_role`. Права считаются **по владельцу ПК** (`my_pcs.user_id`), а не по подключившемуся:
@@ -209,6 +209,34 @@ nexus-pc-login-v1|consume|{pcId}|{sha256hex(deviceCode)}|{nonceB64u}|{ts}
 
 Тесты: `tests/sql/70_entitlement_for_user.sql` — 20 проверок (Pro/Free/revoked/истёкший срок/неизвестный пользователь/null; `entitlement_for_pc` совпадает с `entitlement_for_user` владельца для всех ПК всех тестов и прежний `unlinked`; SECURITY DEFINER и `search_path`; EXECUTE только у `service_role` по каталогу и отказ при вызове `anon`/`authenticated`; функции чтения: ключ есть/нет, живой код, использованный/истёкший/неизвестный — пусто). Всего `run_sql_tests.sh`: **248** проверок (228 прежних + 20; с E3-7b — 250).
 
+## App Store: подписки и журнал событий (E7-1, миграция `20261201000016_appstore.sql`)
+
+Решения владельца: семейного доступа нет, пробного периода нет, sandbox разрешён (столбец `environment`), refresh token Apple не хранится.
+
+- `subscriptions`: новые столбцы `original_transaction_id`, `environment` ∈ {`Sandbox`,`Production`}, `app_account_token` (uuid), `auto_renew`, `last_transaction_id`, `last_event_at` (signedDate последнего применённого события). Уникальный индекс `(source, original_transaction_id)` при непустом `original_transaction_id`.
+- `status` дополнен: `grace` (льготный период, `current_period_end` = gracePeriodExpiresDate) и `billing_retry` (оплата не прошла, Pro нет). `active` = оплачено; `canceled` = автопродление выключено, период идёт; `expired`/`refunded`/`revoked` без изменений.
+- `entitlement_for_user`: Pro дают `active`, `canceled`, `grace` при `current_period_end > now()`. Сигнатура и список фич прежние; `entitlement_for_pc` делегирует сюда.
+- `payment_events`: nullable `notification_type`, `environment`. `user_id` и email не добавляются (E3-8).
+- RLS и гранты таблиц не менялись: клиенты только читают свои строки `subscriptions`, пишет только `service_role`.
+
+### `apply_appstore_event(...) → 'applied' | 'duplicate' | 'stale'`
+
+Параметры: `p_event_id, p_env, p_type, p_user, p_otid, p_product, p_status, p_period_end, p_revoked_at, p_auto_renew, p_signed_at, p_txid` (`p_txid text default null` — transactionId, пишется в `last_transaction_id`; null оставляет прежнее значение). SECURITY DEFINER, `search_path = ''`, EXECUTE только у `service_role`. Один вызов — одна транзакция:
+1. insert в `payment_events` (`provider='appstore'`); конфликт → `duplicate`, ничего не меняется.
+2. `p_otid = null` (уведомление TEST) → только журнал, `applied`.
+3. Advisory-lock по `original_transaction_id`, затем поиск строки `source='appstore'`. Есть строка и `p_signed_at < last_event_at` → `stale` (строка не меняется, событие остаётся в журнале). Иначе обновление статуса, продукта, срока, `environment`, `auto_renew`, `last_event_at`. Владелец (`user_id`) существующей строки событием не меняется.
+4. Строки нет: при `p_user = null` — исключение `no_data_found` (откатывается и запись журнала, Apple сможет повторить); иначе создаётся строка с `user_id = app_account_token = p_user`.
+
+Владелец существующей подписки событием App Store не меняется, даже если appAccountToken другой (решение владельца E7-1). Событие без пользователя для неизвестной подписки даёт исключение, Edge отвечает 500, Apple повторяет (решение E7-1). `account_delete` не менялся: строки `subscriptions` удаляются, как раньше.
+
+**Изменено в E7-2 (миграция `20261201000017_appstore_fix.sql`, решения владельца по аудиту E7-1, B/C/D):** сигнатура и гранты те же, результат — `'applied' | 'duplicate' | 'stale' | 'owner_mismatch' | 'orphan' | 'rejected'`:
+- `p_period_end > now() + 400 дней` → `rejected`, **ничего не пишется** (ни журнал, ни подписка); Edge отвечает 400.
+- `p_auto_renew = null` не затирает сохранённое `auto_renew` (`coalesce`). `p_status = null` (`DID_CHANGE_RENEWAL_PREF`): статус, `current_period_end` и `revoked_at` остаются, обновляется продукт; без существующей строки → `orphan`.
+- Строка есть и `p_user` ≠ её `user_id` (один Apple ID — несколько аккаунтов Nexus) → `owner_mismatch`: событие в журнале, подписка и `app_account_token` **не меняются**, Pro остаётся у первого покупателя. `app_account_token` событием больше не перезаписывается никогда. Проверка идёт до `stale`.
+- Строки нет и `p_user = null`, или `p_user` нет в `auth.users` (удалённый аккаунт) → `orphan`: событие в журнале, строка не создаётся, исключения нет (Edge отвечает Apple 200). Пункт 4 выше и исключение `no_data_found` больше не действуют.
+
+Тесты: `tests/sql/75_appstore.sql` — 34 проверки после E7-2 (`auto_renew` = null сохраняет значение; `p_status` = null сохраняет статус и срок, меняет продукт и не создаёт строку; `owner_mismatch` с журналом и неизменной строкой/токеном; `orphan` без пользователя и для несуществующего пользователя, повтор orphan → `duplicate`; предел 400 дней для новой и существующей подписки без записи, 399 дней принимается), `race_tests.sh` п. 9 — два параллельных вызова по одному `original_transaction_id` (обе `applied`, одна строка, без ERROR) и один `event_id` дважды параллельно (`applied` + `duplicate`). Исходные 25 проверок E7-1 (`p_txid`: запись, обновление, сохранение при null; гранты и SECURITY DEFINER; отказ `authenticated` в EXECUTE и в записи `subscriptions`/`payment_events`; новая строка и журнал; `duplicate` без изменений; обновление; `stale` без изменений; владелец не меняется; `p_user=null` без строки — теперь `orphan`; TEST — только журнал; неверный `environment`; уникальность; `grace` → pro, истёкший `grace` и `billing_retry` → free; refunded и revoked → `revoked`; RLS — чужие строки не видны). Всего `run_sql_tests.sh`: после E7-1 — 383, после E7-2 — **394** проверки.
+
 ## Edge Functions (E3-7a: `pc-login-start`, `pc-login-poll`, `pc-token`)
 
 Контракт — `docs/API.md`, «Сервер прав (HTTPS, служба ПК и приложение)». Код — `supabase/functions/<имя>/index.ts`, общие модули — `supabase/functions/_shared/`. Только WebCrypto и `fetch`, без пакетов; код запускается в Deno (Supabase Edge) и в Node 22 (тесты). `index.ts` экспортирует `createHandler(deps)`; `Deno.serve` вызывается только в Deno (`serveOnDeno`), тесты подставляют поддельную БД.
@@ -281,6 +309,59 @@ HTTP-статусы (вторичны, клиент смотрит на `error`)
 - **`pc-unlink`** `{pcId}` (UUID в нижнем регистре, иначе `bad.request`): `pc_release(pcId)` → `{}` / `404 pc.not_found` (и для чужого ПК).
 - В ответах нет `pcId`, ключей и `user_id`; открытый `userCode`, JWT и IP не попадают в журнал и аргументы `rpc` (в SQL — только HMAC). Любой другой статус SQL — `500 internal`.
 
+**Принятое исключение advisor (E7-2):** SECURITY DEFINER-функции `pc_login_describe`, `pc_login_approve` и `pc_release` доступны роли `authenticated` **намеренно**: они вызываются от имени пользователя через PostgREST, сами берут `auth.uid()` и проверяют владельца/код внутри. Предупреждение Supabase advisor «security definer function executable by authenticated» для них принято владельцем и не исправляется.
+
+### App Store: `appstore-notify` и `appstore-verify` (E7-2)
+
+Общий модуль `_shared/appstore.ts` (без зависимостей, WebCrypto + собственный минимальный разбор DER):
+- **Проверка JWS Apple** (`verifyAppleJws`): `alg = ES256`, `x5c` ровно из 3 сертификатов [лист, промежуточный, корень]. SHA-256 DER корня сравнивается с закреплённой константой `APPLE_ROOT_CA_G3_SHA256` = `63343abf…3e9179` (Apple Root CA - G3, ECDSA P-384, до 2039 г.). Все три сертификата действительны на текущий момент; у промежуточного есть OID `1.2.840.113635.100.6.2.1`, у листа — `1.2.840.113635.100.6.11.1`; подписи корень→корень, корень→промежуточный, промежуточный→лист (ecdsa-with-SHA256/384, P-256/P-384, совпадение issuer/subject); подпись JWS — ключом листа P-256. Отпечаток корня в тестах подменяется только параметром функции (`rootSha256`), переменной окружения для этого нет. X.509 (E7-2-FIX L-3): `basicConstraints cA = true` обязателен у корня и промежуточного, у листа `cA = true` запрещён (расширение может отсутствовать); неизвестное critical-расширение (известны basicConstraints, keyUsage, extKeyUsage, маркеры Apple) → отказ; дубли расширений → отказ. Результат проверки подписей цепочки кэшируется на время жизни процесса по SHA-256 конкатенации `x5c` и отпечатку корня (не более 64 записей, вытеснение самой старой); сроки, OID, basicConstraints и подпись самого JWS проверяются при каждом вызове.
+- **JWT для App Store Server API** (`ascJwt`): ES256, `kid = ASC_KEY_ID`, `iss = ASC_ISSUER_ID`, `aud = "appstoreconnect-v1"`, `bid = APPLE_BUNDLE_ID`, `exp − iat = 300 с`. Ключ — PEM `.p8` из `ASC_PRIVATE_KEY_P8` (допускаются буквальные `\n`). Значения не логируются.
+- **Продукты:** `<APPLE_BUNDLE_ID>.pro.monthly` → `pro_monthly`, `<APPLE_BUNDLE_ID>.pro.yearly` → `pro_yearly`; другие продукты игнорируются.
+- **Окружение:** `Production` всегда; `Sandbox` — только при `APPSTORE_ALLOW_SANDBOX=true` (ровно эта строка; решение владельца — до релиза). `environment` всегда пишется в журнал и подписку. Для `Production`-уведомлений обязателен `APPLE_APP_APPLE_ID` и совпадение `appAppleId`.
+
+Источник данных (решение D): статус, срок, `original_transaction_id`, `transactionId`, продукт берутся **только** из проверенных `signedTransactionInfo`/`signedRenewalInfo`; пользователь (`p_user`) — **только** из `appAccountToken` внутри проверенной транзакции (в нижнем регистре). В `appstore-verify` id пользователя из GoTrue используется лишь для сравнения.
+
+**`POST /functions/v1/appstore-notify`** (`verify_jwt = false`, вызывает Apple). Сначала лимит IP `edge_ip_appstore_notify` — 300 за 60 с (высокий порог: Apple повторяет; превышение → 429). Тело `{"signedPayload"}` (строгий JSON, до 64 КиБ — три JWS с цепочками не помещаются в общий лимит 8 КиБ). Проверка внешнего JWS → `bundleId`, `environment`, `appAppleId` → `notificationUUID` (= `event_id`), `signedDate` → проверка вложенных JWS (тот же корень; `bundleId` и `environment` транзакции, `environment` и `originalTransactionId` renewal info совпадают) → продукт → статус:
+
+| notificationType / subtype | статус | `current_period_end` |
+|---|---|---|
+| `SUBSCRIBED`, `DID_RENEW`, `RENEWAL_EXTENDED`, `REFUND_REVERSED`, `OFFER_REDEEMED` | `active` (предел 400 дней в SQL) | `expiresDate` |
+| `DID_CHANGE_RENEWAL_PREF` | статус, срок и `revoked_at` не меняются (`p_status = null`), обновляется `product`; новую строку не создаёт (`orphan`) | — |
+| `DID_CHANGE_RENEWAL_STATUS` / `AUTO_RENEW_DISABLED` | `canceled` | `expiresDate` |
+| `DID_CHANGE_RENEWAL_STATUS` / `AUTO_RENEW_ENABLED` | `active` | `expiresDate` |
+| `DID_CHANGE_RENEWAL_STATUS` при `isInBillingRetryPeriod = true` | `grace` (если есть `gracePeriodExpiresDate`), иначе `billing_retry` | grace-дата / `expiresDate` |
+| `DID_FAIL_TO_RENEW` / `GRACE_PERIOD` | `grace` | `gracePeriodExpiresDate` |
+| `DID_FAIL_TO_RENEW` без grace | `billing_retry` | `expiresDate` |
+| `GRACE_PERIOD_EXPIRED`, `EXPIRED` | `expired` | `expiresDate` |
+| `REFUND` | `refunded`, `revoked_at = revocationDate` | `expiresDate` |
+| `REVOKE` | `revoked` | `expiresDate` |
+| `TEST` | только журнал (`p_otid = null`) | — |
+| прочие типы, неизвестный продукт, нет транзакции, нет `data` | игнор, 200, без записи | — |
+
+`auto_renew = (autoRenewStatus == 1)` при наличии renewal info, иначе null; null в SQL не затирает сохранённое значение (`coalesce`). Если в транзакции нет `appAccountToken`, `p_user = null` и строка находится по `original_transaction_id` в SQL.
+
+Ответы: `200 {}` — `applied`, `duplicate`, `stale`, `owner_mismatch`, `orphan`, игнорируемые события; `400 {"error":"bad.request"}` — тело, подпись/цепочка/корень, `bundleId`, `environment` (в т.ч. Sandbox без разрешения), `appAppleId`, `rejected` из SQL (запись не выполняется); `413` — тело больше 64 КиБ; `500 {"error":"internal"}` — нет конфигурации (в т.ч. `APPLE_APP_APPLE_ID` для Production) или сбой базы — Apple повторит. Тела ответов без деталей.
+
+**`POST /functions/v1/appstore-verify`** (`verify_jwt = false`, JWT пользователя проверяется внутри через GoTrue `GET /auth/v1/user`). Тело `{"transactionId": "<цифры, до 32>"}`. Порядок: конфигурация → JWT (форма) → тело → лимит IP `edge_ip_appstore_verify` 60/600 с (до GoTrue) → GoTrue → лимит пользователя `edge_user_appstore_verify` 30/600 с (ключ HMAC от user id) → Get Transaction Info (`api.storekit.itunes.apple.com`; при `errorCode 4040010` — `api.storekit-sandbox.itunes.apple.com`, только если разрешён Sandbox) → проверка JWS → `environment` совпадает с опрошенным сервером и разрешён, `bundleId`, `transactionId` → `appAccountToken == uid`, иначе `403 appstore.account_mismatch` без записи → `apply_appstore_event` (`event_id = 'verify:' + transactionId + ':' + signedDate`, `p_type = 'VERIFY'`, `p_auto_renew = null` — прежнее значение сохраняется) → `entitlement_for_user(uid)`.
+- **verify никогда не понижает статус (E7-2-FIX M-1):** транзакция с `revocationDate`, с `isUpgraded = true` или с прошедшим `expiresDate` не применяется вовсе — ответ 200 с текущими `{plan,state,expires}` из `entitlement_for_user`. Применяется только неотозванная, не апгрейднутая, неистёкшая транзакция, всегда как `active`. Возврат и отзыв — только уведомлениями `REFUND`/`REVOKE`.
+- SQL `owner_mismatch` → `403 appstore.account_mismatch`; `rejected` → `400`; `orphan` (аккаунт удалён между GoTrue и SQL) → `401 auth.required`; прочее → `500`.
+- Ответ `200 {"plan":"pro"|"free","state":"active"|"revoked","expires": RFC 3339 | null}` (`expires` — `expiresDate` этой транзакции, если она активна и план pro).
+
+Коды ошибок App Store (приняты владельцем, включая 400 `bad.request` для транзакции, не найденной у Apple, и 503 `appstore.unavailable` для ответа Apple без валидной подписи или с неверным `environment`). Production-уведомление без `APPLE_APP_APPLE_ID` → 500 (решение владельца):
+
+| Код | HTTP | Когда |
+|---|---|---|
+| `bad.request` | 400 | тело, `transactionId`, транзакция не найдена, чужой `bundleId`/продукт; в notify — подпись, окружение, `rejected` |
+| `auth.required` | 401 | нет/неверный JWT (verify) |
+| `appstore.account_mismatch` | 403 | `appAccountToken` транзакции ≠ вызывающий или подписка уже у другого аккаунта (verify) |
+| `rate.limited` | 429 | лимит пользователя или IP (verify), с `retryAfter` |
+| `appstore.unavailable` | 503 | ошибка/недоступность App Store Server API или ответ без валидной подписи Apple (verify) |
+| `internal` | 500 | конфигурация, база |
+
+После `REFUND` следующий `pc-token` выдаёт `state: revoked`: статус `refunded` без активной подписки даёт `revoked` в `entitlement_for_user` (проверка `refunded_revoked` в `75_appstore.sql`).
+
+Тесты: `tests/ts/appstore.test.ts` — 36 тестов (`node --test`): тестовая цепочка (`tests/ts/_appstore_chain.ts`, корень и промежуточный P-384, лист P-256, ключи генерируются при запуске) — валидный JWS, подделка payload, чужой ключ, чужой корень, подмена листа/промежуточного при закреплённом корне, неверный OID промежуточного, нет OID листа, истёкший лист/промежуточный/корень, неверный заголовок; маппинг всех типов; продукты; claims и подпись JWT для API; notify — все ветки выше, идемпотентность на моке журнала; verify с моком fetch — production 200, 4040010 → sandbox и отказ без разрешения, mismatch, ошибки Apple, неприменение истёкшей, апгрейднутой и отозванной транзакции (Pro не снимается), orphan → 401, порядок лимитов IP → GoTrue → пользователь; basicConstraints и critical-расширения; ограниченный кэш цепочки; лимит IP в notify; журнал через console без JWT, transactionId, uid, PEM и signedPayload при битом payload и битом ключе; секреты, JWT и id не попадают в журнал и ответы.
+
 ### Перепривязка: `rebind` в start и журнал `account_events` (BE-4, миграция `20261129000014_start_rebind_events.sql`)
 
 - `pc_login_start` пересоздана (`drop` + `create`: тип возврата `text` → `table(status text, rebind boolean)`), тело из 000010 без изменений логики, кроме формы `return`. Права прежние: EXECUTE только у `service_role`. Edge `pc-login-start` читает первую строку (`firstRow`) и добавляет `rebind` в ответ `ok`.
@@ -318,7 +399,7 @@ HTTP-статусы (вторичны, клиент смотрит на `error`)
 
 ### `POST /functions/v1/delete-account`
 
-Тело — ровно `{}` (строгий JSON из `http.ts`; любое поле, в т. ч. `userId`, → `400 bad.request`). `user_id` из тела не принимается никогда.
+Тело — ровно `{}` или, с E7-3, `{"apple_authorization_code": "..."}` (см. ниже) (строгий JSON из `http.ts`; любое поле, в т. ч. `userId`, → `400 bad.request`). `user_id` из тела не принимается никогда.
 
 Порядок: конфигурация → метод → форма JWT → тело → **GoTrue `GET /auth/v1/user`** (JWT пользователя в `Authorization`, `apikey` — anon) → свежесть входа → лимит пользователя → лимит IP → `account_purge` (`service_role`) → **GoTrue `DELETE /auth/v1/admin/users/{id}`** (`service_role` в `apikey` и `Authorization`) → `200 {}`.
 
@@ -329,6 +410,26 @@ HTTP-статусы (вторичны, клиент смотрит на `error`)
 - Журнал — только `{fn, status, ms}`: без JWT, email, `user_id`, IP. В аргументах `rpc` лимитов нет ни `user_id`, ни IP.
 
 Новый код ошибки: **`reauth.required`** (401) — вход старше 5 минут; клиент просит ввести пароль снова.
+
+### Удаление Apple-аккаунта (E7-3, модуль `_shared/apple_auth.ts`, миграция `20261201000018_account_subscription_active.sql`)
+
+- **Кто считается Apple-пользователем:** в ответе GoTrue `GET /auth/v1/user` в `identities` есть элемент с `provider` = `apple`. `identities` нет или `null` (nil-срез Go) → не Apple; не массив иного вида → `500 internal` (fail-closed, как `factors`).
+- **Тело:** `{}` или `{"apple_authorization_code": "<code>"}` (строгий JSON, других ключей нет; код — `[A-Za-z0-9._-]{1,1024}`, иначе `400 bad.request`). Код — одноразовый `authorizationCode` из `ASAuthorizationAppleIDCredential`, полученный при повторном входе через Apple прямо перед удалением. Для не-Apple пользователя поле допускается и игнорируется.
+- **Свежесть:** для Apple-пользователя кроме `password`/`otp` принимается `amr` `method` = `oauth` с тем же порогом 300 с; `iat`, `last_sign_in_at`, `aal2` — как раньше. Значение `oauth` взято из исходников GoTrue (`supabase/auth`, `internal/api/token_oidc.go`: вход `grant_type=id_token` выдаёт сессию с `models.OAuth`); список — константа `APPLE_REAUTH_METHODS`. Для пользователя без Apple-идентичности `oauth` по-прежнему не повторный вход. **F2 (аудит):** `oauth` засчитывается, только если `last_sign_in_at` самой Apple-идентичности (`identities[].last_sign_in_at`) не старше 300 с (не позже +60 с); иначе `401 reauth.required`. Допущение: других OAuth-провайдеров и связывания identities в продукте нет; при их включении правило нужно пересмотреть (`oauth` в `amr` не говорит, какой провайдер). **Для стенда:** подтвердить `amr` после `signInWithIdToken({provider:"apple"})`.
+- **Порядок:** … → свежесть → Apple-пользователь без кода → `400 {"error":"apple.code_required"}` (без лимитов и SQL) → нет ключа SIWA → `500 internal` (без лимитов и SQL) → лимиты → `account_subscription_active` → обмен кода и отзыв у Apple → `account_purge` → admin delete.
+- **Обмен и отзыв:** `POST https://appleid.apple.com/auth/token` (`client_id` = `APPLE_BUNDLE_ID`, `client_secret`, `code`, `grant_type=authorization_code`), затем `POST https://appleid.apple.com/auth/revoke` (`token` = `refresh_token`, если его нет — `access_token`, и соответствующий `token_type_hint`). Хосты фиксированы, редиректы запрещены, тайм-аут 5 с на запрос, ответ ≤ 16 КБ. `client_secret` — JWT ES256: заголовок `kid` = `APPLE_SIWA_KEY_ID`; `iss` = `APPLE_TEAM_ID`, `sub` = `client_id`, `aud` = `https://appleid.apple.com`, `exp − iat` = 300 с. Хелперы `importP8` и `es256Jwt` вынесены в `_shared/appstore.ts` (общие с ключом App Store Server API). **Токены Apple не сохраняются нигде** (ни в БД, ни в журнале, ни в ответе).
+- **Код отклонён** (решение владельца E7-3): `/auth/token` ответил 4xx (`invalid_grant` и др.) → `400 {"error":"apple.code_invalid"}`, аккаунт **не** удаляется, revoke не вызывается; клиент заново входит через Apple и повторяет запрос (попытка уже учтена в лимите 3/час).
+- **Привязка кода к пользователю (F1):** из ответа `/auth/token` (получен от Apple напрямую по TLS, подпись повторно не проверяется) разбирается payload `id_token`: `sub` = sub Apple-идентичности пользователя (`provider_id`, иначе `identity_data.sub`; если оба есть и различаются — sub нет), `aud` = `APPLE_BUNDLE_ID` (строка или массив из одного элемента), `iss` = `https://appleid.apple.com`, `exp` > now. Несовпадение, нет `id_token` или он не разбирается → `400 apple.code_invalid`, revoke не вызывается, аккаунт не удаляется.
+- **Чтение ответа Apple (F5):** тело читается потоком с пределом 16 КБ; при превышении (с `content-length` или без) поток отменяется → сбой `token` (status 0).
+- **Сбой после отзыва (F3):** если revoke прошёл, а `account_purge` упал → `500 internal`, аккаунт не удалён. Код Apple одноразовый, поэтому клиент заново входит через Apple и повторяет запрос с новым кодом: новый обмен и отзыв, затем удаление (`account_purge` идемпотентен).
+- **Без конфигурации SIWA** — `500 internal` без удаления (решение владельца): без отзыва токена удалять нельзя.
+- **Apple-пользователь, вошедший паролем/кодом,** всё равно присылает код Apple (решение владельца): без него токен не отозвать.
+- **Сбой Apple** (сеть, тайм-аут, 5xx или неверный ответ `/auth/token`; любой сбой `/auth/revoke`): удаление всё равно выполняется, ответ `200 {"apple_revoke":"failed", ...}`; в журнал безопасности (`secLog`, по умолчанию `console.warn`) пишется одна строка `{fn, event:"apple_revoke_failed", stage:"token"|"revoke", status}` — без кода, токенов, `client_secret`, `user_id`. Успех → `"apple_revoke":"ok"`.
+- **Подписка:** `public.account_subscription_active(p_user_id) → boolean` (только `service_role`, security definer, пустой `search_path`) — есть подписка `source = 'appstore'` в статусе `active`/`canceled`/`grace` с `current_period_end > now()`. Удаление не блокируется; при `true` в ответ добавляется `"subscription_active": true` — клиент показывает ссылку на управление подписками Apple (отменить подписку Apple с сервера нельзя).
+- **Ответ 200:** `{}` для обычного пользователя без подписки (как раньше); иначе `{"apple_revoke": "ok"|"failed"}` и/или `"subscription_active": true`.
+- **Секреты Edge (только имена):** `APPLE_TEAM_ID`, `APPLE_SIWA_KEY_ID`, `APPLE_SIWA_PRIVATE_KEY_P8` (PEM ключа Sign in with Apple, `.p8`), плюс `APPLE_BUNDLE_ID`.
+
+Тесты: `tests/sql/92_account_subscription_active.sql` (5 проверок: статусы/срок/источник, null, права, definer + `search_path`, отказ `authenticated`); `tests/ts/delete_account_apple.test.ts` (22 теста; по аудиту добавлены: F1 — чужой `sub`, неверные `aud`/`iss`, истёкший или без `exp`, нет/битый `id_token`, нет sub у пользователя → `code_invalid`; F2 — свежий `oauth` при давнем `last_sign_in_at` Apple-идентичности → `reauth.required`, разбор `provider_id`/`identity_data.sub`; F3 — purge 500 после revoke → повтор с новым кодом → успех; F5 — поток без `content-length` больше предела, `readLimited`; прежние: 4xx от `/auth/token` → `apple.code_invalid` без удаления; несвежий Apple-вход → `reauth.required`; `oauth` у не-Apple → `reauth.required`; без кода → `apple.code_required`; код → token + revoke (мок `fetch`) и удаление; только `access_token`; claims и подпись `client_secret`; 6 видов сбоя → удалён и `apple_revoke:"failed"`; подписка; нет конфигурации SIWA → 500; форма тела; `siwaKeyFromEnv`; фиксированные хосты; `identities`; перехват `console` — нет утечек). В `tests/ts/delete_account.test.ts` ожидаемый порядок rpc дополнен `account_subscription_active`.
 
 Тесты: `tests/sql/90_account_delete.sql` (19 проверок: права, null, 0 строк A во всех таблицах, отпечаток данных B и `payment_events` не изменился, бывшие ПК A → `revoked`/`unlinked`, ПК B работает, идемпотентность, повтор после удаления `auth.users`; E3-8b: `rate_limit_refund` (права, −1, не ниже 0, только свой бакет), удаление `auth.users` только каскадом → `pc_rotate_refresh` бывшего ПК `revoked`, consume кода, одобренного удалённым, → `code.invalid` без привязки); `tests/ts/delete_account.test.ts` (15 тестов; BE-AAL2b добавил 2 — fail-closed для `factors`, см. выше; BE-AAL2 добавил 2: проверенный фактор + `aal1`/нет `aal`/неверный тип → `reauth.required` без лимитов и rpc, проверенный фактор + `aal2` → 200, только `unverified` или нет фактора + `aal1` → 200, `aal2` при несвежем `amr` → `reauth.required`; разбор `factors` в `GoTrueApi` при неверной форме; прежние 11: успех и порядок вызовов, anon/неверный JWT → `auth.required`, несвежий вход → `reauth.required`, `amr` (свежий `iat` и старый `amr`; свежий `amr` и старый `last_sign_in_at`; оба свежие; иные методы; неверная форма; границы), лимиты, повтор admin delete с паузами, возврат лимита после трёх сбоев, сбой admin delete → 500 и успешный повтор, `GoTrueApi`, журнал). Мутации (E3-8b: 4 в Edge, 2 в SQL) ловятся тестами.
 
@@ -354,7 +455,7 @@ bash backend/tests/run_sql_tests.sh
 bash backend/tests/run_ts_tests.sh
 ```
 
-Нужны Node 22 (`node --test`, `.ts` без сборки) и Python 3 с `cryptography` (ставится во временный venv вне репозитория; путь к интерпретатору — `PYTHON`). Сначала `verify_tokens.py --fixtures` сверяет все кейсы `shared/protocol/fixtures/entitlements.v1.json` с ожидаемыми `ok`/`reason`, затем `tests/ts/*.test.ts` (80 тестов, из них 7 в `audit_e3_7c.test.ts`): `entitlement.test.ts` подписывает токены и отдаёт 12 из них на Python-проверку, тесты Edge — см. «Edge Functions».
+Нужны Node 22 (`node --test`, `.ts` без сборки) и Python 3 с `cryptography` (ставится во временный venv вне репозитория; путь к интерпретатору — `PYTHON`). Сначала `verify_tokens.py --fixtures` сверяет все кейсы `shared/protocol/fixtures/entitlements.v1.json` с ожидаемыми `ok`/`reason`, затем `tests/ts/*.test.ts` (126 тестов, из них 7 в `audit_e3_7c.test.ts` и 36 в `appstore.test.ts`): `entitlement.test.ts` подписывает токены и отдаёт 12 из них на Python-проверку, тесты Edge — см. «Edge Functions».
 
 ## Переменные окружения
 
@@ -363,3 +464,7 @@ bash backend/tests/run_ts_tests.sh
 - `CODE_HASH_PEPPER` — HMAC для хэшей кодов входа;
 - `REFRESH_HASH_PEPPER` — HMAC для хэшей refresh-токенов ПК (смена отзывает все refresh, все ПК входят заново);
 - `REFRESH_DERIVE_KEY` — вывод нового refresh из старого для идемпотентного повтора (смена ломает только повторы в текущем окне 60 с).
+
+Для App Store (E7-2; в `.env.example` добавляет главная сессия — охранник не даёт агенту менять этот файл): `APPLE_BUNDLE_ID`, `APPLE_APP_APPLE_ID` (числовой Apple ID приложения, обязателен для Production), `APPSTORE_ALLOW_SANDBOX` (`true` до релиза), `ASC_ISSUER_ID`, `ASC_KEY_ID`, `ASC_PRIVATE_KEY_P8` (PEM ключа In-App Purchase, `.p8`).
+
+Для удаления Apple-аккаунта (E7-3; в `.env.example` добавляет главная сессия): `APPLE_TEAM_ID`, `APPLE_SIWA_KEY_ID`, `APPLE_SIWA_PRIVATE_KEY_P8` (PEM ключа Sign in with Apple, `.p8`); `client_id` = `APPLE_BUNDLE_ID`.

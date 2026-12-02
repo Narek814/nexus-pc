@@ -94,7 +94,8 @@ struct RootTabView: View {
                 SignInView(model: account)
             }
         }
-        .fullScreenCover(isPresented: $showingLaunchPaywall, onDismiss: {
+        // Sheet (not fullScreenCover) so swipe-down dismisses it (owner decision IOS-PAYWALL-CLOSE).
+        .sheet(isPresented: $showingLaunchPaywall, onDismiss: {
             // A link that closed the paywall is handled once the cover is gone, so its sheet can present.
             if let url = pendingURL {
                 pendingURL = nil

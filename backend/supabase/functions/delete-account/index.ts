@@ -1,6 +1,14 @@
 // POST /functions/v1/delete-account (E3-8): the signed-in user deletes the
-// account. Body: {} (strict JSON). Answers 200 {} | 401 auth.required |
-// 401 reauth.required | 429 rate.limited | 400 bad.request | 500 internal.
+// account. Body: {} or {"apple_authorization_code": "..."} (strict JSON).
+// Answers 200 {[apple_revoke: "ok"|"failed"], [subscription_active: true]} |
+// 401 auth.required | 401 reauth.required | 400 apple.code_required |
+// 429 rate.limited | 400 bad.request | 500 internal.
+// E7-3 (Apple users = GoTrue identity provider "apple"): amr "oauth" also
+// counts as a fresh sign-in (same 300 s); the code is required; after the
+// limits the code is exchanged and the Apple token revoked (never stored);
+// a failed revoke does not stop the deletion (apple_revoke: "failed").
+// An active App Store subscription does not block deletion
+// (account_subscription_active -> subscription_active: true).
 // Order: config -> method -> JWT shape -> body -> GoTrue GET /auth/v1/user
 // (GoTrue verifies the JWT signature and expiry and returns the user id) ->
 // freshness (amr password/otp timestamp, iat and last_sign_in_at, all <= 5 min;
@@ -19,6 +27,7 @@ import { hmac } from "../_shared/codes.ts";
 import { endpoint, HttpError, jsonResponse, readJsonObject } from "../_shared/http.ts";
 import { bearerJwt } from "../_shared/auth.ts";
 import { clientIp, hit, ipKey, type Bucket } from "../_shared/ratelimit.ts";
+import { APPLE_CODE_RE, appleIdentity, revokeWithCode, siwaKeyFromEnv, type SiwaKey } from "../_shared/apple_auth.ts";
 
 export const REAUTH_MAX_AGE_SEC = 300;
 // Allowed clock skew for timestamps in the future.
@@ -35,6 +44,9 @@ export interface AuthUser {
   id: string;
   lastSignInAt: number | null; // Unix seconds
   hasVerifiedFactor: boolean; // any MFA factor with status "verified"
+  apple?: boolean; // has an identity with provider "apple" (E7-3)
+  appleSub?: string | null; // sub of that identity (provider_id / identity_data.sub)
+  appleLastSignInAt?: number | null; // last_sign_in_at of that identity, Unix seconds
 }
 
 export interface AuthApi {
@@ -82,7 +94,9 @@ export class GoTrueApi implements AuthApi {
       const t = Date.parse(u.last_sign_in_at);
       if (Number.isFinite(t)) last = Math.floor(t / 1000);
     }
-    return { id: u.id, lastSignInAt: last, hasVerifiedFactor: verifiedFactor(u.factors) };
+    const ai = appleIdentity(u);
+    return { id: u.id, lastSignInAt: last, hasVerifiedFactor: verifiedFactor(u.factors), apple: ai !== null,
+      appleSub: ai?.sub ?? null, appleLastSignInAt: ai?.lastSignInAt ?? null };
   }
 
   async deleteUser(id: string): Promise<void> {
@@ -130,16 +144,26 @@ export function jwtClaims(jwt: string): { sub: unknown; iat: unknown; amr: unkno
 // held by a third party (oauth) or a second factor alone is not a re-auth.
 export const REAUTH_METHODS: ReadonlySet<string> = new Set(["password", "otp"]);
 
+// E7-3: amr methods GoTrue writes for a Sign in with Apple id_token grant.
+// supabase/auth internal/api/token_oidc.go issues the session with
+// models.OAuth -> amr method "oauth". Accepted only for users that have an
+// identity with provider "apple" whose own last_sign_in_at is fresh (<= 300 s)
+// (the product enables no other oauth provider and no identity linking;
+// revisit if either is enabled).
+export const APPLE_REAUTH_METHODS: ReadonlySet<string> = new Set(["oauth"]);
+
 // Freshness of the session itself (S-1): amr entries are fixed per session
-// and are not renewed by a refresh, unlike iat. True if any password/otp
-// entry has a fresh timestamp.
-export function freshAmr(amr: unknown, now: number): boolean {
+// and are not renewed by a refresh, unlike iat. True if any entry with an
+// accepted method has a fresh timestamp.
+export function freshAmr(amr: unknown, now: number, methods: ReadonlySet<string> = REAUTH_METHODS): boolean {
   if (!Array.isArray(amr)) return false;
   return amr.some((e) => e !== null && typeof e === "object" && !Array.isArray(e)
     && typeof (e as { method?: unknown }).method === "string"
-    && REAUTH_METHODS.has((e as { method: string }).method)
+    && methods.has((e as { method: string }).method)
     && fresh((e as { timestamp?: unknown }).timestamp, now));
 }
+
+const APPLE_USER_METHODS: ReadonlySet<string> = new Set([...REAUTH_METHODS, ...APPLE_REAUTH_METHODS]);
 
 function b64uDecode(s: string): Uint8Array {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
@@ -162,6 +186,8 @@ export const ADMIN_DELETE_BACKOFF_MS = [250, 750] as const;
 export interface DeleteDeps extends Deps {
   auth: AuthApi | null; // null: env missing -> 500
   sleep?: (ms: number) => Promise<void>; // tests inject a fake
+  siwaKey?: () => Promise<SiwaKey | null>; // null/absent: Apple user -> 500
+  fetchFn?: typeof fetch; // appleid.apple.com (tests inject a mock)
 }
 
 async function deleteWithRetry(auth: AuthApi, id: string, sleep: (ms: number) => Promise<void>): Promise<boolean> {
@@ -181,18 +207,38 @@ export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Respo
     const { db, cfg, now } = await ready(deps);
     if (!deps.auth) throw new Error("not configured");
     const jwt = bearerJwt(req);
-    await readJsonObject(req, {});
+    const code = await readBody(req);
     const user = await deps.auth.getUser(jwt);
     if (!user) throw new HttpError(401, "auth.required");
     const c = jwtClaims(jwt);
-    if (!c || c.sub !== user.id || !freshAmr(c.amr, now) || !fresh(c.iat, now)
-        || !fresh(user.lastSignInAt, now)
+    if (!c || c.sub !== user.id || !freshAmr(c.amr, now, user.apple && fresh(user.appleLastSignInAt, now) ? APPLE_USER_METHODS : REAUTH_METHODS)
+        || !fresh(c.iat, now) || !fresh(user.lastSignInAt, now)
         || (user.hasVerifiedFactor && c.aal !== "aal2")) {
       throw new HttpError(401, "reauth.required");
+    }
+    let siwa: SiwaKey | null = null;
+    if (user.apple) {
+      if (code === null) throw new HttpError(400, "apple.code_required");
+      siwa = deps.siwaKey ? await deps.siwaKey() : null;
+      if (!siwa) throw new Error("apple not configured");
     }
     const ukey = await userKey(cfg.codePepper, user.id);
     await hit(db, DELETE_BUCKETS.user, ukey);
     await hit(db, DELETE_BUCKETS.ip, await ipKey(cfg.codePepper, clientIp(req)));
+    const subActive = (await db.rpc("account_subscription_active", { p_user_id: user.id })) === true;
+    const out: Record<string, unknown> = {};
+    if (siwa && code !== null) {
+      const r = await revokeWithCode(deps.fetchFn ?? fetch, siwa, code, now, user.appleSub ?? "");
+      // Owner decision E7-3: rejected code -> 400, account kept, client signs in again.
+      if (r.kind === "code_invalid") throw new HttpError(400, "apple.code_invalid");
+      out.apple_revoke = r.kind;
+      if (r.kind === "failed") {
+        (deps.secLog ?? ((l: string) => console.warn(l)))(JSON.stringify({
+          fn: "delete-account", event: "apple_revoke_failed", stage: r.stage, status: r.status,
+        }));
+      }
+    }
+    if (subActive) out.subscription_active = true;
     const st = await db.rpc("account_purge", { p_user_id: user.id });
     if (st !== "ok") throw new Error("unexpected purge status");
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -206,8 +252,24 @@ export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Respo
       } catch { /* keep 500 */ }
       throw new Error("admin delete failed");
     }
-    return jsonResponse(200, {});
+    return jsonResponse(200, out);
   }, deps.log);
+}
+
+// Body: {} or {"apple_authorization_code": "<code>"} (strict JSON, no other
+// keys). Returns the code or null.
+async function readBody(req: Request): Promise<string | null> {
+  const copy = req.clone();
+  try {
+    await readJsonObject(req, {});
+    return null;
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+  }
+  const b = await readJsonObject(copy, { apple_authorization_code: "string" });
+  const code = b.apple_authorization_code as string;
+  if (!APPLE_CODE_RE.test(code)) throw new HttpError(400, "bad.request");
+  return code;
 }
 
 interface DenoLike {
@@ -218,5 +280,7 @@ interface DenoLike {
 const D = (globalThis as { Deno?: DenoLike }).Deno;
 if (D) {
   const env = (n: string) => D.env.get(n);
-  D.serve(createHandler({ db: dbFromEnv(env), config: configOnce(env), auth: authFromEnv(env) }));
+  let siwa: Promise<SiwaKey | null> | null = null;
+  D.serve(createHandler({ db: dbFromEnv(env), config: configOnce(env), auth: authFromEnv(env),
+    siwaKey: () => (siwa ??= siwaKeyFromEnv(env)) }));
 }

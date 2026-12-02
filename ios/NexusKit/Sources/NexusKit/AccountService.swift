@@ -99,6 +99,18 @@ public enum AccountError: Error, Equatable, Sendable {
     case pcNotFound
     /// `reauth.required`: the server wants a fresh sign-in (A9 delete); the password must be entered again.
     case reauthRequired
+    /// `appstore.account_mismatch` (appstore-verify): the App Store purchase belongs to another Nexus account.
+    case appStoreAccountMismatch
+    /// `appstore.unavailable` (appstore-verify): the App Store could not confirm the purchase right now.
+    case appStoreUnavailable
+    /// `apple.code_required` (delete-account): an Apple account must send a fresh Apple authorization code.
+    case appleCodeRequired
+    /// `apple.code_invalid` (delete-account): the Apple code is expired, used or from another Apple ID.
+    /// Nothing is deleted; the user signs in with Apple again.
+    case appleCodeInvalid
+    /// A9 Apple re-sign-in returned a different user than the signed-in account (another Apple ID).
+    /// Nothing is deleted and nothing local is cleared.
+    case appleAccountMismatch
 }
 
 /// Account operations. Every call may throw `AccountError`.
@@ -140,6 +152,14 @@ public protocol AccountService: Sendable {
     /// verification is on), then deletion right away. Without a needed code → `.totpRequired`, nothing deleted.
     /// On success the account data on this iPhone is cleared; pairings with PCs and the device key are not touched.
     func deleteAccount(password: String, totpCode: String?) async throws
+    /// A9 for Sign in with Apple accounts (E7-3): a fresh Apple sign-in (`identityToken` + raw `nonce`), then
+    /// `delete-account` with `authorizationCode` right away. The code is one-time: never stored or logged.
+    /// The fresh session is never stored. On success the account data on this iPhone is cleared.
+    /// With a verified TOTP factor the fresh session is raised to aal2 with `totpCode` first (delete-account needs
+    /// aal2): no code → `.totpRequired`, wrong code → `.totpInvalid`; nothing deleted, and the Apple code is not
+    /// sent, so the next try needs a new Apple sign-in.
+    func deleteAppleAccount(identityToken: Data, nonce: String, authorizationCode: String,
+                            totpCode: String?) async throws -> DeleteAccountResult
 }
 
 public extension AccountService {
