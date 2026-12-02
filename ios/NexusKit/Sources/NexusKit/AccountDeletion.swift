@@ -33,6 +33,11 @@ public enum AppleDeleteOutcome: Equatable, Sendable {
     /// Nothing deleted: sign in with Apple again (`reauth.required`, `apple.code_required`, `apple.code_invalid`,
     /// a failed Apple sheet).
     case signInAgain(SignInAgainReason)
+    /// Two-step verification on: enter the 6-digit code, then sign in with Apple again (the Apple code is
+    /// one-time, so every try is a new Apple sign-in). Nothing deleted.
+    case needsTotp
+    /// Wrong TOTP code: enter it again, then sign in with Apple again. Nothing deleted.
+    case totpInvalid
     /// The user closed the Apple sheet: nothing is shown.
     case cancelled
     case offline
@@ -56,6 +61,8 @@ public enum AppleDeleteOutcome: Equatable, Sendable {
             switch error {
             case .reauthRequired: return .signInAgain(.notFresh)
             case .appleCodeRequired, .appleCodeInvalid, .appleFailed, .credentials: return .signInAgain(.codeRejected)
+            case .totpRequired: return .needsTotp
+            case .totpInvalid: return .totpInvalid
             case .appleCancelled: return .cancelled
             case .offline: return .offline
             case let .rateLimited(retryAfter): return .rateLimited(retryAfter: retryAfter)

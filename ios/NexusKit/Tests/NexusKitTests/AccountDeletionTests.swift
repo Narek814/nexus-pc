@@ -50,12 +50,13 @@ final class AccountDeletionTests: XCTestCase {
     private let apple = AccountSnapshot(email: FakeAccountService.sampleEmail, signInMethod: .apple, plan: .free,
                                         totpEnabled: false, fetchedAt: Date())
 
-    private func run(_ scenario: FakeAccountService.Scenario) async -> (AppleDeleteOutcome, Bool) {
+    private func run(_ scenario: FakeAccountService.Scenario,
+                     totp: String? = nil) async -> (AppleDeleteOutcome, Bool) {
         let fake = FakeAccountService(scenario: scenario, signedIn: apple, delay: .zero)
         let outcome: AppleDeleteOutcome
         do {
             let value = try await fake.deleteAppleAccount(identityToken: Data("t".utf8), nonce: "n",
-                                                          authorizationCode: "c")
+                                                          authorizationCode: "c", totpCode: totp)
             outcome = .from(.success(value))
         } catch {
             outcome = .from(.failure(error as? AccountError ?? .internal))
@@ -81,5 +82,19 @@ final class AccountDeletionTests: XCTestCase {
             XCTAssertEqual(outcome, expected, "\(scenario)")
             XCTAssertEqual(still, signedIn, "\(scenario)")
         }
+    }
+
+    func testTotpBranch() async {
+        XCTAssertEqual(AppleDeleteOutcome.from(.failure(.totpRequired)), .needsTotp)
+        XCTAssertEqual(AppleDeleteOutcome.from(.failure(.totpInvalid)), .totpInvalid)
+        var (outcome, still) = await run(.deleteNeedsTotp)
+        XCTAssertEqual(outcome, .needsTotp)
+        XCTAssertTrue(still)
+        (outcome, still) = await run(.deleteNeedsTotp, totp: "000000")
+        XCTAssertEqual(outcome, .totpInvalid)
+        XCTAssertTrue(still)
+        (outcome, still) = await run(.deleteNeedsTotp, totp: FakeAccountService.deleteTotpCode)
+        XCTAssertEqual(outcome, .deleted(.plain))
+        XCTAssertFalse(still)
     }
 }

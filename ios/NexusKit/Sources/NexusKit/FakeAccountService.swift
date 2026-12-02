@@ -350,12 +350,17 @@ public actor FakeAccountService: AccountService {
 
     /// The authorization code is not recorded (steps only).
     public func deleteAppleAccount(identityToken: Data, nonce: String,
-                                   authorizationCode: String) async throws -> DeleteAccountResult {
+                                   authorizationCode: String, totpCode: String?) async throws -> DeleteAccountResult {
         try await common()
         guard account != nil else { throw AccountError.authRequired }
         deleteSteps.append("apple")
         if scenario == .appleCancelled { throw AccountError.appleCancelled }
         if scenario == .appleFailed || authorizationCode.isEmpty { throw AccountError.appleFailed }
+        if scenario == .deleteNeedsTotp {
+            guard let totpCode else { throw AccountError.totpRequired }
+            deleteSteps.append("totp")
+            guard AccountForms.normalizeTotp(totpCode) == Self.deleteTotpCode else { throw AccountError.totpInvalid }
+        }
         deleteSteps.append("delete")
         deleteAttempts += 1
         switch scenario {

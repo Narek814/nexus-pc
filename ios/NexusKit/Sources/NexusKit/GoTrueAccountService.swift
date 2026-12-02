@@ -519,12 +519,12 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
 
     /// The Apple authorization code is one-time: it lives only in this call and is never stored or logged.
     public func deleteAppleAccount(identityToken: Data, nonce: String,
-                                   authorizationCode: String) async throws -> DeleteAccountResult {
+                                   authorizationCode: String, totpCode: String?) async throws -> DeleteAccountResult {
         _ = try await validSession() // no session → .authRequired, nothing is sent
         guard let idToken = String(data: identityToken, encoding: .utf8), !authorizationCode.isEmpty else {
             throw AccountError.appleFailed
         }
-        let fresh: AccountSession
+        var fresh: AccountSession
         do {
             let (data, _) = try await send(.post, auth: "token", query: [URLQueryItem(name: "grant_type", value: "id_token")],
                                            body: ["provider": "apple", "id_token": idToken, "nonce": nonce])
@@ -535,6 +535,30 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
             case .offline: throw AccountError.offline
             case let .rateLimited(retryAfter): throw AccountError.rateLimited(retryAfter: retryAfter)
             default: throw AccountError.appleFailed // nothing deleted
+            }
+        }
+        // delete-account needs aal2 when the account has a verified TOTP factor: same steps as the password path.
+        if fresh.assuranceLevel != "aal2" {
+            let factorId: String?
+            do {
+                factorId = try await fetchUser(token: fresh.accessToken).verifiedTotpId
+            } catch {
+                await endFreshSession(fresh)
+                throw Self.accountError(for: error, userCall: false) // never wipes the stored session
+            }
+            if let factorId {
+                guard let totpCode else {
+                    await endFreshSession(fresh)
+                    throw AccountError.totpRequired
+                }
+                let aal1 = fresh
+                do {
+                    fresh = try await challengeAndVerify(factorId: factorId, code: totpCode, token: aal1.accessToken,
+                                                         isFreshSession: true)
+                } catch {
+                    await endFreshSession(aal1)
+                    throw error
+                }
             }
         }
         // Straight to deletion: no other request between the Apple re-sign-in and delete-account (freshness 300 s).

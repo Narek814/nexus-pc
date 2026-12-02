@@ -92,6 +92,13 @@ struct DeleteAccountView: View {
             if let error = model.deleteError {
                 ErrorCard(message: String(localized: error))
             }
+            if model.deleteShowsTotp {
+                // Entered before the Apple sheet: the one-time Apple code is then used right away.
+                CodeField("account.totp.title", code: $model.deleteTotpCode, error: model.deleteTotpError,
+                          isLoading: model.isDeleting)
+                    .disabled(model.isDeleting)
+                    .onChange(of: model.deleteTotpCode) { _, _ in model.deleteTotpChanged() }
+            }
             SignInWithAppleButton(.continue) { request in
                 model.prepareAppleDeleteRequest(request)
             } onCompletion: { result in

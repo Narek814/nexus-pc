@@ -855,7 +855,8 @@ final class AccountModel {
     var deleteShowsSubscriptionWarning: Bool { snapshot?.plan == .pro || hasLocalProHint }
 
     var canStartAppleDelete: Bool {
-        isAppleUser && !isDeleting && !isRateLimited && !isOffline
+        guard isAppleUser, !isDeleting, !isRateLimited, !isOffline else { return false }
+        return !deleteShowsTotp || AccountForms.normalizeTotp(deleteTotpCode) != nil
     }
 
     /// After deletion the screen stays open only to show notices (`.done`).
@@ -890,12 +891,14 @@ final class AccountModel {
                 applyAppleDelete(.from(.failure(.appleFailed)))
                 return
             }
+            // The TOTP code is entered before the Apple sheet, so the one-time Apple code is used at once.
+            let totp = deleteShowsTotp ? AccountForms.normalizeTotp(deleteTotpCode) : nil
             isDeleting = true
             defer { isDeleting = false }
             let outcome: AppleDeleteOutcome
             do {
                 let value = try await service.deleteAppleAccount(identityToken: token, nonce: nonce.raw,
-                                                                 authorizationCode: code)
+                                                                 authorizationCode: code, totpCode: totp)
                 outcome = .from(.success(value))
             } catch {
                 outcome = .from(.failure(error as? AccountError ?? .internal))
@@ -908,12 +911,24 @@ final class AccountModel {
         clearDeleteErrors()
         switch outcome {
         case let .deleted(result):
+            deleteTotpCode = ""
+            deleteNeedsTotp = false
             deleteResult = result
             finishDeletion()
         case .signInAgain(.notFresh):
+            deleteTotpCode = ""
             deleteError = "account.delete.apple.reauthRequired"
         case .signInAgain(.codeRejected):
+            deleteTotpCode = "" // a TOTP code expires too; a new one goes with the new Apple sign-in
             deleteError = "account.delete.apple.codeInvalid"
+        case .needsTotp:
+            deleteNeedsTotp = true
+            deleteTotpCode = ""
+            deleteError = "account.delete.apple.totp"
+        case .totpInvalid:
+            deleteNeedsTotp = true
+            deleteTotpCode = ""
+            deleteTotpError = "account.error.totpInvalid"
         case .cancelled:
             break
         case .offline:

@@ -152,7 +152,11 @@ public protocol AccountService: Sendable {
     /// A9 for Sign in with Apple accounts (E7-3): a fresh Apple sign-in (`identityToken` + raw `nonce`), then
     /// `delete-account` with `authorizationCode` right away. The code is one-time: never stored or logged.
     /// The fresh session is never stored. On success the account data on this iPhone is cleared.
-    func deleteAppleAccount(identityToken: Data, nonce: String, authorizationCode: String) async throws -> DeleteAccountResult
+    /// With a verified TOTP factor the fresh session is raised to aal2 with `totpCode` first (delete-account needs
+    /// aal2): no code → `.totpRequired`, wrong code → `.totpInvalid`; nothing deleted, and the Apple code is not
+    /// sent, so the next try needs a new Apple sign-in.
+    func deleteAppleAccount(identityToken: Data, nonce: String, authorizationCode: String,
+                            totpCode: String?) async throws -> DeleteAccountResult
 }
 
 public extension AccountService {
