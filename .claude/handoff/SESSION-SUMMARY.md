@@ -1,5 +1,10 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-12-03)
+Рабочая ветка claude/cool-feynman-s8rvmb (от admiring-gates). Сделано и принято QA: ios/NexusPC/PrivacyInfo.xcprivacy (без трекинга; UserDefaults CA92.1, FileTimestamp 3B52.1; собираемые: EmailAddress, UserID, PurchaseHistory, OtherUserContent — Linked, AppFunctionality) и InfoPlist.xcstrings (EN/RU тексты камеры и локальной сети), в project.yml тексты английские.
+Решено: DeviceID не указывать (на сервер уходят только pc_id/ключ ПК, ID iPhone не уходит); IP не указывать (rate_limits хранит только HMAC IP с секретом, удаляется через сутки, ratelimit.ts:1-3).
+Проверить: сборка в CI ios.yml; русские тексты разрешений на iPhone владельца.
+
 ## Старт новой сессии (точка остановки 2026-12-02, утро)
 Рабочая ветка claude/admiring-gates-0tyfvv = main (PR #19 пауза скачивания, PR #20 0.3.3).
 PawnIO: автор (namazso/PawnIO.Modules#165) — официальные сборки PawnIO проприетарные, с OpenRGB (GPLv2+) вместе распространять нельзя. Сделано и ПРИНЯТО (QA + security NP-4): 0.3.3 без PawnIO_setup.exe (NP-1…NP-3, NP-4-FIX), мастер проверяет HKLM Uninstall\PawnIO и копирует ссылку https://pawnio.eu; исходники third-party-sources-v3 (PawnIOLib aef64eb, PawnIO.Modules 0.2.11, LGPL-2.1-or-later); сайт 0.3.3 опубликован, пауза снята (run 46881879670). Планы — .claude/handoff/NP-G-PLAN.md.
