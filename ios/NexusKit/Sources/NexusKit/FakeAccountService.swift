@@ -139,6 +139,43 @@ public actor FakeAccountService: AccountService {
         signInNow(email: Self.sampleEmail, method: .apple)
     }
 
+    /// No web sign-in against a fake server: the Google button reports `.googleFailed`, nothing pretends to work.
+    public nonisolated func googleAuthorizeURL(verifier: String) -> URL? { nil }
+
+    public func signInWithGoogle(callbackURL: URL, verifier: String) async throws {
+        try await common()
+        switch GoogleSignIn.parseCallback(callbackURL) {
+        case .code: signInNow(email: Self.sampleEmail, method: .google)
+        case let callback where callback.isAccessDenied: throw AccountError.googleCancelled
+        default: throw AccountError.googleFailed
+        }
+    }
+
+    public func deleteGoogleAccount(callbackURL: URL, verifier: String,
+                                    totpCode: String?) async throws -> DeleteAccountResult {
+        try await common()
+        guard account != nil else { throw AccountError.authRequired }
+        deleteSteps.append("google")
+        guard case .code = GoogleSignIn.parseCallback(callbackURL) else { throw AccountError.googleFailed }
+        if scenario == .deleteNeedsTotp {
+            guard let totpCode else { throw AccountError.totpRequired }
+            deleteSteps.append("totp")
+            guard AccountForms.normalizeTotp(totpCode) == Self.deleteTotpCode else { throw AccountError.totpInvalid }
+        }
+        deleteSteps.append("delete")
+        deleteAttempts += 1
+        switch scenario {
+        case .deleteReauthRequired: throw AccountError.reauthRequired
+        case .deleteRateLimited: throw AccountError.rateLimited(retryAfter: Self.rateLimitRetryAfter)
+        case .deleteInternal where deleteAttempts == 1: throw AccountError.internal
+        default: break
+        }
+        account = nil
+        pendingEmail = nil
+        pcs = nil
+        return DeleteAccountResult(subscriptionActive: scenario == .deleteSubscriptionActive)
+    }
+
     public func resendConfirmation(email: String) async throws {
         try await common()
         pendingEmail = email

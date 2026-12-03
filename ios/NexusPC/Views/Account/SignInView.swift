@@ -45,6 +45,17 @@ struct SignInView: View {
         .overlay(alignment: .top) { AccountToastHost(model: model) }
     }
 
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+
+    /// G-2: Supabase → Google in an ephemeral web sheet; the callback goes back to the model.
+    private func startGoogle() {
+        guard let url = model.beginGoogleSignIn() else { return }
+        Task {
+            let result = await GoogleSignInButton.authenticate(webAuthenticationSession, url: url)
+            await model.completeGoogle(result)
+        }
+    }
+
     private var isSignUp: Bool { model.mode == .signUp }
     private var isBusy: Bool { model.isSubmitting }
 
@@ -74,6 +85,14 @@ struct SignInView: View {
             .frame(maxWidth: .infinity, minHeight: Theme.Size.hit)
             .frame(height: 50)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            .disabled(isBusy || model.isFormOffline)
+            .opacity(isBusy || model.isFormOffline ? Theme.Size.disabledOpacity : 1)
+            .accessibilitySortPriority(8)
+
+            // Same size and weight as the Apple button, directly below it (App Store 4.8: Apple first-class).
+            GoogleSignInButton(title: isSignUp ? "account.google.signUp" : "account.google.signIn") {
+                startGoogle()
+            }
             .disabled(isBusy || model.isFormOffline)
             .opacity(isBusy || model.isFormOffline ? Theme.Size.disabledOpacity : 1)
             .accessibilitySortPriority(8)

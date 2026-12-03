@@ -98,4 +98,11 @@ final class AccountDeletionTests: XCTestCase {
         XCTAssertEqual(outcome, .deleted(.plain))
         XCTAssertFalse(still)
     }
+
+    /// G-2: Google errors use the same outcomes as Apple.
+    func testGoogleErrorsMapToOutcomes() {
+        XCTAssertEqual(AppleDeleteOutcome.from(.failure(.googleFailed)), .signInAgain(.codeRejected))
+        XCTAssertEqual(AppleDeleteOutcome.from(.failure(.googleAccountMismatch)), .signInAgain(.otherAppleId))
+        XCTAssertEqual(AppleDeleteOutcome.from(.failure(.googleCancelled)), .cancelled)
+    }
 }

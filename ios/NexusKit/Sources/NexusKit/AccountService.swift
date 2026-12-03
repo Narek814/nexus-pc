@@ -15,6 +15,7 @@ public enum SignInResult: Equatable, Sendable {
 public enum SignInMethod: String, Equatable, Sendable {
     case password
     case apple
+    case google
 }
 
 /// Plan shown on Account (ios-screens.md, section 3): active/grace → Pro; expired/revoked/none → Free.
@@ -111,6 +112,13 @@ public enum AccountError: Error, Equatable, Sendable {
     /// A9 Apple re-sign-in returned a different user than the signed-in account (another Apple ID).
     /// Nothing is deleted and nothing local is cleared.
     case appleAccountMismatch
+    /// Sign in with Google failed (bad callback, refused code, server error). Server texts are never shown.
+    case googleFailed
+    /// The user closed the Google web sheet or declined on the Google page: nothing is shown.
+    case googleCancelled
+    /// A9 Google re-sign-in returned a different user than the signed-in account (another Google account).
+    /// Nothing is deleted and nothing local is cleared.
+    case googleAccountMismatch
 }
 
 /// Account operations. Every call may throw `AccountError`.
@@ -160,6 +168,16 @@ public protocol AccountService: Sendable {
     /// sent, so the next try needs a new Apple sign-in.
     func deleteAppleAccount(identityToken: Data, nonce: String, authorizationCode: String,
                             totpCode: String?) async throws -> DeleteAccountResult
+    /// G-2: the Supabase authorize URL for the web sign-in with Google (PKCE S256 of `verifier`).
+    /// `nil` → Google sign-in is not available (the debug fake service).
+    func googleAuthorizeURL(verifier: String) -> URL?
+    /// G-2: the `nexuspc://auth-callback` URL from the web sheet plus the same attempt's `verifier` →
+    /// `grant_type=pkce`. Handled like `signInWithApple`: with two-step verification on, the aal1 session is
+    /// ended and `.googleFailed` is thrown. Google's `provider_token` / `provider_refresh_token` are never stored.
+    func signInWithGoogle(callbackURL: URL, verifier: String) async throws
+    /// A9 for Google accounts: a fresh Google sign-in (callback + verifier), the same user check as Apple
+    /// (another Google account → `.googleAccountMismatch`, nothing deleted), then `delete-account` with `{}`.
+    func deleteGoogleAccount(callbackURL: URL, verifier: String, totpCode: String?) async throws -> DeleteAccountResult
 }
 
 public extension AccountService {

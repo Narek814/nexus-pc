@@ -77,6 +77,8 @@ final class AccountModel {
     /// `rate.limited`: submit buttons stay disabled until `retryAfter` passes.
     private(set) var isRateLimited = false
     private var appleNonce: AppleSignInNonce?
+    /// PKCE verifier of the current Google sign-in attempt (G-2): memory only, dropped when the attempt ends.
+    private var googleVerifier: String?
 
     // MARK: A2 Confirm email
     private(set) var pendingEmail = ""
@@ -131,6 +133,8 @@ final class AccountModel {
     private(set) var deleteResult: DeleteAccountResult?
     /// Nonce for the Apple re-sign-in of A9 (memory only).
     private var appleDeleteNonce: AppleSignInNonce?
+    /// PKCE verifier of the Google re-sign-in of A9 (memory only, one attempt).
+    private var googleDeleteVerifier: String?
     private(set) var deleteStep: DeleteStep = .overview
     var deletePassword = ""
     var deleteTotpCode = ""
@@ -224,6 +228,9 @@ final class AccountModel {
     }
 
     var isAppleUser: Bool { snapshot?.signInMethod == .apple }
+    var isGoogleUser: Bool { snapshot?.signInMethod == .google }
+    /// No password of its own (Apple or Google): A6 has no password settings, A9 re-signs in with the provider.
+    var isProviderUser: Bool { isAppleUser || isGoogleUser }
 
     /// Account state for the first-launch barrier (`OnboardingGate`, E6-NAV-2).
     var presence: AccountPresence {
@@ -363,6 +370,49 @@ final class AccountModel {
                 handleSignInError(error)
             }
         }
+    }
+
+    // Sign in with Google (G-2): web sheet + PKCE. A new verifier for every attempt, kept only until it ends.
+
+    /// The URL for the web sheet, or `nil` (error shown) when Google sign-in is not available.
+    func beginGoogleSignIn() -> URL? {
+        clearSignInErrors()
+        let verifier = PKCE.makeVerifier()
+        guard let url = service.googleAuthorizeURL(verifier: verifier) else {
+            googleVerifier = nil
+            signInError = "account.error.google"
+            return nil
+        }
+        googleVerifier = verifier
+        return url
+    }
+
+    /// `result`: the callback URL from `ASWebAuthenticationSession`, or its error (cancel shows nothing).
+    func completeGoogle(_ result: Result<URL, Error>) async {
+        let verifier = googleVerifier
+        googleVerifier = nil
+        switch result {
+        case let .failure(error):
+            if Self.isWebSheetCancel(error) { return }
+            signInError = "account.error.google"
+        case let .success(url):
+            guard let verifier else {
+                signInError = "account.error.google"
+                return
+            }
+            isSubmitting = true
+            defer { isSubmitting = false }
+            do {
+                try await service.signInWithGoogle(callbackURL: url, verifier: verifier)
+                await finishSignIn()
+            } catch {
+                handleSignInError(error)
+            }
+        }
+    }
+
+    static func isWebSheetCancel(_ error: Error) -> Bool {
+        (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
     }
 
     // MARK: - A2
@@ -733,7 +783,7 @@ final class AccountModel {
     var deleteShowsTotp: Bool { deleteNeedsTotp || (snapshot?.totpEnabled ?? false) }
 
     var canDelete: Bool {
-        guard !isDeleting, !isRateLimited, !isDeleteOffline, !isOffline, !isAppleUser, !deletePassword.isEmpty else {
+        guard !isDeleting, !isRateLimited, !isDeleteOffline, !isOffline, !isProviderUser, !deletePassword.isEmpty else {
             return false
         }
         return !deleteShowsTotp || AccountForms.normalizeTotp(deleteTotpCode) != nil
@@ -748,6 +798,7 @@ final class AccountModel {
         accountDeleted = false
         deleteResult = nil
         appleDeleteNonce = nil
+        googleDeleteVerifier = nil
         clearDeleteErrors()
     }
 
@@ -904,6 +955,68 @@ final class AccountModel {
                 outcome = .from(.failure(error as? AccountError ?? .internal))
             }
             applyAppleDelete(outcome)
+        }
+    }
+
+    // MARK: A9 for Google accounts (G-2)
+
+    var canStartGoogleDelete: Bool {
+        guard isGoogleUser, !isDeleting, !isRateLimited, !isOffline else { return false }
+        return !deleteShowsTotp || AccountForms.normalizeTotp(deleteTotpCode) != nil
+    }
+
+    /// Re-sign-in with Google for deletion: a new verifier every time.
+    func beginGoogleDelete() -> URL? {
+        clearDeleteErrors()
+        let verifier = PKCE.makeVerifier()
+        guard let url = service.googleAuthorizeURL(verifier: verifier) else {
+            googleDeleteVerifier = nil
+            deleteError = "account.error.google"
+            return nil
+        }
+        googleDeleteVerifier = verifier
+        return url
+    }
+
+    /// The TOTP code is entered before the web sheet, so the fresh sign-in is used for deletion at once.
+    func completeGoogleDelete(_ result: Result<URL, Error>) async {
+        let verifier = googleDeleteVerifier
+        googleDeleteVerifier = nil
+        switch result {
+        case let .failure(error):
+            if Self.isWebSheetCancel(error) { return }
+            applyGoogleDelete(.from(.failure(.googleFailed)))
+        case let .success(url):
+            guard let verifier else {
+                applyGoogleDelete(.from(.failure(.googleFailed)))
+                return
+            }
+            let totp = deleteShowsTotp ? AccountForms.normalizeTotp(deleteTotpCode) : nil
+            isDeleting = true
+            defer { isDeleting = false }
+            let outcome: AppleDeleteOutcome
+            do {
+                let value = try await service.deleteGoogleAccount(callbackURL: url, verifier: verifier, totpCode: totp)
+                outcome = .from(.success(value))
+            } catch {
+                outcome = .from(.failure(error as? AccountError ?? .internal))
+            }
+            applyGoogleDelete(outcome)
+        }
+    }
+
+    /// Same handling as Apple; only the "sign in again" texts name Google.
+    private func applyGoogleDelete(_ outcome: AppleDeleteOutcome) {
+        applyAppleDelete(outcome)
+        switch outcome {
+        case .signInAgain(.notFresh), .signInAgain(.codeRejected):
+            deleteError = "account.delete.google.again"
+        case .signInAgain(.otherAppleId):
+            deleteError = "account.delete.google.otherAccount"
+        case .needsTotp:
+            deleteError = "account.delete.google.totp"
+        default:
+            break
         }
     }
 
@@ -1134,6 +1247,9 @@ final class AccountModel {
         case .appStoreUnavailable: return "pro.purchase.storeUnavailable"
         case .appleCodeRequired, .appleCodeInvalid: return "account.delete.apple.codeInvalid"
         case .appleAccountMismatch: return "account.delete.apple.otherAppleId"
+        case .googleFailed: return "account.error.google"
+        case .googleCancelled: return nil
+        case .googleAccountMismatch: return "account.delete.google.otherAccount"
         }
     }
 

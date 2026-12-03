@@ -10,6 +10,7 @@ struct DeleteAccountView: View {
     @Bindable var model: AccountModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
 
     init(model: AccountModel) {
         self.model = model
@@ -111,6 +112,41 @@ struct DeleteAccountView: View {
             .disabled(!model.canStartAppleDelete)
             .opacity(model.canStartAppleDelete ? 1 : Theme.Size.disabledOpacity)
             .accessibilityLabel(Text("account.delete.apple.button"))
+            .padding(.top, Theme.Space.m)
+            if model.isDeleting {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(Text("common.inProgress"))
+            }
+            cancelButton
+        } else if model.isGoogleUser {
+            Text("account.delete.reauth.title")
+                .font(Theme.Typography.title)
+                .foregroundStyle(Theme.Palette.textPrimary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            paragraph("account.delete.google.body")
+            if let error = model.deleteError {
+                ErrorCard(message: String(localized: error))
+            }
+            if model.deleteShowsTotp {
+                // Entered before the web sheet: the fresh Google sign-in is then used for deletion right away.
+                CodeField("account.totp.title", code: $model.deleteTotpCode, error: model.deleteTotpError,
+                          isLoading: model.isDeleting)
+                    .disabled(model.isDeleting)
+                    .onChange(of: model.deleteTotpCode) { _, _ in model.deleteTotpChanged() }
+            }
+            GoogleSignInButton(title: "account.google.continue") {
+                guard let url = model.beginGoogleDelete() else { return }
+                Task {
+                    let result = await GoogleSignInButton.authenticate(webAuthenticationSession, url: url)
+                    await model.completeGoogleDelete(result)
+                }
+            }
+            .disabled(!model.canStartGoogleDelete)
+            .opacity(model.canStartGoogleDelete ? 1 : Theme.Size.disabledOpacity)
+            .accessibilityLabel(Text("account.delete.google.button"))
             .padding(.top, Theme.Space.m)
             if model.isDeleting {
                 ProgressView()
