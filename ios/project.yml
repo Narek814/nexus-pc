@@ -29,8 +29,10 @@ targets:
     info:
       path: NexusPC/Info.plist
       properties:
-        NSCameraUsageDescription: "Камера нужна, чтобы отсканировать QR-код сопряжения на экране ПК."
-        NSLocalNetworkUsageDescription: "Nexus PC подключается к вашему компьютеру в домашней сети."
+        # English base texts; Russian in NexusPC/InfoPlist.xcstrings. NexusPC/PrivacyInfo.xcprivacy
+        # (Privacy Manifest) is copied as a resource via the `path: NexusPC` source above.
+        NSCameraUsageDescription: "The camera is used to scan the pairing QR code shown on your PC."
+        NSLocalNetworkUsageDescription: "Nexus PC connects to your computer on your home network."
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSSupportsLiveActivities: true
