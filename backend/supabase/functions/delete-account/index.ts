@@ -48,7 +48,7 @@ export interface AuthUser {
   appleSub?: string | null; // sub of that identity (provider_id / identity_data.sub)
   appleLastSignInAt?: number | null; // last_sign_in_at of that identity, Unix seconds
   google?: boolean; // has an identity with provider "google" (G-1)
-  googleLastSignInAt?: number | null; // last_sign_in_at of that identity, Unix seconds
+  googleLastSignInAt?: number | null; // max(last_sign_in_at, updated_at) of that identity, Unix seconds
 }
 
 export interface AuthApi {
