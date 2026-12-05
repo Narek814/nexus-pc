@@ -33,8 +33,10 @@ GITHUB_PRIVACY_URL = "https://docs.github.com/site-policy/privacy-policies/githu
 # The only external links allowed (navigation, never resource loads).
 PAWNIO_URL = "https://pawnio.eu/"
 APPLE_EULA_URL ="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/permissions"
 REPO_SECURITY_URL = REPO_URL + "/security"
-ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL, PAWNIO_URL}
+ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL, PAWNIO_URL,
+                    GOOGLE_PERMISSIONS_URL}
 # Footer links on every page (spec §2.2 + SITE-LEGAL-1): (slug, i18n key).
 FOOTER_PAGES = [("terms", "footerTerms"), ("privacy", "footerPrivacy"), ("security", "footerSecurity"),
                 ("support", "footerSupport"), ("licenses", "footerLicenses")]
@@ -440,7 +442,7 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <h2>{esc(t["privAppH"])}</h2>
 <p>{esc(t["privAppP"])}</p>
 <h2>{esc(t["privAccountH"])}</h2>
-<p>{esc(t["privAccountP1"])}</p>
+<p>{linkify(t["privAccountP1"], me, lang, values)}</p>
 <p>{esc(t["privAccountP2"])}</p>
 <p>{esc(t["privAccountP3"])}</p>
 <h2>{esc(t["privProcH"])}</h2>
@@ -469,12 +471,14 @@ def linkify(s: str, me: str, lang: str, values: dict) -> str:
     targets = {"@" + p: link_to(me, page_path(lang, p))
                for p in ("terms", "privacy", "security", "support", "licenses")}
     targets.update({"@download": link_to(me, page_path(lang, "")) + "#download",
-                    "@repoSecurity": REPO_SECURITY_URL, "@eula": APPLE_EULA_URL})
+                    "@repoSecurity": REPO_SECURITY_URL, "@eula": APPLE_EULA_URL,
+                    "@googlePerms": GOOGLE_PERMISSIONS_URL})
 
     def repl(m):
         if m.group(2) not in targets:
             raise BuildError(f"[{lang}] unknown link target {m.group(2)}")
-        return f'<a href="{targets[m.group(2)]}">{m.group(1)}</a>'
+        rel = ' rel="noopener"' if m.group(2) == "@googlePerms" else ""
+        return f'<a href="{targets[m.group(2)]}"{rel}>{m.group(1)}</a>'
 
     out = LINK_RE.sub(repl, rich(s))
     mail = esc(values["CONTACT_EMAIL"])
