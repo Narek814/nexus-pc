@@ -1,5 +1,9 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-12-05)
+Ветка claude/cool-feynman-s8rvmb, черновой PR #21 (CI зелёный на G-2). Google: G-1 backend, G-2 iOS, G-3 сайт — приняты; G-4 аудит: critical/high нет, medium — scopes (profile убран из G-0) и автосвязывание (настройки Confirm email; ручной QA-сценарий: неподтверждённый парольный аккаунт + вход Google → пароль не работает). Спецификация кнопки docs/design/GOOGLE_SIGN_IN.md — ждёт официальный знак «G» (developers.google.com закрыт в среде; владелец решает: разрешить хост или загрузить signin-assets.zip), затем задание ios-developer из раздела 6.
+Ждёт владельца: G-0 (шаги в NP-G-PLAN.md, обновлены после G-4); затем G-5 на устройстве.
+
 ## Старт новой сессии (точка остановки 2026-12-03)
 Рабочая ветка claude/cool-feynman-s8rvmb (от admiring-gates). Сделано и принято QA: ios/NexusPC/PrivacyInfo.xcprivacy (без трекинга; UserDefaults CA92.1, FileTimestamp 3B52.1; собираемые: EmailAddress, UserID, PurchaseHistory, OtherUserContent — Linked, AppFunctionality) и InfoPlist.xcstrings (EN/RU тексты камеры и локальной сети), в project.yml тексты английские.
 Решено: DeviceID не указывать (на сервер уходят только pc_id/ключ ПК, ID iPhone не уходит); IP не указывать (rate_limits хранит только HMAC IP с секретом, удаляется через сутки, ratelimit.ts:1-3).

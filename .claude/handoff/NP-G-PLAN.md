@@ -158,9 +158,11 @@ delete-account: обобщить проверку Apple до «свежий вх
 Зависит от: G-1, G-2, G-3
 
 G-0 (шаги владельца, не агент):
-1. Google Cloud: OAuth consent screen (External; scopes openid, email, profile; ссылки на privacy и terms сайта; домен проекта Supabase в authorized domains); OAuth client типа «Web application» с redirect URI `https://<project>.supabase.co/auth/v1/callback`.
+1. Google Cloud: OAuth consent screen (External; scopes openid, email (без profile — решение владельца 2026-12-03); ссылки на privacy и terms сайта; домен проекта Supabase в authorized domains); OAuth client типа «Web application» с redirect URI `https://<project>.supabase.co/auth/v1/callback`.
 2. Supabase → Auth → Providers → Google: Client ID и Secret (секрет только в Supabase, не в репозитории).
-3. Supabase → URL Configuration: добавить `nexuspc://auth-callback` в Redirect URLs.
+3. Supabase → URL Configuration: добавить `nexuspc://auth-callback` в Redirect URLs (точные адреса, без wildcard).
+3а. Supabase → Auth: «Confirm email» включено; «Allow unverified email sign-ins» и «Skip nonce check» выключены (G-4, захват через автосвязывание).
+3б. После настройки: войти тестовым Google-аккаунтом и проверить auth.identities.identity_data — нет ли имени/фото; если есть — дополнить privacy (G-4 находка 1).
 4. При публикации пройти верификацию брендинга consent screen.
 
 ## 4. Риски
