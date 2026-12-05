@@ -93,6 +93,31 @@ enum Theme {
         static let pressedScale: CGFloat = 0.97
     }
 
+    // MARK: Third-party sign-in brands (docs/design/GOOGLE_SIGN_IN.md §3). Fixed brand values, not themeable.
+
+    enum Brand {
+        /// Height of the Sign in with Apple / Google pair at the default text size (grows with Dynamic Type).
+        static let signInButtonHeight: CGFloat = 50
+        /// Google "Light" theme (used now: the Apple button is `.white`).
+        static let googleFill = SwiftUI.Color(red: 0xFF / 255, green: 0xFF / 255, blue: 0xFF / 255)   // #FFFFFF
+        static let googleStroke = SwiftUI.Color(red: 0x74 / 255, green: 0x77 / 255, blue: 0x75 / 255) // #747775
+        static let googleText = SwiftUI.Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255)   // #1F1F1F
+        /// Google "Dark" theme (for a future light app theme, when the Apple button becomes `.black`).
+        static let googleFillDark = SwiftUI.Color(red: 0x13 / 255, green: 0x13 / 255, blue: 0x14 / 255)   // #131314
+        static let googleStrokeDark = SwiftUI.Color(red: 0x8E / 255, green: 0x91 / 255, blue: 0x8F / 255) // #8E918F
+        static let googleTextDark = SwiftUI.Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE3 / 255)   // #E3E3E3
+        static let googleStrokeWidth: CGFloat = 1
+        /// Mark size at the default text size, and its Dynamic Type ceiling.
+        static let googleMark: CGFloat = 20
+        static let googleMarkMax: CGFloat = 24
+        static let googleMarkSpacing: CGFloat = 10
+        static let googleHorizontalPadding: CGFloat = 12
+        /// Pressed overlay: black 8 % on the light button (white 8 % on the dark one).
+        static let googlePressedOverlay: Double = 0.08
+        /// Disabled content opacity (Google: 38 %).
+        static let googleDisabledOpacity: Double = 0.38
+    }
+
     // MARK: Motion (foundations §5)
 
     enum Motion {

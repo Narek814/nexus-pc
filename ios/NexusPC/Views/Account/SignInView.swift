@@ -56,6 +56,10 @@ struct SignInView: View {
         }
     }
 
+    /// Shared height of the Apple and Google buttons: 50 pt at the default text size, scaled with Dynamic Type.
+    @ScaledMetric(relativeTo: .body) private var authButtonHeight = Theme.Brand.signInButtonHeight
+    @State private var googleButtonHeight: CGFloat = 0
+
     private var isSignUp: Bool { model.mode == .signUp }
     private var isBusy: Bool { model.isSubmitting }
 
@@ -83,18 +87,20 @@ struct SignInView: View {
             }
             .signInWithAppleButtonStyle(.white)
             .frame(maxWidth: .infinity, minHeight: Theme.Size.hit)
-            .frame(height: 50)
+            // Same height as the Google button, which grows when its text wraps (Dynamic Type).
+            .frame(height: max(authButtonHeight, googleButtonHeight))
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
             .disabled(isBusy || model.isFormOffline)
             .opacity(isBusy || model.isFormOffline ? Theme.Size.disabledOpacity : 1)
             .accessibilitySortPriority(8)
 
             // Same size and weight as the Apple button, directly below it (App Store 4.8: Apple first-class).
-            GoogleSignInButton(title: isSignUp ? "account.google.signUp" : "account.google.signIn") {
+            GoogleSignInButton(title: isSignUp ? "account.google.signUp" : "account.google.signIn",
+                               minHeight: authButtonHeight) {
                 startGoogle()
             }
-            .disabled(isBusy || model.isFormOffline)
-            .opacity(isBusy || model.isFormOffline ? Theme.Size.disabledOpacity : 1)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { googleButtonHeight = $0 }
+            .disabled(isBusy || model.isFormOffline) // the button dims its own content (Google: 38 %)
             .accessibilitySortPriority(8)
 
             HStack(spacing: Theme.Space.m) {
