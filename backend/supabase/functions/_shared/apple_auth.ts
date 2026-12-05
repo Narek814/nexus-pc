@@ -160,13 +160,17 @@ export function appleIdentity(u: Record<string, unknown>): AppleIdentity | null 
 }
 
 // G-1: the Google identity of a GoTrue user (same shape), null if none.
+// GoTrue does not refresh identities[].last_sign_in_at on a repeat Google
+// (PKCE) sign-in, only identities[].updated_at, so freshness for Google is
+// max(last_sign_in_at, updated_at). Apple keeps last_sign_in_at only.
 export function googleIdentity(u: Record<string, unknown>): AppleIdentity | null {
-  return providerIdentity(u, "google");
+  return providerIdentity(u, "google", true);
 }
 
 // First identity with the given provider. Absent/null identities -> null;
 // any other non-array -> throws (fail closed).
-export function providerIdentity(u: Record<string, unknown>, provider: string): AppleIdentity | null {
+export function providerIdentity(u: Record<string, unknown>, provider: string,
+  useUpdatedAt = false): AppleIdentity | null {
   if (u.identities === undefined || u.identities === null) return null;
   if (!Array.isArray(u.identities)) throw new Error("bad auth identities");
   const i = (u.identities as unknown[]).find((x) => x !== null && typeof x === "object"
@@ -181,6 +185,13 @@ export function providerIdentity(u: Record<string, unknown>, provider: string): 
   if (typeof i.last_sign_in_at === "string") {
     const t = Date.parse(i.last_sign_in_at);
     if (Number.isFinite(t)) last = Math.floor(t / 1000);
+  }
+  if (useUpdatedAt && typeof i.updated_at === "string") {
+    const t = Date.parse(i.updated_at);
+    if (Number.isFinite(t)) {
+      const upd = Math.floor(t / 1000);
+      if (last === null || upd > last) last = upd;
+    }
   }
   return { sub, lastSignInAt: last };
 }

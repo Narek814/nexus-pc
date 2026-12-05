@@ -1,5 +1,9 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-12-05, день)
+PR #21 влит в main (Privacy Manifest, Google G-1…G-4, кнопка Google, тексты сайта). G-0 выполнен владельцем: Google Cloud (External, testing; scopes openid+email; test users; Web client с redirect https://uiaqkoqpubbudjnuhkvk.supabase.co/auth/v1/callback), Supabase (Google provider, nexuspc://auth-callback, Confirm email). Backend deploy run #3 — success (Edge Functions, в т.ч. delete-account); секрет SUPABASE_ACCESS_TOKEN в окружении production; лишнее окружение SUPABASE_ACCESS_TOKEN в GitHub удалить. Миграции 000016–000018 применены владельцем-согласованно через Supabase MCP 2026-12-05 (в schema_migrations под датой применения). Вход через Google на iPhone (Sideloadly, бесплатная подпись) работает. PR #22: свежесть Google в delete-account по max(last_sign_in_at, updated_at) — после слияния нужен Backend deploy, затем повторить удаление через Google (G-5 п.4–6).
+Дальше: G-5 (вход/удаление через Google на iPhone) — после Apple Developer Program или установки из Xcode; проверить identity_data на имя/фото и при необходимости поправить privacy; индикатор загрузки на кнопке Google (флаг в AccountModel); перед публикацией — Publish app и верификация брендинга Google.
+
 ## Старт новой сессии (точка остановки 2026-12-05)
 Ветка claude/cool-feynman-s8rvmb, черновой PR #21 (CI зелёный на G-2). Google: G-1 backend, G-2 iOS, G-3 сайт — приняты; G-4 аудит: critical/high нет, medium — scopes (profile убран из G-0) и автосвязывание (настройки Confirm email; ручной QA-сценарий: неподтверждённый парольный аккаунт + вход Google → пароль не работает). Спецификация кнопки docs/design/GOOGLE_SIGN_IN.md — ждёт официальный знак «G» (developers.google.com закрыт в среде; владелец решает: разрешить хост или загрузить signin-assets.zip), затем задание ios-developer из раздела 6.
 Ждёт владельца: G-0 (шаги в NP-G-PLAN.md, обновлены после G-4); затем G-5 на устройстве.

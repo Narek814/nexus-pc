@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHandler, GoTrueApi, type AuthApi, type AuthUser } from "../../supabase/functions/delete-account/index.ts";
-import { googleIdentity } from "../../supabase/functions/_shared/apple_auth.ts";
+import { appleIdentity, googleIdentity } from "../../supabase/functions/_shared/apple_auth.ts";
 import { deps, FakeDb, NOW, post, USER_A } from "./_helpers.ts";
 
 const b64u = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -97,6 +97,34 @@ test("Google user with verified TOTP factor and aal1 -> 401 (aal2 rule unchanged
   const jwt = jwtOf({ sub: USER_A, iat: NOW - 10, aal: "aal1", amr: [{ method: "oauth", timestamp: NOW - 10 }] });
   const s = setup(jwt, { google: true, googleLastSignInAt: NOW - 10, hasVerifiedFactor: true });
   assert.equal((await s.h(req(jwt))).status, 401);
+});
+
+test("GoTrue: Google identity last_sign_in_at stale, updated_at fresh -> 200; both stale -> 401", async () => {
+  const t = new Date((NOW - 10) * 1000).toISOString();
+  const old = new Date((NOW - 480) * 1000).toISOString();
+  for (const [upd, status] of [[t, 200], [old, 401]] as const) {
+    const f = (async () => new Response(JSON.stringify({ id: USER_A, last_sign_in_at: t, identities: [
+      { provider: "google", provider_id: "1234567890", identity_data: { sub: "1234567890" },
+        last_sign_in_at: old, updated_at: upd },
+    ] }))) as unknown as typeof fetch;
+    const u = (await new GoTrueApi("https://p.example", "s", "a", f).getUser("j.w.t"))!;
+    const jwt = signIn("oauth");
+    const s = setup(jwt, u);
+    const r = await s.h(req(jwt));
+    assert.equal(r.status, status);
+    if (status === 401) {
+      assert.deepEqual(await r.json(), { error: "reauth.required" });
+      assert.equal(s.db.calls.length, 0);
+    }
+  }
+});
+
+test("updated_at counts for Google only; Apple freshness unchanged", () => {
+  const old = new Date((NOW - 480) * 1000).toISOString();
+  const t = new Date((NOW - 10) * 1000).toISOString();
+  assert.equal(appleIdentity({ identities: [{ provider: "apple", provider_id: "a", last_sign_in_at: old, updated_at: t }] })!.lastSignInAt, NOW - 480);
+  assert.equal(googleIdentity({ identities: [{ provider: "google", provider_id: "a", updated_at: t }] })!.lastSignInAt, NOW - 10);
+  assert.equal(googleIdentity({ identities: [{ provider: "google", provider_id: "a", last_sign_in_at: t, updated_at: old }] })!.lastSignInAt, NOW - 10);
 });
 
 test("googleIdentity: none / non-array / sub mismatch", () => {
