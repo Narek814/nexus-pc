@@ -226,7 +226,7 @@ test("GoTrueApi: GET /auth/v1/user with user JWT + anon apikey; admin DELETE wit
   }) as unknown as typeof fetch;
   const g = new GoTrueApi("https://p.example/", "svc-key", "anon-key", f);
   next = new Response(JSON.stringify({ id: USER_A, email: "x@example.test", last_sign_in_at: "2026-11-23T00:00:00Z" }));
-  assert.deepEqual(await g.getUser("j.w.t"), { id: USER_A, lastSignInAt: Date.parse("2026-11-23T00:00:00Z") / 1000, hasVerifiedFactor: false, apple: false, appleSub: null, appleLastSignInAt: null });
+  assert.deepEqual(await g.getUser("j.w.t"), { id: USER_A, lastSignInAt: Date.parse("2026-11-23T00:00:00Z") / 1000, hasVerifiedFactor: false, apple: false, appleSub: null, appleLastSignInAt: null, google: false, googleLastSignInAt: null });
   assert.deepEqual(seen[0], { url: "https://p.example/auth/v1/user", method: "GET",
     h: { accept: "application/json", apikey: "anon-key", authorization: "Bearer j.w.t" } });
   for (const st of [401, 403]) {

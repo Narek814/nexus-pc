@@ -1,0 +1,20 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The camera is used to scan the pairing QR code shown on your PC." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Камера нужна, чтобы отсканировать QR-код сопряжения на экране ПК." } }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nexus PC connects to your computer on your home network." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Nexus PC подключается к вашему компьютеру в домашней сети." } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

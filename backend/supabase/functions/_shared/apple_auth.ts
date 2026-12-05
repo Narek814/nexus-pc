@@ -156,9 +156,22 @@ export interface AppleIdentity { sub: string | null; lastSignInAt: number | null
 // both present and different -> null), last_sign_in_at of that identity.
 // Several Apple identities -> the first (GoTrue allows one per provider).
 export function appleIdentity(u: Record<string, unknown>): AppleIdentity | null {
-  if (!hasAppleIdentity(u)) return null;
-  const i = (u.identities as Record<string, unknown>[]).find((x) => x !== null && typeof x === "object"
-    && !Array.isArray(x) && x.provider === "apple")!;
+  return providerIdentity(u, "apple");
+}
+
+// G-1: the Google identity of a GoTrue user (same shape), null if none.
+export function googleIdentity(u: Record<string, unknown>): AppleIdentity | null {
+  return providerIdentity(u, "google");
+}
+
+// First identity with the given provider. Absent/null identities -> null;
+// any other non-array -> throws (fail closed).
+export function providerIdentity(u: Record<string, unknown>, provider: string): AppleIdentity | null {
+  if (u.identities === undefined || u.identities === null) return null;
+  if (!Array.isArray(u.identities)) throw new Error("bad auth identities");
+  const i = (u.identities as unknown[]).find((x) => x !== null && typeof x === "object"
+    && !Array.isArray(x) && (x as { provider?: unknown }).provider === provider) as Record<string, unknown> | undefined;
+  if (!i) return null;
   const pid = typeof i.provider_id === "string" && i.provider_id ? i.provider_id : null;
   const d = i.identity_data;
   const dsub = d && typeof d === "object" && !Array.isArray(d) && typeof (d as { sub?: unknown }).sub === "string"

@@ -27,7 +27,7 @@ import { hmac } from "../_shared/codes.ts";
 import { endpoint, HttpError, jsonResponse, readJsonObject } from "../_shared/http.ts";
 import { bearerJwt } from "../_shared/auth.ts";
 import { clientIp, hit, ipKey, type Bucket } from "../_shared/ratelimit.ts";
-import { APPLE_CODE_RE, appleIdentity, revokeWithCode, siwaKeyFromEnv, type SiwaKey } from "../_shared/apple_auth.ts";
+import { APPLE_CODE_RE, appleIdentity, googleIdentity, revokeWithCode, siwaKeyFromEnv, type SiwaKey } from "../_shared/apple_auth.ts";
 
 export const REAUTH_MAX_AGE_SEC = 300;
 // Allowed clock skew for timestamps in the future.
@@ -47,6 +47,8 @@ export interface AuthUser {
   apple?: boolean; // has an identity with provider "apple" (E7-3)
   appleSub?: string | null; // sub of that identity (provider_id / identity_data.sub)
   appleLastSignInAt?: number | null; // last_sign_in_at of that identity, Unix seconds
+  google?: boolean; // has an identity with provider "google" (G-1)
+  googleLastSignInAt?: number | null; // last_sign_in_at of that identity, Unix seconds
 }
 
 export interface AuthApi {
@@ -95,8 +97,10 @@ export class GoTrueApi implements AuthApi {
       if (Number.isFinite(t)) last = Math.floor(t / 1000);
     }
     const ai = appleIdentity(u);
+    const gi = googleIdentity(u);
     return { id: u.id, lastSignInAt: last, hasVerifiedFactor: verifiedFactor(u.factors), apple: ai !== null,
-      appleSub: ai?.sub ?? null, appleLastSignInAt: ai?.lastSignInAt ?? null };
+      appleSub: ai?.sub ?? null, appleLastSignInAt: ai?.lastSignInAt ?? null,
+      google: gi !== null, googleLastSignInAt: gi?.lastSignInAt ?? null };
   }
 
   async deleteUser(id: string): Promise<void> {
@@ -148,8 +152,9 @@ export const REAUTH_METHODS: ReadonlySet<string> = new Set(["password", "otp"]);
 // supabase/auth internal/api/token_oidc.go issues the session with
 // models.OAuth -> amr method "oauth". Accepted only for users that have an
 // identity with provider "apple" whose own last_sign_in_at is fresh (<= 300 s)
-// (the product enables no other oauth provider and no identity linking;
-// revisit if either is enabled).
+// G-1: also accepted for users with a "google" identity whose own
+// last_sign_in_at is fresh (oauthFresh). Google users send {}; nothing is
+// revoked for Google.
 export const APPLE_REAUTH_METHODS: ReadonlySet<string> = new Set(["oauth"]);
 
 // Freshness of the session itself (S-1): amr entries are fixed per session
@@ -164,6 +169,14 @@ export function freshAmr(amr: unknown, now: number, methods: ReadonlySet<string>
 }
 
 const APPLE_USER_METHODS: ReadonlySet<string> = new Set([...REAUTH_METHODS, ...APPLE_REAUTH_METHODS]);
+
+// G-1: "oauth" counts if the user has an Apple identity or a Google identity
+// (incl. one auto-linked to an e-mail account) whose own last_sign_in_at is
+// fresh. The Apple code requirement stays Apple-only.
+export function oauthFresh(user: AuthUser, now: number): boolean {
+  return (user.apple === true && fresh(user.appleLastSignInAt, now))
+    || (user.google === true && fresh(user.googleLastSignInAt, now));
+}
 
 function b64uDecode(s: string): Uint8Array {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
@@ -211,7 +224,7 @@ export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Respo
     const user = await deps.auth.getUser(jwt);
     if (!user) throw new HttpError(401, "auth.required");
     const c = jwtClaims(jwt);
-    if (!c || c.sub !== user.id || !freshAmr(c.amr, now, user.apple && fresh(user.appleLastSignInAt, now) ? APPLE_USER_METHODS : REAUTH_METHODS)
+    if (!c || c.sub !== user.id || !freshAmr(c.amr, now, oauthFresh(user, now) ? APPLE_USER_METHODS : REAUTH_METHODS)
         || !fresh(c.iat, now) || !fresh(user.lastSignInAt, now)
         || (user.hasVerifiedFactor && c.aal !== "aal2")) {
       throw new HttpError(401, "reauth.required");

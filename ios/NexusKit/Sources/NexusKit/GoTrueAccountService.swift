@@ -153,6 +153,53 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
         }
     }
 
+    // MARK: - Sign in with Google (G-2)
+
+    /// Built only from the configured Supabase URL (`GoogleSignIn.authorizeURL`).
+    public nonisolated func googleAuthorizeURL(verifier: String) -> URL? {
+        GoogleSignIn.authorizeURL(config: config, verifier: verifier)
+    }
+
+    /// The verifier comes from the caller for this one attempt and is never stored here.
+    public func signInWithGoogle(callbackURL: URL, verifier: String) async throws {
+        expireMemory()
+        let started = generation
+        let session = try await googleSession(callbackURL: callbackURL, verifier: verifier)
+        try ensureGeneration(started)
+        credentials = nil
+        // Same as Apple: with two-step verification on, the aal1 session is ended and nothing is stored.
+        if try await establish(session, generation: started) == .needsTotp {
+            _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "local")],
+                                token: session.accessToken)
+            clearPending()
+            throw AccountError.googleFailed
+        }
+    }
+
+    /// Callback check + `grant_type=pkce`. Only access/refresh tokens are decoded (`TokenResponse`):
+    /// `provider_token` and `provider_refresh_token` in the answer are dropped with the response body.
+    private func googleSession(callbackURL: URL, verifier: String) async throws -> AccountSession {
+        let code: String
+        switch GoogleSignIn.parseCallback(callbackURL) {
+        case let .code(value): code = value
+        case let callback where callback.isAccessDenied: throw AccountError.googleCancelled
+        default: throw AccountError.googleFailed // error_description is server text: never shown
+        }
+        guard !verifier.isEmpty else { throw AccountError.googleFailed }
+        do {
+            let (data, _) = try await send(.post, auth: "token", query: [URLQueryItem(name: "grant_type", value: "pkce")],
+                                           body: ["auth_code": code, "code_verifier": verifier])
+            guard let parsed = try decode(TokenResponse.self, data).session(now: now()) else { throw AccountError.internal }
+            return parsed
+        } catch {
+            switch Self.accountError(for: error, userCall: false) {
+            case .offline: throw AccountError.offline
+            case let .rateLimited(retryAfter): throw AccountError.rateLimited(retryAfter: retryAfter)
+            default: throw AccountError.googleFailed
+            }
+        }
+    }
+
     // MARK: - Email confirmation (A2)
 
     public func resendConfirmation(email: String) async throws {
@@ -591,6 +638,61 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
         return DeleteAccountResult.parse(data)
     }
 
+    /// A9 for Google accounts (G-2): fresh Google sign-in, `sub` check, aal2 if needed, `delete-account` with `{}`.
+    public func deleteGoogleAccount(callbackURL: URL, verifier: String,
+                                    totpCode: String?) async throws -> DeleteAccountResult {
+        let stored = try await validSession() // no session → .authRequired, nothing is sent
+        var fresh = try await googleSession(callbackURL: callbackURL, verifier: verifier) // failure: nothing deleted
+        // Another Google account signs in to another (or a new) user: that user must never be deleted, and nothing
+        // local is cleared. A missing `sub` on either side counts as a mismatch.
+        guard let freshSubject = fresh.subject, let storedSubject = stored.subject, freshSubject == storedSubject else {
+            await endFreshSession(fresh)
+            throw AccountError.googleAccountMismatch
+        }
+        if fresh.assuranceLevel != "aal2" {
+            let factorId: String?
+            do {
+                factorId = try await fetchUser(token: fresh.accessToken).verifiedTotpId
+            } catch {
+                await endFreshSession(fresh)
+                throw Self.accountError(for: error, userCall: false) // never wipes the stored session
+            }
+            if let factorId {
+                guard let totpCode else {
+                    await endFreshSession(fresh)
+                    throw AccountError.totpRequired
+                }
+                let aal1 = fresh
+                do {
+                    fresh = try await challengeAndVerify(factorId: factorId, code: totpCode, token: aal1.accessToken,
+                                                         isFreshSession: true)
+                } catch {
+                    await endFreshSession(aal1)
+                    throw error
+                }
+            }
+        }
+        // Straight to deletion (freshness 300 s). Google needs no code and nothing is revoked: the body is `{}`.
+        let data: Data
+        do {
+            data = try await postFunction("delete-account", body: [:], token: fresh.accessToken)
+        } catch {
+            await endFreshSession(fresh)
+            let mapped = Self.accountError(for: error, userCall: true)
+            switch mapped {
+            case .authRequired:
+                wipeLocal() // same `sub` as the stored session (checked above)
+                throw mapped
+            case .reauthRequired, .appleCodeRequired, .appleCodeInvalid, .rateLimited, .internal, .badRequest, .offline:
+                throw mapped // nothing deleted; the stored session stays
+            default:
+                throw AccountError.internal
+            }
+        }
+        wipeLocal() // account data only: pairings, the Secure Enclave key and the PC cache are not touched
+        return DeleteAccountResult.parse(data)
+    }
+
     /// Ends a session made only for a check (never stored). Failures are ignored.
     private func endFreshSession(_ session: AccountSession) async {
         _ = try? await send(.post, auth: "logout", query: [URLQueryItem(name: "scope", value: "local")],
@@ -695,7 +797,7 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
             let rows = try decode([SubscriptionRow].self, data)
             let fetchedAt = now()
             let snapshot = AccountSnapshot(
-                email: user.email ?? "", signInMethod: user.appMetadata?.provider == "apple" ? .apple : .password,
+                email: user.email ?? "", signInMethod: Self.signInMethod(provider: user.appMetadata?.provider),
                 plan: AccountPlanResolver.plan(for: rows, now: fetchedAt),
                 totpEnabled: user.verifiedTotpId != nil, fetchedAt: fetchedAt)
             try ensureGeneration(started) // signed out meanwhile: nothing is written back
@@ -713,6 +815,15 @@ public actor GoTrueAccountService: AccountService, AccountLinkHandling, AppStore
             default:
                 throw mapped
             }
+        }
+    }
+
+    /// `app_metadata.provider` (the first identity) → how A5/A9 treat the account.
+    static func signInMethod(provider: String?) -> SignInMethod {
+        switch provider {
+        case "apple": return .apple
+        case "google": return .google
+        default: return .password
         }
     }
 

@@ -62,11 +62,13 @@ public enum AppleDeleteOutcome: Equatable, Sendable {
         case let .failure(error):
             switch error {
             case .reauthRequired: return .signInAgain(.notFresh)
-            case .appleCodeRequired, .appleCodeInvalid, .appleFailed, .credentials: return .signInAgain(.codeRejected)
-            case .appleAccountMismatch: return .signInAgain(.otherAppleId)
+            case .appleCodeRequired, .appleCodeInvalid, .appleFailed, .googleFailed, .credentials:
+                return .signInAgain(.codeRejected)
+            // Also used for Google accounts (G-2): `.otherAppleId` then means another Google account.
+            case .appleAccountMismatch, .googleAccountMismatch: return .signInAgain(.otherAppleId)
             case .totpRequired: return .needsTotp
             case .totpInvalid: return .totpInvalid
-            case .appleCancelled: return .cancelled
+            case .appleCancelled, .googleCancelled: return .cancelled
             case .offline: return .offline
             case let .rateLimited(retryAfter): return .rateLimited(retryAfter: retryAfter)
             case .authRequired: return .signedOut

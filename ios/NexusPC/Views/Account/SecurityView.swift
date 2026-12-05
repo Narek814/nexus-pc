@@ -22,8 +22,8 @@ struct SecurityView: View {
                     if let error = model.securityError, !isDisabling {
                         ErrorCard(message: String(localized: error))
                     }
-                    if model.isAppleUser {
-                        Text("account.security.appleOnly")
+                    if model.isProviderUser {
+                        Text(model.isGoogleUser ? "account.security.googleOnly" : "account.security.appleOnly")
                             .font(Theme.Typography.callout)
                             .foregroundStyle(Theme.Palette.textSecondary)
                             .lineLimit(nil)

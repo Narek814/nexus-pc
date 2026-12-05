@@ -190,6 +190,14 @@ class BuildTests(unittest.TestCase):
         out = self.run_build(CONTACT_EMAIL="")
         self.assertNotIn("mailto:", (out / "support/index.html").read_text(encoding="utf-8"))
 
+    def test_privacy_google_permissions_link(self):
+        out = self.run_build()
+        for p in ("privacy/index.html", "ru/privacy/index.html"):
+            self.assertIn('href="https://myaccount.google.com/permissions" rel="noopener"',
+                          (out / p).read_text(encoding="utf-8"), p)
+        for f in out.rglob("*.html"):
+            self.assertNotIn("](@", f.read_text(encoding="utf-8"), str(f))
+
     def test_privacy_account_sections_no_ads(self):
         out = self.run_build()
         for p, words in (("privacy/index.html", ("Supabase", "Ireland", "TOTP", "App Store")),

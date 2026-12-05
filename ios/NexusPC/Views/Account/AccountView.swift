@@ -143,7 +143,7 @@ struct AccountView: View {
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                (snapshot.signInMethod == .apple ? Text("account.method.apple") : Text("account.method.email"))
+                methodText(snapshot.signInMethod)
                     .font(Theme.Typography.callout)
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .lineLimit(nil)
@@ -173,6 +173,14 @@ struct AccountView: View {
     @ViewBuilder
     private func planBadge(_ plan: AccountPlan) -> some View {
         if plan == .pro { ProBadge() }
+    }
+
+    private func methodText(_ method: SignInMethod) -> Text {
+        switch method {
+        case .apple: Text("account.method.apple")
+        case .google: Text("account.method.google")
+        case .password: Text("account.method.email")
+        }
     }
 }
 

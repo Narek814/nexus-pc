@@ -1464,6 +1464,215 @@ final class GoTrueAccountServiceTests: XCTestCase {
         XCTAssertEqual(GoTrueAccountService.functionError(status: 403, body: Data(#"{"error":"reauth.required"}"#.utf8),
                                                           retryAfterHeader: nil), .reauthRequired)
     }
+
+    // MARK: Google (G-2)
+
+    private let googleCallback = URL(string: "nexuspc://auth-callback?code=google-code-1")!
+    private let googleVerifier = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFG"
+
+    func testGoogleAuthorizeURLFromConfigOnly() throws {
+        let url = try XCTUnwrap(service(MemoryAccountSessionStore()).googleAuthorizeURL(verifier: googleVerifier))
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "https")
+        XCTAssertEqual(components.host, "project.example.test")
+        XCTAssertEqual(components.path, "/auth/v1/authorize")
+        let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(query, ["provider": "google", "redirect_to": "nexuspc://auth-callback",
+                               "code_challenge": PKCE.challenge(for: googleVerifier), "code_challenge_method": "s256"])
+        XCTAssertFalse(url.absoluteString.contains(googleVerifier), "only the challenge leaves the iPhone")
+        // S256: base64url(SHA256(verifier)), no padding.
+        let digest = Base64URL.encode(Data(SHA256.hash(data: Data(googleVerifier.utf8))))
+        XCTAssertEqual(query["code_challenge"], digest)
+    }
+
+    func testGoogleCallbackParsing() {
+        XCTAssertEqual(GoogleSignIn.parseCallback(googleCallback), .code("google-code-1"))
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "NEXUSPC://AUTH-CALLBACK?code=abc")!), .code("abc"))
+        let error = GoogleSignIn.parseCallback(
+            URL(string: "nexuspc://auth-callback?error=server_error&error_description=Unable%20to%20exchange")!)
+        XCTAssertEqual(error, .error(code: "server_error", description: "Unable to exchange"))
+        let fragment = GoogleSignIn.parseCallback(
+            URL(string: "nexuspc://auth-callback#error=access_denied&error_description=denied")!)
+        XCTAssertEqual(fragment, .error(code: "access_denied", description: "denied"))
+        XCTAssertTrue(fragment.isAccessDenied)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "evil://auth-callback?code=abc")!), .invalid)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "https://auth-callback?code=abc")!), .invalid)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "nexuspc://auth/confirm?code=abc")!), .invalid)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "nexuspc://auth-callback")!), .invalid)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "nexuspc://auth-callback?code=")!), .invalid)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "nexuspc://auth-callback?code=a&code=b")!), .invalid)
+        XCTAssertEqual(GoogleSignIn.parseCallback(URL(string: "nexuspc://auth-callback?code=a%20b")!), .invalid)
+    }
+
+    func testGoogleSignInExchangesCodeAndDropsProviderTokens() async throws {
+        let store = MemoryAccountSessionStore()
+        var grant = token()
+        grant["provider_token"] = "google-access-token-secret"
+        grant["provider_refresh_token"] = "google-refresh-token-secret"
+        let user = self.user(provider: "google")
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/token"): return .json(200, grant)
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            default: return .json(404, [String: Any]())
+            }
+        }
+        try await service(store).signInWithGoogle(callbackURL: googleCallback, verifier: googleVerifier)
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "GET /auth/v1/user"])
+        let exchange = StubURLProtocol.requests[0]
+        XCTAssertEqual(exchange.query["grant_type"], "pkce")
+        XCTAssertEqual(exchange.json?["auth_code"] as? String, "google-code-1")
+        XCTAssertEqual(exchange.json?["code_verifier"] as? String, googleVerifier)
+        assertCommonHeaders(exchange, bearer: nil)
+        XCTAssertEqual(store.loadSession()?.refreshToken, "refresh-aal1")
+        for (_, data) in store.items {
+            let text = String(decoding: data, as: UTF8.self)
+            XCTAssertFalse(text.contains("google-access-token-secret"), "provider_token is never stored")
+            XCTAssertFalse(text.contains("google-refresh-token-secret"), "provider_refresh_token is never stored")
+        }
+        XCTAssertNil(store.loadPKCE(), "the Google verifier is never written to the Keychain")
+    }
+
+    func testGoogleSignInBadCallbackSendsNothing() async throws {
+        StubURLProtocol.install { _ in .json(500, [String: Any]()) }
+        let store = MemoryAccountSessionStore()
+        let service = service(store)
+        await assertThrows(.googleFailed) {
+            try await service.signInWithGoogle(callbackURL: URL(string: "evil://auth-callback?code=abc")!,
+                                               verifier: self.googleVerifier)
+        }
+        await assertThrows(.googleFailed) {
+            try await service.signInWithGoogle(callbackURL: URL(string: "nexuspc://auth-callback")!,
+                                               verifier: self.googleVerifier)
+        }
+        await assertThrows(.googleFailed) {
+            try await service.signInWithGoogle(
+                callbackURL: URL(string: "nexuspc://auth-callback?error=server_error&error_description=x")!,
+                verifier: self.googleVerifier)
+        }
+        await assertThrows(.googleCancelled) {
+            try await service.signInWithGoogle(callbackURL: URL(string: "nexuspc://auth-callback?error=access_denied")!,
+                                               verifier: self.googleVerifier)
+        }
+        await assertThrows(.googleFailed) {
+            try await service.signInWithGoogle(callbackURL: self.googleCallback, verifier: "")
+        }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testGoogleSignInRefusedCodeAndOffline() async throws {
+        StubURLProtocol.install { _ in self.error(400, "flow_state_not_found") }
+        let store = MemoryAccountSessionStore()
+        await assertThrows(.googleFailed) {
+            try await self.service(store).signInWithGoogle(callbackURL: self.googleCallback, verifier: self.googleVerifier)
+        }
+        StubURLProtocol.install { _ in self.error(429, "over_request_rate_limit", headers: ["Retry-After": "7"]) }
+        await assertThrows(.rateLimited(retryAfter: 7)) {
+            try await self.service(store).signInWithGoogle(callbackURL: self.googleCallback, verifier: self.googleVerifier)
+        }
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testGoogleWithTotpLogsOutAal1() async throws {
+        let store = MemoryAccountSessionStore()
+        let aal1 = token(aal: "aal1")
+        let user = self.user(totp: "verified", provider: "google")
+        StubURLProtocol.install { request in
+            switch (request.method, request.path) {
+            case ("POST", "/auth/v1/token"): return .json(200, aal1)
+            case ("GET", "/auth/v1/user"): return .json(200, user)
+            case ("POST", "/auth/v1/logout"): return .json(204, [String: Any]())
+            default: return .json(404, [String: Any]())
+            }
+        }
+        await assertThrows(.googleFailed) {
+            try await self.service(store).signInWithGoogle(callbackURL: self.googleCallback, verifier: self.googleVerifier)
+        }
+        XCTAssertEqual(StubURLProtocol.requests.last?.path, "/auth/v1/logout")
+        XCTAssertNil(store.loadSession())
+    }
+
+    func testSignInMethodFromProvider() {
+        XCTAssertEqual(GoTrueAccountService.signInMethod(provider: "google"), .google)
+        XCTAssertEqual(GoTrueAccountService.signInMethod(provider: "apple"), .apple)
+        XCTAssertEqual(GoTrueAccountService.signInMethod(provider: "email"), .password)
+        XCTAssertEqual(GoTrueAccountService.signInMethod(provider: nil), .password)
+    }
+
+    func testDeleteGoogleAccountPkceThenDeleteWithEmptyBody() async throws {
+        let store = signedInStore()
+        deleteStub(user: user(provider: "google"), delete: .json(200, ["subscription_active": true]))
+        let result = try await service(store).deleteGoogleAccount(callbackURL: googleCallback, verifier: googleVerifier,
+                                                                   totpCode: nil)
+        XCTAssertEqual(result, DeleteAccountResult(subscriptionActive: true))
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "GET /auth/v1/user", "POST /functions/v1/delete-account"])
+        let requests = StubURLProtocol.requests
+        XCTAssertEqual(requests[0].query["grant_type"], "pkce")
+        XCTAssertEqual(requests[0].json?["code_verifier"] as? String, googleVerifier)
+        XCTAssertEqual(requests[2].json?.count, 0, "the body is {}")
+        assertCommonHeaders(requests[2], bearer: Self.freshJwt(aal: "aal1"))
+        XCTAssertNil(store.loadSession(), "account data cleared after deletion")
+        XCTAssertEqual(store.items["pc.paired"], paired["pc.paired"])
+    }
+
+    func testDeleteGoogleAccountOtherGoogleAccountIsRejected() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        let claims = ["aal": "aal1", "sid": "fresh", "sub": "other-user"]
+        let payload = Base64URL.encode(try JSONSerialization.data(withJSONObject: claims, options: [.sortedKeys]))
+        let otherJwt = "eyJhbGciOiJIUzI1NiJ9.\(payload).sig"
+        var grant = freshToken()
+        grant["access_token"] = otherJwt
+        deleteStub(grant: .json(200, grant))
+        await assertThrows(.googleAccountMismatch) {
+            _ = try await self.service(store).deleteGoogleAccount(callbackURL: self.googleCallback,
+                                                                  verifier: self.googleVerifier, totpCode: nil)
+        }
+        XCTAssertEqual(requestLine, ["POST /auth/v1/token", "POST /auth/v1/logout"])
+        assertCommonHeaders(StubURLProtocol.requests[1], bearer: otherJwt)
+        XCTAssertEqual(store.loadSession(), before, "nothing deleted, nothing local cleared")
+    }
+
+    func testDeleteGoogleAccountBadCallbackOrRefusedCodeSendsNoDelete() async throws {
+        let store = signedInStore()
+        deleteStub(grant: error(400, "flow_state_not_found"))
+        await assertThrows(.googleFailed) {
+            _ = try await self.service(store).deleteGoogleAccount(callbackURL: self.googleCallback,
+                                                                  verifier: self.googleVerifier, totpCode: nil)
+        }
+        await assertThrows(.googleFailed) {
+            _ = try await self.service(store).deleteGoogleAccount(callbackURL: URL(string: "evil://auth-callback?code=a")!,
+                                                                  verifier: self.googleVerifier, totpCode: nil)
+        }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/functions/v1/delete-account" })
+        XCTAssertNotNil(store.loadSession())
+    }
+
+    func testDeleteGoogleAccountReauthRequiredKeepsSession() async throws {
+        let store = signedInStore()
+        let before = store.loadSession()
+        deleteStub(user: user(provider: "google"), delete: .json(401, ["error": "reauth.required"]))
+        await assertThrows(.reauthRequired) {
+            _ = try await self.service(store).deleteGoogleAccount(callbackURL: self.googleCallback,
+                                                                  verifier: self.googleVerifier, totpCode: nil)
+        }
+        XCTAssertEqual(store.loadSession(), before)
+        XCTAssertEqual(StubURLProtocol.requests.last?.path, "/auth/v1/logout", "the fresh session is ended")
+    }
+
+    func testDeleteGoogleAccountTotpMissingSendsNoDelete() async throws {
+        let store = signedInStore()
+        deleteStub(user: user(totp: "verified", provider: "google"))
+        await assertThrows(.totpRequired) {
+            _ = try await self.service(store).deleteGoogleAccount(callbackURL: self.googleCallback,
+                                                                  verifier: self.googleVerifier, totpCode: nil)
+        }
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.path == "/functions/v1/delete-account" })
+        _ = try await service(store).deleteGoogleAccount(callbackURL: googleCallback, verifier: googleVerifier,
+                                                         totpCode: "123456")
+        XCTAssertTrue(StubURLProtocol.requests.contains { $0.path == "/functions/v1/delete-account" })
+    }
 }
 
 /// Mutable values shared with @Sendable stub handlers.

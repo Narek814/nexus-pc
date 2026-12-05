@@ -1,5 +1,24 @@
 # Сводка для новой сессии
 
+## Старт новой сессии (точка остановки 2026-12-05)
+Ветка claude/cool-feynman-s8rvmb, черновой PR #21 (CI зелёный на G-2). Google: G-1 backend, G-2 iOS, G-3 сайт — приняты; G-4 аудит: critical/high нет, medium — scopes (profile убран из G-0) и автосвязывание (настройки Confirm email; ручной QA-сценарий: неподтверждённый парольный аккаунт + вход Google → пароль не работает). Спецификация кнопки docs/design/GOOGLE_SIGN_IN.md — ждёт официальный знак «G» (developers.google.com закрыт в среде; владелец решает: разрешить хост или загрузить signin-assets.zip), затем задание ios-developer из раздела 6.
+Ждёт владельца: G-0 (шаги в NP-G-PLAN.md, обновлены после G-4); затем G-5 на устройстве.
+
+## Старт новой сессии (точка остановки 2026-12-03)
+Рабочая ветка claude/cool-feynman-s8rvmb (от admiring-gates). Сделано и принято QA: ios/NexusPC/PrivacyInfo.xcprivacy (без трекинга; UserDefaults CA92.1, FileTimestamp 3B52.1; собираемые: EmailAddress, UserID, PurchaseHistory, OtherUserContent — Linked, AppFunctionality) и InfoPlist.xcstrings (EN/RU тексты камеры и локальной сети), в project.yml тексты английские.
+Решено: DeviceID не указывать (на сервер уходят только pc_id/ключ ПК, ID iPhone не уходит); IP не указывать (rate_limits хранит только HMAC IP с секретом, удаляется через сутки, ratelimit.ts:1-3).
+Проверить: сборка в CI ios.yml; русские тексты разрешений на iPhone владельца.
+
+## Старт новой сессии (точка остановки 2026-12-02, утро)
+Рабочая ветка claude/admiring-gates-0tyfvv = main (PR #19 пауза скачивания, PR #20 0.3.3).
+PawnIO: автор (namazso/PawnIO.Modules#165) — официальные сборки PawnIO проприетарные, с OpenRGB (GPLv2+) вместе распространять нельзя. Сделано и ПРИНЯТО (QA + security NP-4): 0.3.3 без PawnIO_setup.exe (NP-1…NP-3, NP-4-FIX), мастер проверяет HKLM Uninstall\PawnIO и копирует ссылку https://pawnio.eu; исходники third-party-sources-v3 (PawnIOLib aef64eb, PawnIO.Modules 0.2.11, LGPL-2.1-or-later); сайт 0.3.3 опубликован, пауза снята (run 46881879670). Планы — .claude/handoff/NP-G-PLAN.md.
+Ждёт владельца: ручная проверка 0.3.3 на ПК — обновление поверх 0.3.2 с PawnIO (драйвер остаётся, температура CPU работает), «Драйвер PawnIO найден» в мастере; ответить в issue #165 (поблагодарить, сообщить об удалении PawnIO из установщика); Apple Developer Program (блокер E7-6/TestFlight).
+Хвосты: docs/SETUP.md (строки 5, 468, 476) и docs/TESTING.md:108 — тексты про PawnIO (предложены в отчёте NP-2); пробелы QA: CI-тест обновления/удаления с фиктивным ключом PawnIO, тест мастера с PawnIoInstalled=true; тексты сайта pawnioNote/faqInstallsA — на вычитку ui-ux-designer.
+Дальше: вход через Google (G-0 шаги владельца → G-1 backend → G-2 iOS → G-3 сайт → G-4 аудит → G-5 QA; блоки в NP-G-PLAN.md); E7-6 после Developer Program; деплой миграций 000016–000018 и Edge — только с «да».
+Владелец просил: остановить работу, когда недельный лимит дойдёт до 96% (сам сообщит «стоп»; у сессии нет доступа к счётчику).
+
+Следующий шаг (предложен, ждёт «да» владельца): PrivacyInfo.xcprivacy и EN/RU локализация NSCameraUsageDescription / NSLocalNetworkUsageDescription (InfoPlist.xcstrings) — ios-developer → QA; не зависит от Developer Program. Готовность к App Store (2026-12-02): 4/15 требований готовы, 3 — код готов без проверки с Apple, 8 — нет (5 ждут Developer Program).
+Владелец 2026-12-02: ответил в issue #165; ручную проверку 0.3.3 поверх 0.3.2 выполнил (результаты пп. 5–7 уточнить, если не записаны ниже). Выдана инструкция: оформление Apple Developer Program (Individual, $99, приложение Apple Developer).
 ## Старт новой сессии (точка остановки 2026-12-02)
 Рабочая ветка: claude/admiring-gates-0tyfvv → слита в main через PR #17 (окно подписки, Pro без рекламы, Terms/Support/Security, сайт 0.3.2 опубликован) и PR #18 (E7). PR #10 закрыт.
 Сделано и ПРИНЯТО (QA + security): окно подписки при запуске (лист, крестик сразу, раз в 24 ч, не при онбординге/pair/auth, не для Pro; слот рекламы 50 pt, скрыт для Pro); E7-1 (миграция 000016 App Store), E7-2 (+FIX: Edge appstore-notify/appstore-verify, миграция 000017, verify не понижает статус), E7-3 (+FIX: delete-account для Apple: свежий вход через Apple ≤300 с, код Apple привязан к sub, отзыв токена, миграция 000018), E7-4 (StoreKit 2: покупка/восстановление/управление, Terms/Privacy URL), E7-5 (+FIX, +SEC: удаление Apple-аккаунта в iOS, TOTP→aal2 до кода Apple, только тот же Apple ID). План и блоки — .claude/handoff/E7-PLAN.md. Аудит готовности 2026-12-01 — в истории чата (P0: Developer Program, IAP, Apple-удаление, юр.страницы).
