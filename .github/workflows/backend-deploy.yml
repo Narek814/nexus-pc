@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           # Same flag as the current live deployment: the gateway JWT check is off (--no-verify-jwt).
-          for fn in delete-account pc-login-approve pc-login-describe pc-login-poll pc-login-start pc-token pc-unlink; do
+          for fn in appstore-notify appstore-verify delete-account pc-login-approve pc-login-describe pc-login-poll pc-login-start pc-token pc-unlink; do
             echo "::group::$fn"
             supabase functions deploy "$fn" --project-ref "$PROJECT_REF" --no-verify-jwt
             echo "::endgroup::"
