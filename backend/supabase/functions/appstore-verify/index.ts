@@ -96,7 +96,12 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
     const token = await ascJwt(key, as.bundleId, now);
     let env: AppleEnvironment = "Production";
     let r = await getTransactionInfo(fetchFn, token, env, transactionId);
-    if (r.kind === "not_found" && as.allowSandbox) {
+    let prodStatus: number | undefined;
+    // Production answers 401 for apps not yet released on the App Store; with
+    // sandbox allowed, retry in Sandbox exactly as for not_found.
+    const prod401 = r.kind === "error" && r.status === 401;
+    if ((r.kind === "not_found" || prod401) && as.allowSandbox) {
+      if (prod401) prodStatus = 401;
       env = "Sandbox";
       r = await getTransactionInfo(fetchFn, token, env, transactionId);
     }
@@ -104,6 +109,7 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
     if (r.kind === "error") {
       const d: Record<string, unknown> = { diag: "apple_api", env: r.env, status: r.status };
       if (r.errorCode !== undefined) d.errorCode = r.errorCode;
+      if (prodStatus !== undefined) d.prodStatus = prodStatus;
       diag(d);
       throw unavailable();
     }
