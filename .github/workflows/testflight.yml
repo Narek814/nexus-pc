@@ -1,0 +1,112 @@
+name: TestFlight upload
+
+# Prepared by release-manager (E7-6). Manual only: the owner starts it, the "testflight"
+# environment (Required reviewers) must approve it. Signing is cloud-managed through an
+# App Store Connect API key (role App Manager): no certificates or profiles in the repository.
+# See docs/releases/E7-APPSTORE.md before the first run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: Archive and upload to TestFlight
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Check required secrets (names only)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_API_PRIVATE_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=0
+          for n in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID; do
+            [ -n "${!n}" ] || { echo "missing secret for $n"; missing=1; }
+          done
+          exit $missing
+      - name: Install XcodeGen (CI only)
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml
+      - name: Write App Store Connect API key to a temporary file
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_API_PRIVATE_KEY_P8 }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8"
+          mkdir -p "$(dirname "$key")"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Archive (signed, build number = run number)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+          NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/NexusPC.xcodeproj -scheme NexusPC -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/NexusPC.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            NEXUS_ACCOUNT_URL="$NEXUS_ACCOUNT_URL" NEXUS_ACCOUNT_ANON_KEY="$NEXUS_ACCOUNT_ANON_KEY" \
+            archive
+      - name: Check archive (no test-only service, URL intact, entitlements)
+        env:
+          NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+        run: |
+          app="$RUNNER_TEMP/NexusPC.xcarchive/Products/Applications/NexusPC.app"
+          test -f "$app/NexusPC" || { echo "app binary missing in archive"; exit 1; }
+          if grep -R -a -l 'FakeAccountService' "$app"; then echo "FakeAccountService in archive"; exit 1; fi
+          if [ -n "$NEXUS_ACCOUNT_URL" ]; then
+            got=$(/usr/libexec/PlistBuddy -c 'Print :NexusAccountURL' "$app/Info.plist")
+            [ "$got" = "$NEXUS_ACCOUNT_URL" ] || { echo "NexusAccountURL differs from the secret (length ${#got})"; exit 1; }
+          fi
+          codesign -d --entitlements :- "$app" || true
+      - name: Export and upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          plist="$RUNNER_TEMP/ExportOptions.plist"
+          /usr/libexec/PlistBuddy -c 'Add :method string app-store-connect' \
+            -c 'Add :destination string upload' \
+            -c 'Add :signingStyle string automatic' \
+            -c "Add :teamID string $TEAM_ID" \
+            -c 'Add :manageAppVersionAndBuildNumber bool false' \
+            -c 'Add :uploadSymbols bool true' "$plist"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NexusPC.xcarchive" \
+            -exportOptionsPlist "$plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" "$RUNNER_TEMP/ExportOptions.plist"
