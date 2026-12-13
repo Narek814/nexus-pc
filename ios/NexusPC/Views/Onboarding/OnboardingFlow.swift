@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Links shown during the first launch.
 enum OnboardingLinks {
-    /// `{DOWNLOAD_URL}` in `onboarding.install.body` (owner's decision, 2026-11-29).
-    static let downloadURL = URL(string: "https://github.com/Narek814/nexus-pc/releases")!
+    /// `{DOWNLOAD_URL}` in `onboarding.install.body` (owner's decision, 2026-12-05: site download page).
+    static let downloadURL = URL(string: "https://narek814.github.io/nexus-pc/")!
 }
 
 /// First launch, four steps (docs/design/navigation.md §4). No "Skip" on any step; steps 3–4 never go back to 2.

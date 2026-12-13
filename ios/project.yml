@@ -36,6 +36,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSSupportsLiveActivities: true
+        # Only standard iOS encryption (HTTPS/TLS, Keychain): no export compliance prompt (owner, 2026-12-13).
+        ITSAppUsesNonExemptEncryption: false
         # Russian Siri phrases and answers (AppShortcuts.xcstrings, Localizable.xcstrings).
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, ru]
@@ -53,6 +55,11 @@ targets:
         # Legal links next to the purchase (App Review 3.1.2), all configurations.
         NexusTermsURL: "https://narek814.github.io/nexus-pc/terms/"
         NexusPrivacyURL: "https://narek814.github.io/nexus-pc/privacy/"
+    # Sign in with Apple (E7-6): required in signed (TestFlight/App Store) builds; unsigned CI builds ignore it.
+    entitlements:
+      path: NexusPC/NexusPC.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
     settings:
       base:
         NEXUS_ACCOUNT_URL: ""
