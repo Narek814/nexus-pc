@@ -1,3 +1,4 @@
+import NexusKit
 import SwiftUI
 import UIKit
 
@@ -5,6 +6,10 @@ import UIKit
 /// switcher here and nothing is stored — the button opens the app's page in iOS Settings.
 struct SettingsView: View {
     @Environment(\.openURL) private var openURL
+    private var ads = AdsService.shared
+    @State private var isPresentingPrivacy = false
+
+    init() {}
 
     var body: some View {
         ZStack {
@@ -21,6 +26,29 @@ struct SettingsView: View {
                             SecondaryButton(title: "settings.language.openSystem", systemImage: "globe") {
                                 if let url = URL(string: UIApplication.openSettingsURLString) {
                                     openURL(url)
+                                }
+                            }
+                        }
+                    }
+                    // Ads consent (ADS-1): only when UMP requires an entry point and the user is not Pro.
+                    if AdsGate.showsPrivacyOptions(plan: AdsService.plan(account: AccountModel.shared),
+                                                   idsConfigured: ads.idsConfigured,
+                                                   privacyOptionsRequired: ads.privacyOptionsRequired) {
+                        SectionHeader("settings.privacy")
+                        GlassCard {
+                            VStack(alignment: .leading, spacing: Theme.Space.m) {
+                                Text("settings.privacyOptions.note")
+                                    .font(Theme.Typography.callout)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                SecondaryButton(title: "settings.privacyOptions", systemImage: "hand.raised",
+                                                isLoading: isPresentingPrivacy) {
+                                    guard !isPresentingPrivacy else { return }
+                                    isPresentingPrivacy = true
+                                    Task {
+                                        await ads.presentPrivacyOptions()
+                                        isPresentingPrivacy = false
+                                    }
                                 }
                             }
                         }

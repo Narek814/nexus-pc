@@ -5,7 +5,7 @@ import SwiftUI
 /// Content is `ProContent` (same as A10). The close button is available immediately and swipe-down
 /// dismisses the sheet (owner decision IOS-PAYWALL-CLOSE). Never shown to Pro users and not more than once
 /// in 24 hours (`LaunchPaywallGate`, decided in `RootTabView`).
-/// Bottom: fixed 50 pt slot for a future ad banner (`AdBannerPlaceholder`).
+/// No ads here (owner decision ADS-1, 2026-12-14): the only ad slot is on the main screen.
 struct LaunchPaywallView: View {
     let model: AccountModel?
     let onClose: () -> Void
@@ -20,7 +20,6 @@ struct LaunchPaywallView: View {
                         .padding(.bottom, Theme.Space.xl)
                         .padding(.top, Theme.Size.hit + Theme.Space.s)
                 }
-                AdBannerPlaceholder(isPro: model?.snapshot?.plan == .pro)
             }
         }
         .overlay(alignment: .topTrailing) {
