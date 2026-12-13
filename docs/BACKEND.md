@@ -346,6 +346,7 @@ HTTP-статусы (вторичны, клиент смотрит на `error`)
 - **verify никогда не понижает статус (E7-2-FIX M-1):** транзакция с `revocationDate`, с `isUpgraded = true` или с прошедшим `expiresDate` не применяется вовсе — ответ 200 с текущими `{plan,state,expires}` из `entitlement_for_user`. Применяется только неотозванная, не апгрейднутая, неистёкшая транзакция, всегда как `active`. Возврат и отзыв — только уведомлениями `REFUND`/`REVOKE`.
 - SQL `owner_mismatch` → `403 appstore.account_mismatch`; `rejected` → `400`; `orphan` (аккаунт удалён между GoTrue и SQL) → `401 auth.required`; прочее → `500`.
 - Ответ `200 {"plan":"pro"|"free","state":"active"|"revoked","expires": RFC 3339 | null}` (`expires` — `expiresDate` этой транзакции, если она активна и план pro).
+- **Диагностика 503 (2026-12-13):** перед каждым `503 appstore.unavailable` пишется одна дополнительная строка лога `{"fn":"appstore-verify","diag":...}`: `apple_api` — ошибка Get Transaction Info (`env`, `status` — HTTP-код или `network`/`too_large`/`bad_id`, `errorCode` Apple, если есть); `jws` — класс и сообщение ошибки проверки JWS (до 120 символов, без данных JWS); `env` — `txEnvironment` и ожидаемый `expected`. Токены, тела ответов, `transactionId`, id пользователя не пишутся. Ответ клиенту не меняется.
 
 Коды ошибок App Store (приняты владельцем, включая 400 `bad.request` для транзакции, не найденной у Apple, и 503 `appstore.unavailable` для ответа Apple без валидной подписи или с неверным `environment`). Production-уведомление без `APPLE_APP_APPLE_ID` → 500 (решение владельца):
 

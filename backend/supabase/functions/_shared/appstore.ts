@@ -382,26 +382,31 @@ export const API_BASE: Record<AppleEnvironment, string> = {
 export const ERR_TRANSACTION_NOT_FOUND = 4040010;
 export const MAX_APPLE_BODY = 65536;
 
-export type TxLookup = { kind: "ok"; signed: string } | { kind: "not_found" } | { kind: "error" };
+// Safe diagnostics only: environment, HTTP status (or "network"/"too_large"/
+// "bad_id"), Apple errorCode. Never tokens, bodies, transaction or user ids.
+export type TxLookupDiag = {
+  env: AppleEnvironment; status: number | "network" | "too_large" | "bad_id"; errorCode?: number;
+};
+export type TxLookup = { kind: "ok"; signed: string } | { kind: "not_found" } | ({ kind: "error" } & TxLookupDiag);
 
 export async function getTransactionInfo(fetchFn: typeof fetch, jwt: string, env: AppleEnvironment,
   transactionId: string): Promise<TxLookup> {
-  if (!/^\d{1,32}$/.test(transactionId)) return { kind: "error" };
+  if (!/^\d{1,32}$/.test(transactionId)) return { kind: "error", env, status: "bad_id" };
   let res: Response;
   try {
     res = await fetchFn(`${API_BASE[env]}/inApps/v1/transactions/${transactionId}`, {
       method: "GET", headers: { "authorization": `Bearer ${jwt}`, "accept": "application/json" },
     });
   } catch {
-    return { kind: "error" };
+    return { kind: "error", env, status: "network" };
   }
   let text: string;
   try {
     text = await res.text();
   } catch {
-    return { kind: "error" };
+    return { kind: "error", env, status: "network" };
   }
-  if (text.length > MAX_APPLE_BODY) return { kind: "error" };
+  if (text.length > MAX_APPLE_BODY) return { kind: "error", env, status: "too_large" };
   let j: Record<string, unknown> | null = null;
   try {
     const v = JSON.parse(text);
@@ -411,7 +416,9 @@ export async function getTransactionInfo(fetchFn: typeof fetch, jwt: string, env
     return { kind: "ok", signed: j.signedTransactionInfo };
   }
   if (res.status === 404 && j && j.errorCode === ERR_TRANSACTION_NOT_FOUND) return { kind: "not_found" };
-  return { kind: "error" };
+  const code = j && typeof j.errorCode === "number" && Number.isSafeInteger(j.errorCode) ? j.errorCode : undefined;
+  return code === undefined ? { kind: "error", env, status: res.status }
+    : { kind: "error", env, status: res.status, errorCode: code };
 }
 
 // ---- products and statuses ----

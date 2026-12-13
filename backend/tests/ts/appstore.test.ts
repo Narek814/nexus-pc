@@ -543,6 +543,35 @@ test("verify: Apple errors / forged response -> 503 appstore.unavailable; wrong 
   }
 });
 
+test("verify: each 503 logs one safe diag line (apple_api / jws / env), response unchanged", async () => {
+  const diags = async (ans: () => Response, cfg?: AppStoreConfig) => {
+    const { h, lines } = await verifySetup({ answers: { [PROD]: ans }, cfg });
+    const res = await h(post({ transactionId: TXID }, BEARER));
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: "appstore.unavailable" });
+    const all = lines.join("\n");
+    for (const s of [TXID, JWT, USER_A, "Bearer", "eyJ"]) assert.ok(!all.includes(s), "leak: " + s);
+    const d = lines.map((l) => JSON.parse(l)).filter((o) => o.diag);
+    assert.equal(d.length, 1);
+    assert.equal(d[0].fn, "appstore-verify");
+    return d[0];
+  };
+  assert.deepEqual(await diags(json(401, { errorCode: 4010001, errorMessage: "secret-ish text" })),
+    { fn: "appstore-verify", diag: "apple_api", env: "Production", status: 401, errorCode: 4010001 });
+  assert.deepEqual(await diags(json(500, {})),
+    { fn: "appstore-verify", diag: "apple_api", env: "Production", status: 500 });
+  assert.deepEqual(await diags(() => { throw new TypeError("net down"); }),
+    { fn: "appstore-verify", diag: "apple_api", env: "Production", status: "network" });
+  assert.deepEqual(await diags(() => new Response("x".repeat(70000), { status: 200 })),
+    { fn: "appstore-verify", diag: "apple_api", env: "Production", status: "too_large" });
+  const j = await diags(json(200, await signedTx({}, other)));
+  assert.equal(j.diag, "jws");
+  assert.ok(typeof j.error === "string" && j.error.length <= 120 && j.error.startsWith("JwsError"), j.error);
+  assert.deepEqual(Object.keys(j).sort(), ["diag", "error", "fn"]);
+  const e = await diags(json(200, await signedTx({ environment: "Sandbox" })));
+  assert.deepEqual(e, { fn: "appstore-verify", diag: "env", txEnvironment: "Sandbox", expected: "Production" });
+});
+
 test("verify never downgrades: old (expired), upgraded, revoked txid -> nothing applied, Pro kept", async () => {
   for (const over of [{ expiresDate: NOW_MS - 1 }, { isUpgraded: true }, { revocationDate: NOW_MS - 5 },
     { revocationDate: NOW_MS - 5, revocationReason: 1 }]) {
