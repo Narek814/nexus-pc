@@ -511,6 +511,29 @@ test("verify: 4040010 -> sandbox only with APPSTORE_ALLOW_SANDBOX=true", async (
   assert.ok(!c.db.names().includes("apply_appstore_event"));
 });
 
+test("verify: Production 401 -> Sandbox retry only with APPSTORE_ALLOW_SANDBOX=true", async () => {
+  const sbx = await signedTx({ environment: "Sandbox" });
+  const P401 = json(401, { errorCode: 4010001 });
+  const a = await verifySetup({ answers: { [PROD]: P401, [SBX]: json(200, sbx) }, cfg: SANDBOX_CFG });
+  assert.equal((await a.h(post({ transactionId: TXID }, BEARER))).status, 200);
+  assert.deepEqual(a.calls.map((c) => c.url), [PROD + TXID, SBX + TXID]);
+  assert.equal(a.db.calls[2].args.p_env, "Sandbox");
+  const b = await verifySetup({ answers: { [PROD]: P401, [SBX]: json(200, sbx) } });
+  const rb = await b.h(post({ transactionId: TXID }, BEARER));
+  assert.equal(rb.status, 503);
+  assert.deepEqual(await rb.json(), { error: "appstore.unavailable" });
+  assert.deepEqual(b.calls.map((c) => c.url), [PROD + TXID]);
+  const c = await verifySetup({ answers: { [PROD]: P401, [SBX]: json(401, {}) }, cfg: SANDBOX_CFG });
+  const rc = await c.h(post({ transactionId: TXID }, BEARER));
+  assert.equal(rc.status, 503);
+  assert.deepEqual(await rc.json(), { error: "appstore.unavailable" });
+  assert.deepEqual(c.calls.map((x) => x.url), [PROD + TXID, SBX + TXID]);
+  const d = c.lines.map((l) => JSON.parse(l)).filter((o) => o.diag);
+  assert.deepEqual(d, [{ fn: "appstore-verify", diag: "apple_api", env: "Sandbox", status: 401, prodStatus: 401 }]);
+  for (const s of [TXID, JWT, USER_A, "Bearer", "eyJ"]) assert.ok(!c.lines.join("\n").includes(s), "leak: " + s);
+  assert.ok(!c.db.names().includes("apply_appstore_event"));
+});
+
 test("verify: foreign appAccountToken / none -> 403 appstore.account_mismatch, no write", async () => {
   for (const over of [{ appAccountToken: USER_B }, { appAccountToken: undefined }, { appAccountToken: "nope" }]) {
     const { h, db } = await verifySetup({ answers: { [PROD]: json(200, await signedTx(over)) } });
