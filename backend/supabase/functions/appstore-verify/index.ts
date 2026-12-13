@@ -15,7 +15,10 @@
 // notifications. SQL 'orphan' (caller deleted meanwhile) -> 401 auth.required.
 // Answers: 200 {"plan","state","expires"} | 400 bad.request | 401 auth.required |
 // 403 appstore.account_mismatch | 429 rate.limited | 503 appstore.unavailable |
-// 500 internal. Logs: only fn/status/ms (no JWT, ids, tokens).
+// 500 internal. Logs: fn/status/ms per request; before each 503 one extra
+// {"fn","diag":"apple_api"|"jws"|"env",...} line with safe fields only (env,
+// HTTP status, Apple errorCode, error class/message <= 120 chars, environment
+// values) - no JWT, JWS, ids, tokens.
 
 import { configOnce, dbFromEnv, firstRow, ready, type Deps, type EnvGet } from "../_shared/db.ts";
 import { endpoint, HttpError, jsonResponse, readJsonObject } from "../_shared/http.ts";
@@ -73,6 +76,8 @@ export interface VerifyDeps extends Deps {
 }
 
 export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Response> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const diag = (d: Record<string, unknown>) => log(JSON.stringify({ fn: "appstore-verify", ...d }));
   return endpoint("appstore-verify", async (req) => {
     const { db, cfg, now } = await ready(deps);
     const as = deps.appstore;
@@ -96,15 +101,27 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
       r = await getTransactionInfo(fetchFn, token, env, transactionId);
     }
     if (r.kind === "not_found") throw bad();
-    if (r.kind !== "ok") throw unavailable();
+    if (r.kind === "error") {
+      const d: Record<string, unknown> = { diag: "apple_api", env: r.env, status: r.status };
+      if (r.errorCode !== undefined) d.errorCode = r.errorCode;
+      diag(d);
+      throw unavailable();
+    }
 
     let tx: Record<string, unknown>;
     try {
       tx = await verifyAppleJws(r.signed, now, deps.rootSha256 ?? APPLE_ROOT_CA_G3_SHA256);
-    } catch {
+    } catch (e) {
+      // Error class and message only; never the JWS itself.
+      const m = e instanceof Error ? `${e.constructor?.name || e.name}: ${e.message}` : "non-error";
+      diag({ diag: "jws", error: m.slice(0, 120) });
       throw unavailable(); // a response not signed by Apple is not the client's fault
     }
-    if (tx.environment !== env || !environmentAllowed(tx.environment, as)) throw unavailable();
+    if (tx.environment !== env || !environmentAllowed(tx.environment, as)) {
+      const got = typeof tx.environment === "string" ? tx.environment.slice(0, 32) : typeof tx.environment;
+      diag({ diag: "env", txEnvironment: got, expected: env });
+      throw unavailable();
+    }
     if (tx.bundleId !== as.bundleId || tx.transactionId !== transactionId) throw bad();
     const owner = accountToken(tx);
     if (owner === null || owner !== uid) throw mismatch();
