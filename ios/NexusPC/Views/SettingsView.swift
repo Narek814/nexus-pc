@@ -61,6 +61,15 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
+                    // Service screen (ADS-DIAG): a regular visible row, only when ad IDs are in the build.
+                    if ads.idsConfigured {
+                        NavigationLink {
+                            AdDiagnosticsView()
+                        } label: {
+                            NavRow(title: "adsDiag.title", systemImage: "stethoscope")
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
                 }
                 .padding(Theme.Space.xl)
             }
