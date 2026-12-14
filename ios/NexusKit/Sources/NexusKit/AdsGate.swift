@@ -21,6 +21,26 @@ public enum AdsGate {
         case banner
     }
 
+    /// Plan for ads. `localPro`: a verified, unrevoked, unexpired StoreKit entitlement to a Pro product
+    /// on this device (`nil` = still being checked). Local Pro counts even without an account or when the
+    /// account feature is off; server Pro counts when live with an account; anything still loading → unknown.
+    public static func plan(isLive: Bool, hasAccount: Bool, serverPro: Bool, isLoading: Bool, localPro: Bool?) -> Plan {
+        if localPro == true { return .pro }
+        if isLive, hasAccount, serverPro { return .pro }
+        guard localPro != nil else { return .unknown }
+        if isLive, hasAccount, isLoading { return .unknown }
+        return .free
+    }
+
+    /// Whether current StoreKit entitlements (`Transaction.currentEntitlements`, which already omits expired
+    /// subscriptions) contain a verified, unrevoked Pro product.
+    public static func hasLocalPro(_ entitlements: [StoreTransactionResult]) -> Bool {
+        entitlements.contains { result in
+            guard case let .verified(transaction) = result else { return false }
+            return !transaction.isRevoked && transaction.product != nil
+        }
+    }
+
     /// Both IDs are present (a non-empty value that is not an unexpanded `$(…)` build setting).
     public static func idsConfigured(appID: String?, bannerID: String?) -> Bool {
         isValid(appID) && isValid(bannerID)

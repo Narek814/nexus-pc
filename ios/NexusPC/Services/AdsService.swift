@@ -32,14 +32,36 @@ final class AdsService {
         let banner = info?["NexusAdBannerUnitID"] as? String
         idsConfigured = AdsGate.idsConfigured(appID: appID, bannerID: banner)
         bannerUnitID = banner ?? ""
+        watchEntitlementsIfNeeded()
     }
 
-    /// Plan for ads: no account feature → Free; account still loading → unknown; unknown plan otherwise counts as Free.
+    /// Local StoreKit Pro (verified, unrevoked, unexpired entitlement on this device); `nil` until checked.
+    private(set) var localPro: Bool?
+    @ObservationIgnored private var entitlementsTask: Task<Void, Never>?
+
+    /// Plan for ads (`AdsGate.plan`, NexusKit): server Pro or local StoreKit Pro → Pro; still checking → unknown.
     static func plan(account: AccountModel?) -> AdsGate.Plan {
-        guard AccountFeature.isLive, let account else { return .free }
-        if account.snapshot?.plan == .pro { return .pro }
-        if account.presence == .loading { return .unknown }
-        return .free
+        AdsGate.plan(isLive: AccountFeature.isLive, hasAccount: account != nil,
+                     serverPro: account?.snapshot?.plan == .pro,
+                     isLoading: account?.presence == .loading,
+                     localPro: shared.localPro)
+    }
+
+    /// Reads `Transaction.currentEntitlements` once and again after every `Transaction.updates` event
+    /// (purchase, renewal, refund, expiry), so the banner disappears as soon as Pro appears.
+    private func watchEntitlementsIfNeeded() {
+        guard entitlementsTask == nil else { return }
+        entitlementsTask = Task { [weak self] in
+            let store = StoreKitStoreService()
+            await self?.refreshLocalPro(store)
+            for await _ in store.updates() {
+                await self?.refreshLocalPro(store)
+            }
+        }
+    }
+
+    private func refreshLocalPro(_ store: StoreKitStoreService) async {
+        localPro = AdsGate.hasLocalPro(await store.currentEntitlements())
     }
 
     /// Call from `.task(id:)` of the main screen. Runs the sequence at most once per process.
@@ -78,6 +100,8 @@ final class AdsService {
         let consent = ConsentInformation.shared
         privacyOptionsRequired = consent.privacyOptionsRequirementStatus == .required
         if consent.canRequestAds, !isReady {
+            // First SDK start in this process: the ATT prompt comes before it, as in `startIfNeeded`.
+            await requestTrackingIfNeeded()
             _ = await MobileAds.shared.start()
             isReady = true
         }
