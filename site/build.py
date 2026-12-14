@@ -34,9 +34,13 @@ GITHUB_PRIVACY_URL = "https://docs.github.com/site-policy/privacy-policies/githu
 PAWNIO_URL = "https://pawnio.eu/"
 APPLE_EULA_URL ="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
 GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/permissions"
+GOOGLE_PRIVACY_URL = "https://policies.google.com/privacy"
+GOOGLE_PARTNER_URL = "https://policies.google.com/technologies/partner-sites"
+# Revision date of the privacy policy text (independent of RELEASE_DATE).
+PRIVACY_REVISION = "2026-12-14"
 REPO_SECURITY_URL = REPO_URL + "/security"
 ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL, PAWNIO_URL,
-                    GOOGLE_PERMISSIONS_URL}
+                    GOOGLE_PERMISSIONS_URL, GOOGLE_PRIVACY_URL, GOOGLE_PARTNER_URL}
 # Footer links on every page (spec §2.2 + SITE-LEGAL-1): (slug, i18n key).
 FOOTER_PAGES = [("terms", "footerTerms"), ("privacy", "footerPrivacy"), ("security", "footerSecurity"),
                 ("support", "footerSupport"), ("licenses", "footerLicenses")]
@@ -436,7 +440,7 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <div class="wrap prose">
 <h1>{esc(t["privacyTitle"])}</h1>
 <p class="draft" role="note">{esc(t["privacyDraftBanner"])}</p>
-<p class="meta">{esc(fill(t["privacyUpdated"], values))}</p>
+<p class="meta">{esc(fill(t["privacyUpdated"], dict(values, RELEASE_DATE=PRIVACY_REVISION)))}</p>
 <h2>{esc(t["privSiteH"])}</h2>
 <p>{site_p}</p>
 <h2>{esc(t["privAppH"])}</h2>
@@ -449,6 +453,10 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <p>{esc(t["privProcP"])}</p>
 <h2>{esc(t["privBuyH"])}</h2>
 <p>{esc(t["privBuyP"])}</p>
+<h2>{esc(t["privAdsH"])}</h2>
+<p>{esc(t["privAdsP1"])}</p>
+<p>{esc(t["privAdsP2"])}</p>
+<p>{linkify(t["privAdsP3"], me, lang, values)}</p>
 <h2>{esc(t["privPermH"])}</h2>
 <p>{esc(t["privPermP"])}</p>
 <h2>{esc(t["privDeleteH"])}</h2>
@@ -472,12 +480,15 @@ def linkify(s: str, me: str, lang: str, values: dict) -> str:
                for p in ("terms", "privacy", "security", "support", "licenses")}
     targets.update({"@download": link_to(me, page_path(lang, "")) + "#download",
                     "@repoSecurity": REPO_SECURITY_URL, "@eula": APPLE_EULA_URL,
-                    "@googlePerms": GOOGLE_PERMISSIONS_URL})
+                    "@googlePerms": GOOGLE_PERMISSIONS_URL,
+                    "@googlePrivacy": GOOGLE_PRIVACY_URL,
+                    "@googlePartners": GOOGLE_PARTNER_URL})
+    google = ("@googlePerms", "@googlePrivacy", "@googlePartners")
 
     def repl(m):
         if m.group(2) not in targets:
             raise BuildError(f"[{lang}] unknown link target {m.group(2)}")
-        rel = ' rel="noopener"' if m.group(2) == "@googlePerms" else ""
+        rel = ' rel="noopener"' if m.group(2) in google else ""
         return f'<a href="{targets[m.group(2)]}"{rel}>{m.group(1)}</a>'
 
     out = LINK_RE.sub(repl, rich(s))
