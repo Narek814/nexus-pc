@@ -24,3 +24,7 @@ kid: ent-2026-12, ent-spare-a, ent-spare-b; ent-2026-11 в Release не пере
 3. RevokedKids работает только после обновления агента → записать в SECURITY.md; нужен канал обновления/уведомления.
 4. Агенты 0.3.x: принять риск + мягкое «обновите агент» в iOS по agentVersion из hello (AgentHello.swift:42), без блокировки (ENT-ON-5).
 5. Включать вместе с iOS-релизом E6-SCREENS-2 п.10 (EntitlementTrust.cs:66-68).
+
+## Решения владельца 2026-12-14 (по рекомендации)
+1. iss = `nexus-pc-entitlements` (меняет COMMERCIAL_PLAN §0). 2. Новые kid ent-2026-12, ent-spare-a, ent-spare-b; ent-2026-11 не в Release. 3. 0.3.x — принять, мягкое «обновите агент» в iOS (ENT-ON-5). 4. Работа сейчас; новый агент публикуется вместе с выходом iOS в App Store. 5. Ограничение отзыва — в SECURITY.md.
+Следующий шаг: владелец генерирует ключи, присылает 3 открытых SPKI → ENT-ON-1.
