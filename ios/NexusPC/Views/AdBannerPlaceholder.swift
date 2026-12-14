@@ -78,7 +78,12 @@ private struct BannerSlot: UIViewRepresentable {
         let onFail: () -> Void
         init(onFail: @escaping () -> Void) { self.onFail = onFail }
 
+        func bannerViewDidReceiveAd(_ bannerView: BannerView) {
+            MainActor.assumeIsolated { AdsService.shared.recordBannerLoaded(bannerView) }
+        }
+
         func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: Error) {
+            MainActor.assumeIsolated { AdsService.shared.recordBannerFailed(error) }
             onFail()
         }
     }
