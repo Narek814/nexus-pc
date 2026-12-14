@@ -32,36 +32,14 @@ final class AdsService {
         let banner = info?["NexusAdBannerUnitID"] as? String
         idsConfigured = AdsGate.idsConfigured(appID: appID, bannerID: banner)
         bannerUnitID = banner ?? ""
-        watchEntitlementsIfNeeded()
     }
 
-    /// Local StoreKit Pro (verified, unrevoked, unexpired entitlement on this device); `nil` until checked.
-    private(set) var localPro: Bool?
-    @ObservationIgnored private var entitlementsTask: Task<Void, Never>?
-
-    /// Plan for ads (`AdsGate.plan`, NexusKit): server Pro or local StoreKit Pro → Pro; still checking → unknown.
+    /// Plan for ads (`AdsGate.plan`, NexusKit). Pro only from the account (server plan); a local StoreKit
+    /// subscription does not remove ads (owner decision 2026-12-14).
     static func plan(account: AccountModel?) -> AdsGate.Plan {
         AdsGate.plan(isLive: AccountFeature.isLive, hasAccount: account != nil,
                      serverPro: account?.snapshot?.plan == .pro,
-                     isLoading: account?.presence == .loading,
-                     localPro: shared.localPro)
-    }
-
-    /// Reads `Transaction.currentEntitlements` once and again after every `Transaction.updates` event
-    /// (purchase, renewal, refund, expiry), so the banner disappears as soon as Pro appears.
-    private func watchEntitlementsIfNeeded() {
-        guard entitlementsTask == nil else { return }
-        entitlementsTask = Task { [weak self] in
-            let store = StoreKitStoreService()
-            await self?.refreshLocalPro(store)
-            for await _ in store.updates() {
-                await self?.refreshLocalPro(store)
-            }
-        }
-    }
-
-    private func refreshLocalPro(_ store: StoreKitStoreService) async {
-        localPro = AdsGate.hasLocalPro(await store.currentEntitlements())
+                     isLoading: account?.presence == .loading)
     }
 
     /// Call from `.task(id:)` of the main screen. Runs the sequence at most once per process.

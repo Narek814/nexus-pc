@@ -35,32 +35,21 @@ final class AdsGateTests: XCTestCase {
     }
 
     func testPlan() {
-        // Server Pro.
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: true, isLoading: false, localPro: false), .pro)
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: true, isLoading: false, localPro: nil), .pro)
-        // Local StoreKit Pro without an account / account feature off.
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: false, serverPro: false, isLoading: false, localPro: true), .pro)
-        XCTAssertEqual(AdsGate.plan(isLive: false, hasAccount: false, serverPro: false, isLoading: false, localPro: true), .pro)
-        // Local check not finished.
-        XCTAssertEqual(AdsGate.plan(isLive: false, hasAccount: false, serverPro: false, isLoading: false, localPro: nil), .unknown)
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: false, serverPro: false, isLoading: false, localPro: nil), .unknown)
+        // Pro only from the account (server plan).
+        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: true, isLoading: false), .pro)
         // Account loading.
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: false, isLoading: true, localPro: false), .unknown)
+        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: false, isLoading: true), .unknown)
         // Free.
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: false, serverPro: false, isLoading: false, localPro: false), .free)
-        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: false, isLoading: false, localPro: false), .free)
-        XCTAssertEqual(AdsGate.plan(isLive: false, hasAccount: true, serverPro: true, isLoading: true, localPro: false), .free)
+        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: true, serverPro: false, isLoading: false), .free)
+        XCTAssertEqual(AdsGate.plan(isLive: true, hasAccount: false, serverPro: false, isLoading: false), .free)
+        XCTAssertEqual(AdsGate.plan(isLive: false, hasAccount: true, serverPro: true, isLoading: true), .free)
+        XCTAssertEqual(AdsGate.plan(isLive: false, hasAccount: false, serverPro: false, isLoading: false), .free)
     }
 
-    func testLocalPro() {
-        func tx(_ id: String, revoked: Bool = false) -> StoreTransaction {
-            StoreTransaction(id: 1, productID: id, appAccountToken: nil, isRevoked: revoked, finish: {})
-        }
-        XCTAssertTrue(AdsGate.hasLocalPro([.verified(tx(ProProduct.monthly.productID))]))
-        XCTAssertTrue(AdsGate.hasLocalPro([.verified(tx("com.example.other")), .verified(tx(ProProduct.yearly.productID))]))
-        XCTAssertFalse(AdsGate.hasLocalPro([.unverified(tx(ProProduct.monthly.productID))]))
-        XCTAssertFalse(AdsGate.hasLocalPro([.verified(tx(ProProduct.yearly.productID, revoked: true))]))
-        XCTAssertFalse(AdsGate.hasLocalPro([.verified(tx("com.example.other"))]))
-        XCTAssertFalse(AdsGate.hasLocalPro([]))
+    func testExistingSubscriptionHint() {
+        XCTAssertTrue(ProSignInHint.showsExistingSubscription(isSignedIn: false, hasLocalPro: true))
+        XCTAssertFalse(ProSignInHint.showsExistingSubscription(isSignedIn: false, hasLocalPro: false))
+        XCTAssertFalse(ProSignInHint.showsExistingSubscription(isSignedIn: true, hasLocalPro: true))
+        XCTAssertFalse(ProSignInHint.showsExistingSubscription(isSignedIn: true, hasLocalPro: false))
     }
 }

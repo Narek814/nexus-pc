@@ -86,11 +86,15 @@ struct ProContent: View {
                 .disabled(!model.canPurchase)
             } else {
                 // Purchase needs an account (Pro belongs to the account that owns the PCs).
+                // A subscription on this Apple ID without sign-in: say so, against paying twice (ADS-1-FIX2).
+                if ProSignInHint.showsExistingSubscription(isSignedIn: isSignedIn, hasLocalPro: model.hasLocalProHint) {
+                    caption("pro.existingSubscription.signIn")
+                }
                 NeonButton(title: "pro.signInToSubscribe", systemImage: "person.crop.circle") {
                     model.presentSignIn()
                 }
             }
-            if model.hasLocalProHint {
+            if model.hasLocalProHint, isSignedIn {
                 caption("pro.updating")
             }
         }
