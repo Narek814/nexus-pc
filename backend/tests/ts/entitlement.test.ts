@@ -95,6 +95,20 @@ test("signature does not verify if kid is swapped", async () => {
     new TextEncoder().encode("test-es256-b." + seg)), false);
 });
 
+test("production iss and kid values are accepted (ENT-ON-2, test key only)", async () => {
+  const pub = await publicKey();
+  for (const kid of ["ent-2026-12", "ent-spare-a", "ent-spare-b"]) {
+    const tok = await signEntitlement(base({ kid, iss: "nexus-pc-entitlements" }));
+    const [k, seg, sigS] = tok.split(".");
+    assert.equal(k, kid);
+    assert.ok(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, b64uDecode(sigS),
+      new TextEncoder().encode(k + "." + seg)));
+    const p = JSON.parse(Buffer.from(b64uDecode(seg)).toString("utf8"));
+    assertSchema(p);
+    assert.equal(p.iss, "nexus-pc-entitlements");
+  }
+});
+
 test("pro token with screen.video keeps feature order and matches schema (BE-1)", async () => {
   const features = ["profiles", "rgb.sync", "automations", "monitoring.extended", "files.unlimited", "screen.video"];
   const p = JSON.parse(Buffer.from((await signEntitlement(base({ features }))).split(".")[1],

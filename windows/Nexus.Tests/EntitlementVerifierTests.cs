@@ -116,11 +116,7 @@ public class EntitlementVerifierTests
         Assert.NotEqual("nexus-test-issuer", PinnedEntitlementKeys.Issuer);
         var verifier = new EntitlementVerifier(PinnedEntitlementKeys.Trust);
         Assert.Equal(EntitlementReason.UnknownKid, verifier.Verify(Token(doc, "valid pro token"), PcId(doc), Now(doc)).Reason);
-#if DEBUG
         Assert.True(PinnedEntitlementKeys.Trust.IsConfigured);
-#else
-        Assert.False(PinnedEntitlementKeys.Trust.IsConfigured);
-#endif
     }
 
     [Fact]
@@ -148,39 +144,65 @@ public class EntitlementVerifierTests
     }
 
     [Fact]
-    public void Release_build_does_not_enforce_plans()
+    public void Unset_trust_does_not_enforce_plans()
     {
-#if DEBUG
-        // Debug builds pin the deployed server key; Release behaviour is checked on an explicit unset trust.
         var trust = new EntitlementTrust([], [], PinnedEntitlementKeys.UnsetIssuer);
-#else
-        var trust = PinnedEntitlementKeys.Trust;
-        Assert.Equal(PinnedEntitlementKeys.UnsetIssuer, PinnedEntitlementKeys.Issuer);
-        Assert.Empty(PinnedEntitlementKeys.Keys);
-#endif
         Assert.False(trust.IsConfigured);
         Assert.False(new EntitlementTracker(new EntitlementVerifier(trust), Guid.NewGuid(), new MemoryEntitlementStore(), new FakeEntitlementClock(1_800_000_000)).Enforced);
     }
 
     [Fact]
-    public void Pinned_trust_is_configured_only_in_debug_builds()
+    public void Pinned_trust_enforces_plans_in_every_build()
     {
-#if DEBUG
-        Assert.True(PinnedEntitlementKeys.Trust.IsConfigured);
-        Assert.Equal("https://uiaqkoqpubbudjnuhkvk.supabase.co", PinnedEntitlementKeys.Trust.Issuer);
-        var key = Assert.Single(PinnedEntitlementKeys.Keys);
-        Assert.Equal("ent-2026-11", key.Kid);
-        Assert.Equal(EntitlementAlgorithm.Es256, key.Algorithm);
-        using var ec = ECDsa.Create();
-        ec.ImportSubjectPublicKeyInfo(key.SubjectPublicKeyInfo, out var read);
-        Assert.Equal(key.SubjectPublicKeyInfo!.Length, read);
-        Assert.Equal("1.2.840.10045.3.1.7", ec.ExportParameters(false).Curve.Oid.Value);
-        Assert.Same(key, PinnedEntitlementKeys.Trust.Keys["ent-2026-11"]);
-#else
-        Assert.False(PinnedEntitlementKeys.Trust.IsConfigured);
-        Assert.Equal("nexus-issuer-unset", PinnedEntitlementKeys.Trust.Issuer);
-        Assert.Empty(PinnedEntitlementKeys.Trust.Keys);
-#endif
+        var trust = PinnedEntitlementKeys.Trust;
+        Assert.True(trust.IsConfigured);
+        var tracker = new EntitlementTracker(new EntitlementVerifier(trust), Guid.NewGuid(), new MemoryEntitlementStore(), new FakeEntitlementClock(1_800_000_000));
+        Assert.True(tracker.Enforced);
+        // No token: Free, not an error.
+        Assert.Equal(EntitlementState.None, tracker.Current.State);
+    }
+
+    [Fact]
+    public void Pinned_table_is_one_working_and_two_spare_es256_p256_keys_with_the_neutral_issuer()
+    {
+        Assert.Equal("nexus-pc-entitlements", PinnedEntitlementKeys.Issuer);
+        Assert.Equal("nexus-pc-entitlements", PinnedEntitlementKeys.Trust.Issuer);
+        Assert.NotEqual(PinnedEntitlementKeys.UnsetIssuer, PinnedEntitlementKeys.Issuer);
+        Assert.Empty(PinnedEntitlementKeys.RevokedKids);
+        Assert.Equal(["ent-2026-12", "ent-spare-a", "ent-spare-b"], PinnedEntitlementKeys.Keys.Select(k => k.Kid));
+        Assert.Equal(3, PinnedEntitlementKeys.Trust.Keys.Count);
+        Assert.Equal(3, PinnedEntitlementKeys.Keys.Select(k => k.Kid).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(3, PinnedEntitlementKeys.Keys.Select(k => Convert.ToBase64String(k.SubjectPublicKeyInfo!)).Distinct().Count());
+        Assert.DoesNotContain(PinnedEntitlementKeys.Trust.Keys.Keys, k => k == "ent-2026-11");
+        const string oldSpki = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3n0RlJ9YbptSLR6c6DQcl9g1P9qEMtnlHIDHSoiIe5DYZXJPUGi5u78lQ67tNajkJc2xaSC6Xz8HStMqFP0aDA==";
+        foreach (var key in PinnedEntitlementKeys.Keys)
+        {
+            Assert.False(key.Kid.StartsWith("test-", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(EntitlementAlgorithm.Es256, key.Algorithm);
+            Assert.NotEqual(oldSpki, Convert.ToBase64String(key.SubjectPublicKeyInfo!));
+            using var ec = ECDsa.Create();
+            ec.ImportSubjectPublicKeyInfo(key.SubjectPublicKeyInfo, out var read);
+            Assert.Equal(key.SubjectPublicKeyInfo!.Length, read);
+            Assert.Equal(256, ec.KeySize);
+            Assert.Equal("1.2.840.10045.3.1.7", ec.ExportParameters(false).Curve.Oid.Value);
+            Assert.Same(key, PinnedEntitlementKeys.Trust.Keys[key.Kid]);
+        }
+    }
+
+    [Fact]
+    public void Token_with_the_production_issuer_verifies_against_a_test_trust_with_that_issuer()
+    {
+        using var doc = Fixture();
+        var now = Now(doc);
+        var payload = Payload(PcId(doc), now - 60, now + 3600, now + 7200)
+            .Replace("\"iss\":\"nexus-test-issuer\"", "\"iss\":\"nexus-pc-entitlements\"", StringComparison.Ordinal);
+        var token = Sign(doc, payload);
+        var test = TestTrust(doc);
+        var prodIssuer = new EntitlementTrust(test.Keys.Values, test.RevokedKids, PinnedEntitlementKeys.Issuer);
+        Assert.True(new EntitlementVerifier(prodIssuer).Verify(token, PcId(doc), now).Ok);
+        Assert.Equal(EntitlementReason.Issuer, new EntitlementVerifier(test).Verify(token, PcId(doc), now).Reason);
+        // Test keys are never in the pinned table.
+        Assert.Equal(EntitlementReason.UnknownKid, new EntitlementVerifier(PinnedEntitlementKeys.Trust).Verify(token, PcId(doc), now).Reason);
     }
 
     [Theory]

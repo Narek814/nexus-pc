@@ -56,6 +56,13 @@ test("loadConfig: HMAC key = decoded bytes; 32 bytes ok, 31 rejected", async () 
   }
 });
 
+test("loadConfig: production ENT_ISS and kids accepted (ENT-ON-2, test key)", async () => {
+  for (const kid of ["ent-2026-12", "ent-spare-a", "ent-spare-b"]) {
+    const env = testEnv({ ENT_KID: kid, ENT_ISS: "nexus-pc-entitlements" });
+    assert.notEqual(await loadConfig((n) => env[n]), null, kid);
+  }
+});
+
 // ---- E7-3 ----
 
 test("entitlementSub: keyed, per PC, stable; token passes verify_tokens.py", async () => {
