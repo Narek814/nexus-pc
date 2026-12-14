@@ -90,3 +90,16 @@ Sideloadly подписывает приложение вашим Apple ID и с
 - Значений нет или они некорректны: в Release строки «Аккаунт» нет; в Debug работает фейковый сервер (меню сценариев).
 - Значения есть: и Debug, и Release работают с настоящим сервером, меню сценариев скрыто.
 - В Supabase → Authentication → URL Configuration добавьте Redirect URLs `nexuspc://auth/confirm` и `nexuspc://auth/reset`. Ссылки из писем нужно открывать **на этом iPhone**: ключ PKCE хранится только на нём и живёт 1 час.
+
+## Реклама (ADS-1)
+
+Google Mobile Ads 13.13.0 и UMP 3.1.0 (SwiftPM, точные версии, только цель NexusPC). Баннер 320×50 — только на главном экране (вкладка «Главная»); в предложении Pro рекламы нет. Pro-пользователь не видит ни баннера, ни формы согласия UMP, ни запроса ATT.
+
+- **ID** — build settings `NEXUS_ADMOB_APP_ID` (→ `GADApplicationIdentifier`) и `NEXUS_ADMOB_BANNER_ID` (→ `NexusAdBannerUnitID`). Debug — тестовые ID Google: `ca-app-pub-3940256099942544~1458002511` и `ca-app-pub-3940256099942544/2934735716`. Release — пусто, пока CI не передаст настоящие: `xcodebuild … NEXUS_ADMOB_APP_ID=ca-app-pub-…~… NEXUS_ADMOB_BANNER_ID=ca-app-pub-…/…`. `testflight.yml` берёт их из секретов окружения `testflight` и до archive проверяет формат (пусто — предупреждение и сборка без рекламы).
+- **План для рекламы** — `AdsGate.plan(isLive:hasAccount:serverPro:isLoading:)` (NexusKit, тесты). **Pro только по аккаунту** (план с сервера, решение владельца 2026-12-14): подписка StoreKit на этом Apple ID без входа в аккаунт рекламу, UMP и ATT не отключает. Без аккаунта или когда `AccountFeature` не live — Free; аккаунт загружается — `.unknown` (SDK не стартует).
+- **Подсказка против двойной оплаты** — если пользователь не вошёл, а в `Transaction.currentEntitlements` есть действующая верифицированная Pro-подписка (`PurchaseCoordinator.hasLocalProEntitlement`), в предложении Pro (`ProView` и `LaunchPaywallView`, общий `ProContent`) над кнопкой входа показывается `pro.existingSubscription.signIn` («У вас уже есть подписка Pro с этим Apple ID — войдите в аккаунт, чтобы она заработала»). Решение — `ProSignInHint` (NexusKit, тест в `AdsGateTests`).
+- **Не поверх окна Pro** — последовательность UMP/ATT стартует только после решения о показе `LaunchPaywallView` (≈500 мс после первого кадра): если окно не показывается — сразу, если показано — после его закрытия (`onDismiss`).
+- **Пустые ID** — SDK вообще не трогается (GMA падает при старте без `GADApplicationIdentifier`); на главном экране пустой слот 50 pt.
+- **Порядок за запуск** (`AdsService`, один раз, после первого кадра, когда план известен и не Pro): UMP `requestConsentInfoUpdate` → `loadAndPresentIfRequired` → если `canRequestAds`: ATT (только в активном приложении, если ещё не решено) → `MobileAds.shared.start` → баннер. Отказ в ATT или согласии ничего в приложении не ограничивает. В SDK не передаются данные пользователя.
+- **Настройки → «Настройки конфиденциальности»** — видны, когда UMP требует точку входа (`privacyOptionsRequirementStatus == .required`) и план не Pro. Если после согласия в этой форме SDK стартует впервые за процесс, сначала показывается запрос ATT (если ещё не решён).
+- Решения — `AdsGate` в NexusKit (тесты `AdsGateTests`). `PrivacyInfo.xcprivacy` приложения не меняется: трекинг объявляет манифест SDK.

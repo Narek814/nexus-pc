@@ -198,16 +198,29 @@ class BuildTests(unittest.TestCase):
         for f in out.rglob("*.html"):
             self.assertNotIn("](@", f.read_text(encoding="utf-8"), str(f))
 
-    def test_privacy_account_sections_no_ads(self):
+    def test_privacy_account_sections(self):
         out = self.run_build()
         for p, words in (("privacy/index.html", ("Supabase", "Ireland", "TOTP", "App Store")),
                          ("ru/privacy/index.html", ("Supabase", "Ирландия", "TOTP", "App Store"))):
             html = (out / p).read_text(encoding="utf-8")
             for w in words:
                 self.assertIn(w, html)
-            self.assertNotIn("реклам", html.lower())
-            self.assertNotIn(" ads", html.lower())
             self.assertIn('class="draft"', html)
+
+    def test_privacy_advertising_section(self):
+        out = self.run_build()
+        for p, h in (("privacy/index.html", "<h2>Advertising in the iPhone app</h2>"),
+                     ("ru/privacy/index.html", "<h2>Реклама в приложении для iPhone</h2>")):
+            html = (out / p).read_text(encoding="utf-8")
+            self.assertIn(h, html)
+            for w in ("AdMob", "IDFA", "Pro", "2026-12-14"):
+                self.assertIn(w, html)
+            for url in ("https://policies.google.com/privacy",
+                        "https://policies.google.com/technologies/partner-sites"):
+                self.assertIn(f'href="{url}" rel="noopener"', html)
+        # No ads/trackers on the site itself.
+        self.assertIn("no trackers", (out / "privacy/index.html").read_text(encoding="utf-8"))
+        self.assertIn("трекеров", (out / "ru/privacy/index.html").read_text(encoding="utf-8"))
 
     def test_dxil_license_label(self):
         out = self.run_build()

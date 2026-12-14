@@ -8,6 +8,13 @@
         "ru" : { "stringUnit" : { "state" : "translated", "value" : "Камера нужна, чтобы отсканировать QR-код сопряжения на экране ПК." } }
       }
     },
+    "NSUserTrackingUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Lets the free version show more relevant ads. The app works the same whatever you choose." } },
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Позволяет показывать более релевантную рекламу в бесплатной версии. Приложение работает одинаково при любом выборе." } }
+      }
+    },
     "NSLocalNetworkUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

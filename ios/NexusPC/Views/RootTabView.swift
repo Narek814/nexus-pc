@@ -28,6 +28,8 @@ struct RootTabView: View {
     @MainActor private static var openedByDeepLink = false
     /// A link that arrived while the paywall was open; handled after it closes.
     @State private var pendingURL: URL?
+    /// ADS-1-FIX: the launch-paywall decision is made and the paywall is not on screen, so UMP/ATT may appear.
+    @State private var adsUnlocked = false
     private static let launchPaywallLastShownKey = "launchPaywall.lastShown"
     @Environment(\.scenePhase) private var scenePhase
     private var a11y = DesignAccessibility()
@@ -96,6 +98,8 @@ struct RootTabView: View {
         }
         // Sheet (not fullScreenCover) so swipe-down dismisses it (owner decision IOS-PAYWALL-CLOSE).
         .sheet(isPresented: $showingLaunchPaywall, onDismiss: {
+            // Ads consent/ATT only after the Pro offer is gone (owner decision ADS-1-FIX).
+            adsUnlocked = true
             // A link that closed the paywall is handled once the cover is gone, so its sheet can present.
             if let url = pendingURL {
                 pendingURL = nil
@@ -163,7 +167,11 @@ struct RootTabView: View {
 
     /// Cold launch only (the flag lives for the process). Decision: `LaunchPaywallGate` (NexusKit, tested).
     private func decideLaunchPaywall() {
-        guard !Self.launchPaywallDecided else { return }
+        guard !Self.launchPaywallDecided else {
+            // Tabs re-appeared (e.g. after onboarding restart): the decision exists; unlock unless it is open.
+            if !showingLaunchPaywall { adsUnlocked = true }
+            return
+        }
         Self.launchPaywallDecided = true
         let defaults = UserDefaults.standard
         let now = Date()
@@ -173,8 +181,12 @@ struct RootTabView: View {
             openedByDeepLink: Self.openedByDeepLink,
             lastShown: defaults.object(forKey: Self.launchPaywallLastShownKey) as? Date,
             now: now)
-        guard show else { return }
+        guard show else {
+            adsUnlocked = true
+            return
+        }
         defaults.set(now, forKey: Self.launchPaywallLastShownKey)
+        // `adsUnlocked` stays false until the sheet's onDismiss.
         showingLaunchPaywall = true
     }
 
@@ -185,12 +197,25 @@ struct RootTabView: View {
                 do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                 decideLaunchPaywall()
             }
+            // Ads (ADS-1): once per launch, only after the launch-paywall decision and never over the paywall
+            // (`adsUnlocked`); re-checked when the plan becomes known.
+            // Pro and unknown plans never reach UMP/ATT/SDK (`AdsGate.shouldStartSDK`).
+            .task(id: adsUnlocked ? adsPlan : nil) {
+                guard adsUnlocked, !showingLaunchPaywall else { return }
+                await AdsService.shared.startIfNeeded(plan: adsPlan)
+            }
     }
+
+    private var adsPlan: AdsGate.Plan { AdsService.plan(account: account) }
 
     private var tabView: some View {
         TabView(selection: $selection) {
             NavigationStack {
                 HomeView(controller: controller, confirmPower: $confirmPower, onConnect: { openPairing() })
+            }
+            // The only ad slot in the app (ADS-1): main screen, above the tab bar. Pro: nothing.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                AdBannerPlaceholder(plan: adsPlan)
             }
             .tabItem { Label("tab.home", systemImage: "house.fill") }
             .tag(RootTab.home)
