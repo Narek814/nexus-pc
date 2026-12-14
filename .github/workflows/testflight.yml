@@ -54,6 +54,25 @@ jobs:
           mkdir -p "$(dirname "$key")"
           printf '%s\n' "$ASC_KEY_P8" > "$key"
           echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Check AdMob IDs (format only, values not printed)
+        env:
+          NEXUS_ADMOB_APP_ID: ${{ secrets.NEXUS_ADMOB_APP_ID }}
+          NEXUS_ADMOB_BANNER_ID: ${{ secrets.NEXUS_ADMOB_BANNER_ID }}
+        run: |
+          app="$NEXUS_ADMOB_APP_ID"; banner="$NEXUS_ADMOB_BANNER_ID"
+          if [ -z "$app" ] && [ -z "$banner" ]; then
+            echo "::warning::NEXUS_ADMOB_APP_ID and NEXUS_ADMOB_BANNER_ID are empty: build without ads (SDK not initialized)"
+            exit 0
+          fi
+          if [ -z "$app" ] || [ -z "$banner" ]; then
+            echo "::error::Only one of NEXUS_ADMOB_APP_ID / NEXUS_ADMOB_BANNER_ID is set; set both or neither"; exit 1
+          fi
+          case "$app$banner" in
+            *ca-app-pub-3940256099942544*) echo "::error::Google test AdMob IDs are not allowed in Release"; exit 1 ;;
+          esac
+          [[ "$app" =~ ^ca-app-pub-[0-9]{16}~[0-9]+$ ]] || { echo "::error::NEXUS_ADMOB_APP_ID: invalid format (expected ca-app-pub-<16 digits>~<digits>)"; exit 1; }
+          [[ "$banner" =~ ^ca-app-pub-[0-9]{16}/[0-9]+$ ]] || { echo "::error::NEXUS_ADMOB_BANNER_ID: invalid format (expected ca-app-pub-<16 digits>/<digits>)"; exit 1; }
+          echo "AdMob IDs: format OK"
       - name: Archive (signed, build number = run number)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
@@ -61,6 +80,8 @@ jobs:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
           NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
+          NEXUS_ADMOB_APP_ID: ${{ secrets.NEXUS_ADMOB_APP_ID }}
+          NEXUS_ADMOB_BANNER_ID: ${{ secrets.NEXUS_ADMOB_BANNER_ID }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
@@ -74,6 +95,7 @@ jobs:
             CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$TEAM_ID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             NEXUS_ACCOUNT_URL="$NEXUS_ACCOUNT_URL" NEXUS_ACCOUNT_ANON_KEY="$NEXUS_ACCOUNT_ANON_KEY" \
+            NEXUS_ADMOB_APP_ID="$NEXUS_ADMOB_APP_ID" NEXUS_ADMOB_BANNER_ID="$NEXUS_ADMOB_BANNER_ID" \
             archive
       - name: Check archive (no test-only service, URL intact, entitlements)
         env:
