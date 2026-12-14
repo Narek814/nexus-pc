@@ -28,3 +28,10 @@ kid: ent-2026-12, ent-spare-a, ent-spare-b; ent-2026-11 в Release не пере
 ## Решения владельца 2026-12-14 (по рекомендации)
 1. iss = `nexus-pc-entitlements` (меняет COMMERCIAL_PLAN §0). 2. Новые kid ent-2026-12, ent-spare-a, ent-spare-b; ent-2026-11 не в Release. 3. 0.3.x — принять, мягкое «обновите агент» в iOS (ENT-ON-5). 4. Работа сейчас; новый агент публикуется вместе с выходом iOS в App Store. 5. Ограничение отзыва — в SECURITY.md.
 Следующий шаг: владелец генерирует ключи, присылает 3 открытых SPKI → ENT-ON-1.
+
+## Статус 2026-12-14
+ENT-ON-1 + ENT-ON-2 — коммит f3f4699, QA ПРИНЯТО (Linux: dotnet Debug 1502/1502, Release Entitlement* 154/154, backend 162/162). Не проверено: Windows-тесты (CI windows-latest в PR), e2e владельца.
+Секреты Edge (ENT_ISS=nexus-pc-entitlements, ENT_KID=ent-2026-12, ENT_SIGNING_KEY_PKCS8_B64) можно менять в любой момент: Release 0.3.x токены не проверяет; отказ получат только старые Debug-агенты. Redeploy: все 9 функций (обязательно pc-login-poll, pc-token).
+Новый агент НЕ публиковать до выхода iOS в App Store (решение 4). Слияние в main может опубликовать установщик через pages.yml — проверить перед слиянием.
+e2e-чек-лист владельца: 1) Free: Pro-команды → plan.required, файл >500 MiB → plan.limit, Free-команды работают; 2) Pro: проходят; 3) refund → Free сразу, правила не удалены; 4) офлайн: 24 ч + 7 дней льготы → Free, сеть → Pro; 5) ПК без аккаунта: Free работает, Pro → plan.required; 6) автоматизации после Pro→Free не удалены, но не выполняются до возврата Pro; 7) токен со старым ent-2026-11 отвергается.
+Дальше: ENT-ON-4 release-manager (версия, примечания, чек-лист), ENT-ON-5 ios-developer («обновите агент»), SECURITY.md (отзыв kid только после обновления агента).
