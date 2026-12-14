@@ -438,7 +438,23 @@ HTTP-статусы (вторичны, клиент смотрит на `error`)
 
 ## Токен прав (`supabase/functions/_shared/entitlement.ts`)
 
-`signEntitlement({kid, privateKeyPkcs8B64, iss, sub, pcId, plan, features, now, ttlSec, graceSec})` → `kid "." b64u(payload) "." b64u(sig)` по `docs/API.md` («Токен прав»). Только WebCrypto (`crypto.subtle`), без пакетов; работает в Deno и Node 22. Payload — ровно 12 полей схемы, `iat = now`, `exp = iat + ttlSec`, `graceUntil = exp + graceSec`, `jti = crypto.randomUUID()`. Подпись ES256 (P1363, 64 байта) над ASCII `kid "." payload_b64`. Исключение при `ttlSec` вне 1..86400, `graceSec` вне 0..604800, `kid` не `[A-Za-z0-9_-]{1,64}`, полях не по схеме, токене длиннее 4096 символов; текст исключения ключ не содержит. Free тоже получает токен (`plan: "free"`, `features: []`). Рабочий `iss` задаётся после выбора домена; в тестах — `nexus-test-issuer`.
+`signEntitlement({kid, privateKeyPkcs8B64, iss, sub, pcId, plan, features, now, ttlSec, graceSec})` → `kid "." b64u(payload) "." b64u(sig)` по `docs/API.md` («Токен прав»). Только WebCrypto (`crypto.subtle`), без пакетов; работает в Deno и Node 22. Payload — ровно 12 полей схемы, `iat = now`, `exp = iat + ttlSec`, `graceUntil = exp + graceSec`, `jti = crypto.randomUUID()`. Подпись ES256 (P1363, 64 байта) над ASCII `kid "." payload_b64`. Исключение при `ttlSec` вне 1..86400, `graceSec` вне 0..604800, `kid` не `[A-Za-z0-9_-]{1,64}`, полях не по схеме, токене длиннее 4096 символов; текст исключения ключ не содержит. Free тоже получает токен (`plan: "free"`, `features: []`). Рабочий `iss` — `nexus-pc-entitlements` (см. «Издатель и ключи подписи»); в тестах — `nexus-test-issuer`.
+
+### Издатель и ключи подписи (ENT-ON-2)
+
+Согласовано с `windows/Nexus.Core/Entitlements/EntitlementTrust.cs` (`PinnedEntitlementKeys`).
+
+- `ENT_ISS = nexus-pc-entitlements` — нейтральная строка, **не URL**; при переезде сервера на свой домен не меняется (агент сверяет `iss` с зашитым значением).
+- `ENT_KID = ent-2026-12` — рабочий ключ; `ENT_SIGNING_KEY_PKCS8_B64` — его приватный ключ (только в секретах Edge).
+- Запасные kid `ent-spare-a`, `ent-spare-b`: публичные ключи зашиты в агент, приватные хранятся **офлайн у владельца**, в секреты и репозиторий не попадают до ротации.
+- Старый Debug-kid `ent-2026-11` больше не доверенный: после смены секретов Debug-агенты со старым набором ключей получают отказ проверки токена (агент считает токен недействительным, Pro недоступен) до обновления агента.
+- `PRINTABLE_RE` и `KID_RE` (`_shared/db.ts`, `_shared/entitlement.ts`) принимают эти значения; тесты: `entitlement.test.ts` («production iss and kid values…») и `audit_e3_7c.test.ts` («loadConfig: production ENT_ISS and kids…») — только с тестовым ключом.
+
+Токены выдают функции **`pc-login-poll`** и **`pc-token`** (через `issueEntitlement`); остальные функции (`pc-login-start`, `pc-login-describe`, `pc-login-approve`, `pc-unlink`, `delete-account`, `appstore-notify`, `appstore-verify`) загружают ту же общую конфигурацию с `ENT_*` (без корректного секрета отвечают `500`). После смены `ENT_*` обязателен redeploy `pc-login-poll` и `pc-token`; остальные функции с общим `configOnce` — тоже redeploy, чтобы процессы не держали старую конфигурацию.
+
+**Порядок включения:** 1) секреты Edge (`ENT_ISS`, `ENT_KID`, `ENT_SIGNING_KEY_PKCS8_B64`) → 2) redeploy функций → 3) e2e: токен от сервера принимается Release-агентом → 4) публикация агента.
+
+**Ротация на запасной kid** (например, при компрометации `ent-2026-12`): 1) заменить `ENT_SIGNING_KEY_PKCS8_B64` приватным ключом `ent-spare-a` и `ENT_KID = ent-spare-a`; 2) redeploy `pc-login-poll`, `pc-token` (и остальных функций с `configOnce`); 3) выпустить агент, где старый kid внесён в `RevokedKids`. Отзыв действует **только после обновления агента**: старые агенты продолжают принимать токены старого kid до истечения их срока и льготы.
 
 Эталонная проверка — `tests/py/verify_tokens.py` (Python, `cryptography`): порядок проверок из `docs/API.md`, ключ A выводится из публичной строки, как в `tools/gen_entitlement_fixtures.py`; приватных ключей в репозитории нет.
 
@@ -458,7 +474,7 @@ bash backend/tests/run_sql_tests.sh
 bash backend/tests/run_ts_tests.sh
 ```
 
-Нужны Node 22 (`node --test`, `.ts` без сборки) и Python 3 с `cryptography` (ставится во временный venv вне репозитория; путь к интерпретатору — `PYTHON`). Сначала `verify_tokens.py --fixtures` сверяет все кейсы `shared/protocol/fixtures/entitlements.v1.json` с ожидаемыми `ok`/`reason`, затем `tests/ts/*.test.ts` (126 тестов, из них 7 в `audit_e3_7c.test.ts` и 36 в `appstore.test.ts`): `entitlement.test.ts` подписывает токены и отдаёт 12 из них на Python-проверку, тесты Edge — см. «Edge Functions».
+Нужны Node 22 (`node --test`, `.ts` без сборки) и Python 3 с `cryptography` (ставится во временный venv вне репозитория; путь к интерпретатору — `PYTHON`). Сначала `verify_tokens.py --fixtures` сверяет все кейсы `shared/protocol/fixtures/entitlements.v1.json` с ожидаемыми `ok`/`reason`, затем `tests/ts/*.test.ts` (162 теста, из них 8 в `audit_e3_7c.test.ts` и 38 в `appstore.test.ts`): `entitlement.test.ts` подписывает токены и отдаёт 12 из них на Python-проверку, тесты Edge — см. «Edge Functions».
 
 ## Переменные окружения
 

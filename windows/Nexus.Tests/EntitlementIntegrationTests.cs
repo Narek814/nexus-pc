@@ -125,6 +125,40 @@ public sealed class EntitlementIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refund_revokes_pro_at_once_but_keeps_the_rule()
+    {
+        var (client, deviceId, key) = await _host.PairedClientAsync();
+        await using var _ = client;
+        using var __ = key;
+        _host.Services.Devices.SetPermissions(deviceId, Nexus.Core.Security.Permissions.DefaultAfterPairing | Nexus.Core.Security.Permission.Automation);
+        Assert.True(_host.Services.Entitlements.Accept(ProToken(_clock.Wall)).Ok);
+        Assert.True((await client.RequestAsync("metrics.history", History("1h"))).IsOk());
+
+        var upsert = new JsonObject
+        {
+            ["automation"] = JsonNode.Parse("""{"id":"night","name":"Night","trigger":{"type":"time","time":"23:00"},"actions":[{"type":"rgbProfile","profileId":"gaming"}]}"""),
+        };
+        var saved = await client.RequestAsync("automations.upsert", upsert);
+        Assert.True(saved.IsOk(), saved.ToJsonString());
+        var automations = _host.Services.Automations!;
+        var rule = Assert.Single(automations.Rules, r => r.Id == "night");
+        Assert.Null(automations.MissingPlanFeature(rule));
+
+        // Refund: the account server answers state "revoked"; the agent drops to Free at once, without grace.
+        _host.Services.Entitlements.MarkRevoked();
+        var refresh = await client.RequestAsync("account.refresh");
+        Assert.True(refresh.IsOk(), refresh.ToJsonString());
+        Assert.Equal("revoked", refresh["payload"]!["entitlementState"]!.GetValue<string>());
+
+        var refused = await client.RequestAsync("metrics.history", History("1h"));
+        Assert.Equal(ErrorCodes.PlanRequired, refused.ErrorCode());
+        Assert.Equal("revoked", refused["error"]!["details"]!["state"]!.GetValue<string>());
+        Assert.Equal(PlanPolicy.Automations, automations.MissingPlanFeature(rule)); // triggers skip the rule
+        Assert.Contains(automations.Rules, r => r.Id == "night"); // the rule itself is kept
+        Assert.True((await client.RequestAsync("metrics.history", History("10m"))).IsOk()); // Free still works
+    }
+
+    [Fact]
     public async Task Device_without_permission_gets_permission_denied_not_plan_required()
     {
         var (client, _, key) = await _host.PairedClientAsync();

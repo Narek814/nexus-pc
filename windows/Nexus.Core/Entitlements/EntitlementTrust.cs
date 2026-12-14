@@ -36,7 +36,7 @@ public sealed class EntitlementTrust
     /// <summary>
     /// True only when a token can actually be accepted: at least one ES256 key with a P-256 public key whose kid is
     /// not revoked, and a real issuer (not the <see cref="PinnedEntitlementKeys.UnsetIssuer"/> placeholder). Otherwise the
-    /// agent keeps today's behaviour (no plan checks) instead of turning every Pro feature off; see the ENT-2 report.
+    /// agent does not enforce plans instead of turning every Pro feature off (only hand-built trusts can be unconfigured).
     /// </summary>
     public bool IsConfigured =>
         !string.Equals(Issuer, PinnedEntitlementKeys.UnsetIssuer, StringComparison.Ordinal)
@@ -63,14 +63,12 @@ public sealed class EntitlementTrust
 }
 
 /// <summary>
-/// Values built into the agent.
-/// <para>Release builds: the table is empty and the issuer is the <see cref="UnsetIssuer"/> placeholder, so every
-/// token is refused as "unknownKid" and plan checks stay off. This is release restriction ENT-2: plan checks must
-/// not be switched on before the iOS release that includes E6-SCREENS-2 item 10.</para>
-/// <para>Debug builds only (owner decision W-ENT-KEY): the ES256 key "ent-2026-11" and the issuer of the deployed
-/// account server, so a debug agent can be tested end to end. When the server moves to its own domain, the issuer
-/// changes too and ships only with a new agent build.</para>
-/// At release the table gets one working and two spare ES256 keys (SECURITY.md, «Аккаунты и права»).
+/// Values built into the agent. One table for Debug and Release builds (ENT-ON-1): issuer "nexus-pc-entitlements"
+/// and three ES256 (P-256) keys: working kid "ent-2026-12", spares "ent-spare-a" and "ent-spare-b"
+/// (SECURITY.md, «Аккаунты и права»). Plan checks are on in every build; release restriction ENT-2 is lifted.
+/// The old Debug kid "ent-2026-11" is no longer trusted.
+/// <para>Revoking a kid (adding it to <see cref="RevokedKids"/>) takes effect only on PCs that installed an agent
+/// update containing that change; older agents keep trusting the kid.</para>
 /// Never put fixture or test keys here: a test checks that no kid starts with "test-".
 /// </summary>
 public static class PinnedEntitlementKeys
@@ -78,25 +76,28 @@ public static class PinnedEntitlementKeys
     /// <summary>Placeholder issuer meaning "not configured": a trust with this issuer never enforces plans.</summary>
     public const string UnsetIssuer = "nexus-issuer-unset";
 
-#if DEBUG
-    /// <summary>Issuer of the deployed account server (Debug builds only, see the class remarks).</summary>
-    public const string Issuer = "https://uiaqkoqpubbudjnuhkvk.supabase.co";
+    /// <summary>Issuer of entitlement tokens: a neutral string that survives a move of the account server to another domain.</summary>
+    public const string Issuer = "nexus-pc-entitlements";
 
-    /// <summary>DER SubjectPublicKeyInfo (P-256) of kid "ent-2026-11".</summary>
-    private const string Ent202611Spki =
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3n0RlJ9YbptSLR6c6DQcl9g1P9qEMtnlHIDHSoiI" +
-        "e5DYZXJPUGi5u78lQ67tNajkJc2xaSC6Xz8HStMqFP0aDA==";
+    /// <summary>DER SubjectPublicKeyInfo (P-256) of the working kid "ent-2026-12".</summary>
+    private const string Ent202612Spki =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5hBMeg94zZjZnq8qfu5Gcj7UpdrFL8gMbsbfQnE5yFTAWJY6EgUulUqoeiWWdmIdq5YOrrYstq2WpPsoUEnInQ==";
 
-    /// <summary>Working key (Debug builds only).</summary>
+    /// <summary>DER SubjectPublicKeyInfo (P-256) of the spare kid "ent-spare-a".</summary>
+    private const string EntSpareASpki =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEELDVeRgbOx9Kg82DiQavzdroR8hJAzRJ5grZ657YgWPQtDyRF8fVs1er69GyKJMxiD5Sc2BIbAf6pIVcehrCxw==";
+
+    /// <summary>DER SubjectPublicKeyInfo (P-256) of the spare kid "ent-spare-b".</summary>
+    private const string EntSpareBSpki =
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEI3O/AL84hnIKJh0UxTKYOcuiEqqHSRFyP8wxaf0WMPyaFXzck415v0l3n7ZOkjTMdLL6Apnx0UmMJ/Q8Iu0iCw==";
+
+    /// <summary>Working key, then two spares.</summary>
     public static readonly IReadOnlyList<EntitlementKey> Keys =
-        [new EntitlementKey("ent-2026-11", EntitlementAlgorithm.Es256, Convert.FromBase64String(Ent202611Spki))];
-#else
-    /// <summary>Placeholder issuer until release (ENT-2).</summary>
-    public const string Issuer = UnsetIssuer;
-
-    /// <summary>Working key, then two spares. Empty until release (ENT-2).</summary>
-    public static readonly IReadOnlyList<EntitlementKey> Keys = [];
-#endif
+    [
+        new EntitlementKey("ent-2026-12", EntitlementAlgorithm.Es256, Convert.FromBase64String(Ent202612Spki)),
+        new EntitlementKey("ent-spare-a", EntitlementAlgorithm.Es256, Convert.FromBase64String(EntSpareASpki)),
+        new EntitlementKey("ent-spare-b", EntitlementAlgorithm.Es256, Convert.FromBase64String(EntSpareBSpki)),
+    ];
 
     /// <summary>Kids revoked by an agent update (ordinal).</summary>
     public static readonly IReadOnlyList<string> RevokedKids = [];
