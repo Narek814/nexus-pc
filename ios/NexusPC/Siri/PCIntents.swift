@@ -25,6 +25,8 @@ struct PCStatusIntent: AppIntent {
 struct WakePCIntent: AppIntent {
     static var title: LocalizedStringResource = "Turn On PC"
     static var description = IntentDescription("Sends a Wake-on-LAN signal to your PC. Works on the same network as the PC.")
+    // Wake-on-LAN removed from the product (WAKE-HIDE-2): hidden from Shortcuts.
+    static var isDiscoverable: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let pc = PairingStore.load().first else {
@@ -234,11 +236,6 @@ struct NexusShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Run Profile",
             systemImageName: "gamecontroller.fill")
-        AppShortcut(
-            intent: WakePCIntent(),
-            phrases: ["Turn on my PC with \(.applicationName)", "Wake my PC with \(.applicationName)"],
-            shortTitle: "Turn On PC",
-            systemImageName: "power.circle")
         AppShortcut(
             intent: LockPCIntent(),
             phrases: ["Lock my PC with \(.applicationName)", "Lock PC in \(.applicationName)"],
