@@ -11,7 +11,7 @@ import { BUCKETS, clientIp, hit, ipKey } from "../_shared/ratelimit.ts";
 
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   return endpoint("pc-login-poll", async (req) => {
-    const { db, cfg, now } = await ready(deps);
+    const { db, cfg, now } = await ready(deps, "pc-login-poll");
     const b = await readJsonObject(req, {
       pcId: "string", deviceCode: "string", nonce: "string", ts: "int", sig: "string",
     });

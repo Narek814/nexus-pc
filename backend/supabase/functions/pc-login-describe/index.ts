@@ -19,7 +19,7 @@ export function rfc3339(v: unknown): string {
 
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   return endpoint("pc-login-describe", async (req) => {
-    const { db, cfg } = await ready(deps);
+    const { db, cfg } = await ready(deps, "pc-login-describe");
     const jwt = bearerJwt(req);
     const b = await readJsonObject(req, { userCode: "string" });
     await hit(db, BUCKETS.ipApprove, await ipKey(cfg.codePepper, clientIp(req)));

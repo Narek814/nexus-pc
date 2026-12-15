@@ -17,7 +17,7 @@ export function nameOk(name: string): boolean {
 
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   return endpoint("pc-login-start", async (req) => {
-    const { db, cfg } = await ready(deps);
+    const { db, cfg } = await ready(deps, "pc-login-start");
     const b = await readJsonObject(req, {
       pcId: "string", spki: "string", name: "string", nonce: "string", ts: "int", sig: "string",
     });

@@ -21,7 +21,7 @@
 // 404 from the admin delete counts as already deleted).
 // Logs: only fn/status/ms (no JWT, email, user id).
 
-import { ready, type Deps, type EnvGet, dbFromEnv, configOnce } from "../_shared/db.ts";
+import { ready, type Deps, type EnvGet, dbFromEnv, dbMissingEnv, configOnce } from "../_shared/db.ts";
 import { b64uEncode } from "../_shared/entitlement.ts";
 import { hmac } from "../_shared/codes.ts";
 import { endpoint, HttpError, jsonResponse, readJsonObject } from "../_shared/http.ts";
@@ -217,7 +217,7 @@ async function deleteWithRetry(auth: AuthApi, id: string, sleep: (ms: number) =>
 
 export function createHandler(deps: DeleteDeps): (req: Request) => Promise<Response> {
   return endpoint("delete-account", async (req) => {
-    const { db, cfg, now } = await ready(deps);
+    const { db, cfg, now } = await ready(deps, "delete-account");
     if (!deps.auth) throw new Error("not configured");
     const jwt = bearerJwt(req);
     const code = await readBody(req);
@@ -294,6 +294,6 @@ const D = (globalThis as { Deno?: DenoLike }).Deno;
 if (D) {
   const env = (n: string) => D.env.get(n);
   let siwa: Promise<SiwaKey | null> | null = null;
-  D.serve(createHandler({ db: dbFromEnv(env), config: configOnce(env), auth: authFromEnv(env),
+  D.serve(createHandler({ db: dbFromEnv(env), dbMissing: dbMissingEnv(env), config: configOnce(env), auth: authFromEnv(env),
     siwaKey: () => (siwa ??= siwaKeyFromEnv(env)) }));
 }
