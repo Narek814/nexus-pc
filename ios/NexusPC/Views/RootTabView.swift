@@ -404,8 +404,7 @@ struct SectionGate<Content: View>: View {
             placeholder {
                 OfflineCard(
                     isRetrying: controller.state == .connecting,
-                    onRetry: { Task { await controller.refresh() } },
-                    onWake: controller.canWake ? { Task { await controller.wake() } } : nil)
+                    onRetry: { Task { await controller.refresh() } })
             }
         case let .permission(name):
             placeholder {

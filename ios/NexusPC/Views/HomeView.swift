@@ -100,12 +100,6 @@ struct HomeView: View {
                     }
                 } else if case let .offline(reason) = controller.state {
                     Text(verbatim: reason).font(.footnote).foregroundStyle(Theme.textMuted)
-                    if controller.canWake {
-                        NeonButton(title: "offline.wake", systemImage: "power.circle") {
-                            Task { await controller.wake() }
-                        }
-                        .padding(.top, Theme.Space.xs)
-                    }
                 }
             }
         }
