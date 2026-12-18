@@ -1,0 +1,115 @@
+{
+ "id": "w02-i3-gpu",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Check your",
+    "ru": "Температура"
+   },
+   "l2": {
+    "en": "GPU temperature",
+    "ru": "видеокарты"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   }
+  },
+  {
+   "type": "step",
+   "d": 6,
+   "screen": "home",
+   "l1": {
+    "en": "PC →",
+    "ru": "ПК →"
+   },
+   "l2": {
+    "en": "PC Monitor",
+    "ru": "Мониторинг"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@PC|1.6",
+      "ru": "@ПК|1.6"
+     },
+     "tap": [
+      279,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "pc",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@Monitor|3.6",
+      "ru": "@Мониторинг|3.6"
+     },
+     "tap": [
+      240,
+      336
+     ],
+     "card": [
+      30,
+      280,
+      532,
+      112
+     ],
+     "go": "monitor"
+    }
+   ],
+   "say": {
+    "en": "Open the PC tab, then PC Monitor.",
+    "ru": "Открой вкладку ПК, затем Мониторинг."
+   },
+   "tag": {
+    "en": "GPU",
+    "ru": "ВИДЕОКАРТА"
+   },
+   "n": "2"
+  },
+  {
+   "type": "monitor",
+   "d": 7,
+   "l1": {
+    "en": "GPU temp",
+    "ru": "Температура"
+   },
+   "l2": {
+    "en": "and load",
+    "ru": "и загрузка"
+   },
+   "say": {
+    "en": "GPU temperature and load, right on your screen.",
+    "ru": "Температура и загрузка видеокарты — прямо на экране."
+   },
+   "tag": {
+    "en": "GPU",
+    "ru": "ВИДЕОКАРТА"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

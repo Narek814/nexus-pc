@@ -1,0 +1,137 @@
+{
+ "id": "w02-i6-photo",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Send a photo",
+    "ru": "Фото с айфона"
+   },
+   "l2": {
+    "en": "to your PC",
+    "ru": "на ПК"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   }
+  },
+  {
+   "type": "step",
+   "d": 7,
+   "screen": "home",
+   "l1": {
+    "en": "PC →",
+    "ru": "ПК →"
+   },
+   "l2": {
+    "en": "Files",
+    "ru": "Файлы"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@PC|1.4",
+      "ru": "@ПК|1.4"
+     },
+     "tap": [
+      279,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "pc",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@Files|3.0",
+      "ru": "@Файлы|3.0"
+     },
+     "tap": [
+      240,
+      609
+     ],
+     "card": [
+      30,
+      552,
+      532,
+      114
+     ],
+     "go": "files"
+    },
+    {
+     "at": {
+      "en": "@Photos|4.8",
+      "ru": "@Фото|4.8"
+     },
+     "tap": [
+      172,
+      314
+     ],
+     "card": [
+      38,
+      272,
+      524,
+      86
+     ]
+    }
+   ],
+   "say": {
+    "en": "Open PC, then Files, then Photos and Videos.",
+    "ru": "Открой ПК, затем Файлы, затем Фото и видео."
+   },
+   "tag": {
+    "en": "PHOTOS",
+    "ru": "ФОТО"
+   },
+   "n": "2"
+  },
+  {
+   "type": "files",
+   "d": 8,
+   "own": false,
+   "pick": true,
+   "flyAt": {
+    "en": "@lands|2.6",
+    "ru": "@сразу|2.6"
+   },
+   "l1": {
+    "en": "Pick a photo —",
+    "ru": "Выбери фото —"
+   },
+   "l2": {
+    "en": "it's on your PC",
+    "ru": "оно уже на ПК"
+   },
+   "say": {
+    "en": "Pick a photo — it lands on your PC, in the Downloads folder.",
+    "ru": "Выбери фото — оно сразу появится на компьютере, в папке Загрузки."
+   },
+   "tag": {
+    "en": "PHOTOS",
+    "ru": "ФОТО"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

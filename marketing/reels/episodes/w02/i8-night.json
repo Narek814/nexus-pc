@@ -1,0 +1,174 @@
+{
+ "id": "w02-i8-night",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Your PC sleeps",
+    "ru": "ПК засыпает"
+   },
+   "l2": {
+    "en": "on its own",
+    "ru": "сам по ночам"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   },
+   "pro": true
+  },
+  {
+   "type": "step",
+   "d": 8,
+   "screen": "home",
+   "l1": {
+    "en": "Automations",
+    "ru": "Автоматизации"
+   },
+   "l2": {
+    "en": "+ → Night",
+    "ru": "+ → Ночь"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@Automations|1.4",
+      "ru": "@Автоматизации|1.4"
+     },
+     "tap": [
+      388,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "autos",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@plus|3.4",
+      "ru": "@плюс|3.4"
+     },
+     "tap": [
+      534,
+      122
+     ],
+     "card": [
+      190,
+      80,
+      390,
+      84
+     ],
+     "go": "autos_menu",
+     "kind": "fade"
+    },
+    {
+     "at": {
+      "en": "@Night|5.4",
+      "ru": "@Ночь|5.4"
+     },
+     "tap": [
+      310,
+      218
+     ],
+     "card": [
+      193,
+      186,
+      377,
+      64
+     ],
+     "go": "auto_night",
+     "kind": "up"
+    }
+   ],
+   "say": {
+    "en": "Open Automations, tap plus, and choose the Night template.",
+    "ru": "Открой Автоматизации, нажми плюс и выбери шаблон Ночь."
+   },
+   "pro": true,
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "n": "2"
+  },
+  {
+   "type": "night",
+   "d": 11,
+   "tapAt": {
+    "en": "@Save|1.0",
+    "ru": "@Сохрани|1.0"
+   },
+   "lightsAt": {
+    "en": "@lights|3.0",
+    "ru": "@подсветку|3.0"
+   },
+   "sleepAt": {
+    "en": "@asleep|4.8",
+    "ru": "@засыпает|4.8"
+   },
+   "l1": {
+    "en": "Save —",
+    "ru": "Сохрани —"
+   },
+   "l2": {
+    "en": "the PC does the rest",
+    "ru": "ПК всё сделает"
+   },
+   "acts": [
+    {
+     "at": {
+      "en": "@Save|1.0",
+      "ru": "@Сохрани|1.0"
+     },
+     "tap": {
+      "en": [
+       514,
+       145
+      ],
+      "ru": [
+       487,
+       145
+      ]
+     },
+     "card": [
+      16,
+      96,
+      560,
+      96
+     ],
+     "send": true
+    }
+   ],
+   "say": {
+    "en": "Save it — now your PC turns off the lights and falls asleep, even without your phone.",
+    "ru": "Сохрани — теперь компьютер сам гасит подсветку и засыпает, даже без телефона."
+   },
+   "pro": true,
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

@@ -45,6 +45,28 @@ for (const lang of langs) {
     });
   }
 
+  // times written as "@word|fallback" (or "@word+0.4|2", "@word#2|3") land on that word of the scene's phrase:
+  // beats from the scene start = phrase offset 0.15 s + the word's start in the take + 0.2 beat (default offset)
+  const split = fs.existsSync(splitPath) ? JSON.parse(fs.readFileSync(splitPath, 'utf8')) : null;
+  const norm = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const onWord = (v, i) => {
+    const m = /^@([^|+#]+)(?:#(\d+))?(?:\+([\d.]+))?\|([\d.]+)$/u.exec(v);
+    if (!m) throw new Error(`bad time ${v}`);
+    const k = speaking.indexOf(i), words = split && k >= 0 ? split[k].words : null;
+    if (!words) return +m[4];
+    const hits = words.filter((w) => norm(w[0]).startsWith(norm(m[1])));
+    const w = hits[(+m[2] || 1) - 1];
+    if (!w) throw new Error(`${file} scene ${i + 1}: no word "${m[1]}" in "${split[k].text}"`);
+    return +((0.15 + w[1]) / PERIOD + (m[3] != null ? +m[3] : 0.2)).toFixed(2);
+  };
+  const resolve = (v, i) => {
+    if (typeof v === 'string' && v.startsWith('@')) return onWord(v, i);
+    if (Array.isArray(v)) return v.map((x) => resolve(x, i));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x, i)]));
+    return v;
+  };
+  spec.scenes = spec.scenes.map((s, i) => resolve(s, i));
+
   const starts = []; let acc = 0;
   spec.scenes.forEach((s) => { starts.push(acc); acc += s.d; });
   const duration = acc * PERIOD;

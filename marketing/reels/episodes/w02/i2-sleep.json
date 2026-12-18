@@ -1,0 +1,128 @@
+{
+ "id": "w02-i2-sleep",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Put your PC",
+    "ru": "Усыпить ПК"
+   },
+   "l2": {
+    "en": "to sleep",
+    "ru": "с телефона"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   }
+  },
+  {
+   "type": "step",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "Tap",
+    "ru": "Нажми"
+   },
+   "l2": {
+    "en": "Sleep",
+    "ru": "Сон"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@Sleep|2.2",
+      "ru": "@Сон|2.2"
+     },
+     "tap": [
+      160,
+      633
+     ],
+     "card": [
+      30,
+      575,
+      260,
+      118
+     ],
+     "tw": 520,
+     "go": "home_sleep",
+     "kind": "up"
+    }
+   ],
+   "say": {
+    "en": "On the home screen, tap Sleep.",
+    "ru": "На главной нажми Сон."
+   },
+   "tag": {
+    "en": "SLEEP",
+    "ru": "СОН"
+   },
+   "n": "2"
+  },
+  {
+   "type": "sleep",
+   "d": 7,
+   "screen": "home_sleep",
+   "own": false,
+   "tapAt": {
+    "en": "@Confirm+0.6|1.6",
+    "ru": "@Подтверди+0.6|1.6"
+   },
+   "l1": {
+    "en": "Confirm",
+    "ru": "Подтверди"
+   },
+   "l2": {
+    "en": "Sleep",
+    "ru": "Сон"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@Confirm+0.6|1.6",
+      "ru": "@Подтверди+0.6|1.6"
+     },
+     "tap": [
+      430,
+      1089
+     ],
+     "card": [
+      12,
+      1046,
+      568,
+      86
+     ],
+     "tw": 880,
+     "go": "home",
+     "kind": "fade",
+     "send": true
+    }
+   ],
+   "say": {
+    "en": "Confirm — and your PC falls asleep.",
+    "ru": "Подтверди — компьютер уснёт."
+   },
+   "tag": {
+    "en": "SLEEP",
+    "ru": "СОН"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

@@ -1,0 +1,129 @@
+{
+ "id": "w02-i1-timer",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Shut down your PC",
+    "ru": "Выключить ПК"
+   },
+   "l2": {
+    "en": "on a timer",
+    "ru": "по таймеру"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   }
+  },
+  {
+   "type": "step",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "Tap",
+    "ru": "Нажми"
+   },
+   "l2": {
+    "en": "Shut Down",
+    "ru": "Выключить"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@Shut|2.2",
+      "ru": "@Выключить|2.2"
+     },
+     "tap": [
+      160,
+      496
+     ],
+     "card": [
+      30,
+      437,
+      260,
+      118
+     ],
+     "tw": 520,
+     "go": "home_shut",
+     "kind": "up"
+    }
+   ],
+   "say": {
+    "en": "On the home screen, tap Shut Down.",
+    "ru": "На главной нажми Выключить."
+   },
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "n": "2"
+  },
+  {
+   "type": "power",
+   "d": 8,
+   "timer": 30,
+   "screen": "home_shut",
+   "own": false,
+   "tapAt": {
+    "en": "@in|2.0",
+    "ru": "@через|2.0"
+   },
+   "l1": {
+    "en": "Choose",
+    "ru": "Выбери"
+   },
+   "l2": {
+    "en": "In 30 Minutes",
+    "ru": "Через 30 минут"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@in|2.0",
+      "ru": "@через|2.0"
+     },
+     "tap": [
+      430,
+      1089
+     ],
+     "card": [
+      12,
+      1046,
+      568,
+      86
+     ],
+     "tw": 880,
+     "go": "home",
+     "kind": "fade",
+     "send": true
+    }
+   ],
+   "say": {
+    "en": "Pick in thirty minutes — and the PC shuts down on its own.",
+    "ru": "Выбери через тридцать минут — компьютер выключится сам."
+   },
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

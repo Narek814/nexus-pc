@@ -43,7 +43,8 @@ if mode == 'split':
         seg = x[s0:s1].copy(); f = int(0.006 * sr)
         seg[:f] *= np.linspace(0, 1, f); seg[-4 * f:] *= np.linspace(1, 0, 4 * f)
         sf.write(vo / f'phrase_{k + 1}.wav', seg, sr, subtype='PCM_24')
-        out.append({'phrase': k + 1, 'src': [round(s0 / sr, 3), round(s1 / sr, 3)], 'dur': round(len(seg) / sr, 3), 'text': tl['say'][k]['text']})
+        out.append({'phrase': k + 1, 'src': [round(s0 / sr, 3), round(s1 / sr, 3)], 'dur': round(len(seg) / sr, 3), 'text': tl['say'][k]['text'],
+                    'words': [[w['text'], round(w['start'] - s0 / sr, 3), round(w['end'] - s0 / sr, 3)] for w in g]})
         print(f"P{k + 1} {len(seg) / sr:5.2f}s  {tl['say'][k]['text']}")
     (d / 'audio' / 'vo_split.json').write_text(json.dumps(out, indent=1, ensure_ascii=False))
 

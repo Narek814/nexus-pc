@@ -7,7 +7,13 @@
 //   monitor  CPU/GPU/RAM/temperature live     touchpad  phone as mouse     keyboard  typing (opts: msg)
 //   files  photo flies to the PC              rgb  lighting, Pro           auto  schedule → lock → sleep, Pro (opts: clock)
 //   title  headline only (hook)               oldway  "the old way" steps, struck out (opts: steps[])
+//   install  how-to opener: topic headline + "1 · Install Nexus PC" with the app icon; the phone comes in after it
+//   step  a how-to step: n, caption l1/l2 (hi2: line 2 in cyan), taps on the phone (acts)
+//   night  Night template saved: lights off, pause, sleep, Pro
 //   end  end card
+// Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
+// a tap on the phone, the tapped area enlarged on a card, and the screen it opens. own:false drops a type's own
+// card and tap (its PC reaction stays, timed by tapAt). Screens: assets/screens/ (EN) and screens/ru/ (RU).
 import * as M from './motion.js';
 
 const { W, E, prog, lerp, clamp, springU, SPRING, font, layout, glyph, text, rrect, bump, mix, TAU, noise1 } = M;
@@ -18,10 +24,12 @@ const STR = {
   en: {
     store: 'Download on the App Store', bio: 'Link in bio', foot1: 'For Windows PCs', foot2: 'Works on your home network',
     shutIn: 'Shutting down in', sleepIn: 'Sleep in', locked: 'Locked', folder: 'Downloads\\Nexus PC', msg: 'Hello from my phone',
+    install1: 'Install Nexus PC', install2: 'on your iPhone and PC', lightsOff: 'Lighting off',
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
     shutIn: 'Выключение через', sleepIn: 'Сон через', locked: 'Заблокировано', folder: 'Загрузки\\Nexus PC', msg: 'Привет с телефона',
+    install1: 'Установи Nexus PC', install2: 'на iPhone и ПК', lightsOff: 'Подсветка выкл.',
   },
 };
 
@@ -45,27 +53,48 @@ const X0 = 72;
 // ------------------------------------------------------------------ scene behaviours
 // Every time in a behaviour is in local beats (l = u - scene start). d = scene length.
 function behaviour(s, S) {
+  const b = typeBehaviour(s, S);
+  if (s.own === false) { b.cards = []; b.taps = []; b.hits = (b.hits || []).filter((h) => !/^(card|tap)/.test(h[1])); }
+  const a = actsOf(s);
+  return { ...b, cards: [...(b.cards || []), ...a.cards], taps: [...(b.taps || []), ...a.taps], hits: [...(b.hits || []), ...a.hits], go: a.go };
+}
+// acts: taps on the phone (navigation unless send), the tapped area on a card, the screen that opens
+function actsOf(s) {
+  const r = { taps: [], cards: [], go: [], hits: [] };
+  (s.acts || []).forEach((a, k) => {
+    const at = a.at, lead = a.lead ?? 0.6;
+    if (a.tap) { r.taps.push({ at, x: a.tap[0], y: a.tap[1], send: !!a.send }); r.hits.push([at, `tap ${k + 1}`, 'click']); }
+    if (a.card) {
+      r.cards.push({ at: at - lead, out: at + (a.hold ?? 0.5), rect: a.card, tx: a.tx ?? 40, ty: a.ty ?? 860, tw: a.tw ?? 640, press: a.tap ? at : null, tap: a.tap, still: a.still });
+      r.hits.push([at - lead, `card ${k + 1}`, 'pop', { pitch: 'E5', gain: 0.55 }]);
+    }
+    if (a.go) r.go.push({ at: at + 0.15, to: a.go, kind: a.kind || 'push' });
+  });
+  return r;
+}
+function typeBehaviour(s, S) {
   const d = s.d;
   const none = { screen: s.screen, cards: [], taps: [], pulses: [], hits: [] };
   switch (s.type) {
     case 'power':
     case 'sleep': {
       const sleep = s.type === 'sleep';
-      const act = s.timer ? d - 3.2 : 3.15;               // the moment the PC goes dark
-      const tapAt = s.timer ? 2.6 : 3.0;
-      const rect = sleep ? [30, 575, 260, 118] : [30, 437, 260, 118];
-      const tap = sleep ? [160, 633] : [160, 496];
+      const tapAt = s.tapAt ?? (s.timer ? 2.6 : 3.0);
+      const act = s.timer ? d - 3.2 : tapAt + 0.15;       // the moment the PC goes dark
+      const rect = s.rect || (sleep ? [30, 575, 260, 118] : [30, 437, 260, 118]);
+      const tap = s.tap || (sleep ? [160, 633] : [160, 496]);
+      const cardAt = s.cardAt ?? 1.2;
       const hits = [
-        [1.2, `card: ${s.type}`, 'pop', { pitch: 'E5', gain: 0.8 }],
+        [cardAt, `card: ${s.type}`, 'pop', { pitch: 'E5', gain: 0.8 }],
         [tapAt, `tap ${s.type}`, 'click'],
         [act, sleep ? 'PC sleeps' : 'PC powers off', 'thud', sleep ? { pitch: 110, to: 45, gain: 0.6 } : { pitch: 140, to: 50, gain: 0.8 }],
         [d + 0.2, 'PC wakes', 'blip', { pitch: 'A5', gain: 0.5 }],
       ];
       if (s.timer) for (let k = 0; k < 4; k++) hits.push([tapAt + 0.6 + k * ((act - tapAt - 0.9) / 4), 'timer tick', 'tick', { gain: 0.5 }]);
       return {
-        screen: 'home', hits,
-        cards: [{ at: 1.2, out: d - 1.0, still: 'home', rect, tx: 48, ty: 1040, tw: 520, press: tapAt }],
-        taps: [{ at: tapAt, x: tap[0], y: tap[1] }],
+        screen: s.screen || 'home', hits,
+        cards: [{ at: cardAt, out: d - 1.0, still: s.still || 'home', rect, tx: 48, ty: 1040, tw: 520, press: tapAt }],
+        taps: [{ at: tapAt, x: tap[0], y: tap[1], send: true }],
         pulses: [],
         offAt: sleep ? null : act, hiAt: tapAt,
         state: (l) => {
@@ -91,7 +120,7 @@ function behaviour(s, S) {
     case 'monitor': {
       const v = s.values || { cpu: 5, gpu: 0, ram: 44, temp: 45 };
       return {
-        screen: 'monitor', taps: [], pulses: [0.4],
+        screen: s.screen || 'monitor', taps: [], pulses: [0.4],
         cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
         hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }]],
         monitor: (ctx, l) => {
@@ -129,7 +158,7 @@ function behaviour(s, S) {
         return [0.5 + 0.32 * Math.sin(k * TAU * 0.9 + 0.4) + 0.05 * noise1(l * 2, 4), 0.45 + 0.28 * Math.sin(k * TAU * 1.4) + 0.05 * noise1(l * 2, 9)];
       };
       return {
-        screen: 'touchpad', cards: [], taps: [], pulses: [t1, t2],
+        screen: s.screen || 'touchpad', cards: [], taps: [], pulses: [t1, t2],
         hits: [[t1, 'touch', 'tick'], [t2, 'touch', 'tick']],
         monitor: (ctx, l) => {
           if (l < -0.2 || l > d + 0.2) return;
@@ -160,7 +189,7 @@ function behaviour(s, S) {
       const msg = s.msg || S.msg;
       const w0 = 0.25, ty0 = 0.7, ty1 = Math.min(d - 0.6, 2.5);
       return {
-        screen: 'keyboard', cards: [], taps: [], pulses: [ty0, ty0 + 0.8],
+        screen: s.screen || 'keyboard', cards: [], taps: [], pulses: [ty0, ty0 + 0.8],
         hits: [[w0, 'window on PC', 'pop', { pitch: 'D5', gain: 0.6 }], [ty0, 'typing', 'type', { len: (ty1 - ty0) * 0.5, gain: 0.9 }]],
         monitor: (ctx, l) => {
           const wk = springU(l, w0, SPRING.snappy) * (1 - ease(l, d - 0.4, d));
@@ -187,12 +216,23 @@ function behaviour(s, S) {
       };
     }
     case 'files': {
-      const cardAt = 0.8, tapAt = 2.0, fly0 = 2.2, fly1 = Math.min(3.6, d - 1.6);
+      const cardAt = 0.8, tapAt = s.tapAt ?? 2.0, fly0 = s.flyAt ?? tapAt + 0.2, fly1 = Math.min(fly0 + 1.4, d - 1.6);
+      const pickAt = fly0 - 1.1;
       return {
-        screen: 'files', pulses: [],
+        screen: s.screen || 'files', pulses: s.pick ? [fly0] : [],
         cards: [{ at: cardAt, out: d - 1.0, still: 'files', rect: [38, 272, 524, 86], tx: 50, ty: 1060, tw: 720, press: tapAt }],
         taps: [{ at: tapAt, x: 172, y: 314 }],
-        hits: [[cardAt, 'card: Photos', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap Photos', 'click'],
+        // the picked photo shows on the phone, then leaves for the PC (a generic picture, never a user file)
+        phone: s.pick ? (ctx, l) => {
+          const k = springU(l, pickAt, SPRING.bouncy) * (1 - ease(l, fly0 - 0.1, fly0 + 0.25));
+          if (k <= 0.01) return;
+          withAlpha(ctx, clamp(k), () => {
+            const w = 330 * clamp(k, 0, 1.1), h = 240 * clamp(k, 0, 1.1);
+            ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 30; photo(ctx, 296 - w / 2, 660 - h / 2, w, h); ctx.restore();
+            ctx.strokeStyle = C.cyan; ctx.lineWidth = 5; rrect(ctx, 296 - w / 2 - 6, 660 - h / 2 - 6, w + 12, h + 12, 22); ctx.stroke();
+          });
+        } : null,
+        hits: [[cardAt, 'card: Photos', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap Photos', 'click'], ...(s.pick ? [[pickAt, 'photo picked', 'tick']] : []),
           [fly0 + 0.6, 'photo travels', 'whoosh', { len: 0.6, from: 900, to: 3000, gain: 0.6 }], [fly1, 'photo lands on PC', 'bell', { pitch: 'E6', gain: 0.6 }]],
         monitor: (ctx, l) => {
           const pk = springU(l, fly1, SPRING.bouncy) * (1 - ease(l, d - 0.4, d));
@@ -215,11 +255,11 @@ function behaviour(s, S) {
       };
     }
     case 'rgb': {
-      const cardAt = 0.6, tapAt = 1.8;
+      const tapAt = s.tapAt ?? 1.8, cardAt = s.cardAt ?? tapAt - 1.2;
       return {
-        screen: 'rgb', pulses: [], factViolet: tapAt,
+        screen: s.screen || 'rgb', pulses: [], factViolet: tapAt,
         cards: [{ at: cardAt, out: d - 1.0, still: 'rgb', rect: [50, 642, 492, 104], tx: 50, ty: 1080, tw: 640, press: tapAt }],
-        taps: [{ at: tapAt, x: 296, y: 694 }],
+        taps: [{ at: tapAt, x: 296, y: 694, send: true }],
         hits: [[cardAt, 'card: Apply', 'pop', { pitch: 'G5', gain: 0.8 }], [tapAt, 'tap Apply', 'click'], [tapAt + 0.15, 'lights on', 'blip', { pitch: 'B5', gain: 0.6 }]],
         state: (l) => ({ violet: ease(l, tapAt + 0.1, tapAt + 1.0, E.inOutCubic) }),
         backGlow: (l) => ease(l, tapAt + 0.1, tapAt + 1.0, E.inOutCubic) * (1 - ease(l, d + 2, d + 6)),
@@ -248,6 +288,53 @@ function behaviour(s, S) {
         },
       };
     }
+    case 'night': {
+      // the Night template: at 23:30 the lighting goes off, after a pause the PC sleeps; the phone is off by then
+      // lightsAt / sleepAt may be pinned to the voice ("@lights|3", "@asleep|4.5")
+      const saveAt = s.tapAt ?? 1.0, phoneOff = saveAt + 0.9, clockAt = saveAt + 0.5, lightsAt = s.lightsAt ?? clockAt + 1.0;
+      const sleepAt = s.sleepAt ?? Math.min(lightsAt + 1.8, d - 1.4), clock2 = Math.max(lightsAt + 0.6, sleepAt - 0.7);
+      return {
+        screen: s.screen || 'auto_night', taps: [], cards: [], pulses: [saveAt],
+        hits: [[clockAt, '23:30 on PC', 'tick'], [phoneOff, 'phone screen off', 'click', { gain: 0.6 }],
+          [lightsAt, 'lighting off', 'blip', { pitch: 'E5', gain: 0.5 }], [clock2, 'clock 00:00', 'tick', { gain: 0.6 }],
+          [sleepAt, 'PC sleeps', 'thud', { pitch: 110, to: 45, gain: 0.5 }]],
+        state: (l) => ({
+          unlit: ease(l, lightsAt, lightsAt + 0.6, E.inOutCubic) * (1 - ease(l, d - 0.2, d + 0.8)),
+          sleep: ease(l, sleepAt, sleepAt + 1.2, E.inOutCubic) * (1 - ease(l, d - 0.2, d + 0.8)),
+        }),
+        phoneDark: (l) => ease(l, phoneOff, phoneOff + 0.35, E.inCubic) * (1 - ease(l, d - 0.1, d + 0.6)),
+        monitor: (ctx, l) => {
+          const ck = ease(l, clockAt, clockAt + 0.5) * (1 - ease(l, d - 0.4, d));
+          if (ck <= 0) return;
+          withAlpha(ctx, ck, () => {
+            ctx.fillStyle = 'rgba(6,6,12,0.62)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+            const sw = ease(l, clock2 - 0.2, clock2 + 0.2);
+            const cy = SCR.y + 132;
+            withAlpha(ctx, 1 - sw, () => text(ctx, '23:30', SCR.x + SCR.w / 2, cy - sw * 30, font(78, 900, DISPLAY), C.white, 'center'));
+            withAlpha(ctx, sw, () => text(ctx, '00:00', SCR.x + SCR.w / 2, cy + (1 - sw) * 30, font(78, 900, DISPLAY), C.white, 'center'));
+            const lk = ease(l, lightsAt, lightsAt + 0.4);
+            if (lk > 0) withAlpha(ctx, lk, () => text(ctx, S.lightsOff, SCR.x + SCR.w / 2, SCR.y + 196, font(22, 700, UI), '#c9ccd8', 'center', 1));
+          });
+        },
+      };
+    }
+    case 'install': {
+      const ringAt = 0.35, popAt = 1.5, sendAt = 1.75, landAt = 2.7;
+      return {
+        ...none, screen: s.screen || 'home', install: { ringAt, popAt, sendAt, landAt }, trayAt: landAt,
+        hits: [[ringAt, 'download', 'tick', { gain: 0.5 }], [popAt, 'installed', 'pop', { pitch: 'E5', gain: 0.8 }],
+          [sendAt, 'to the PC', 'whoosh', { len: 0.5, from: 800, to: 2800, gain: 0.5 }], [landAt, 'Nexus PC on the PC', 'bell', { pitch: 'A5', gain: 0.5 }]],
+        world: (ctx, l) => {
+          const k = prog(l, sendAt, landAt);
+          if (k <= 0 || k >= 1) return;
+          const e = E.inOutSine(k), a = [X0 + 125, 1055], c = [1010, 860], b = [800, 330];
+          const x = (1 - e) ** 2 * a[0] + 2 * (1 - e) * e * c[0] + e * e * b[0], y = (1 - e) ** 2 * a[1] + 2 * (1 - e) * e * c[1] + e * e * b[1];
+          glow(ctx, x, y, 40, rgba(C.cyan, 0.9), 1 - k * 0.4);
+          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 6, 0, TAU); ctx.fill();
+        },
+      };
+    }
+    case 'step': return { ...none, screen: s.screen };
     case 'oldway': {
       const n = (s.steps || []).length;
       const hits = [];
@@ -332,9 +419,27 @@ export function reel(SPEC) {
   const sceneAt = (u) => { for (let i = SC.length - 2; i >= 0; i--) if (u >= SC[i]) return i; return 0; };
   const each = (fn) => B.forEach((b, i) => fn(b, i, SC[i], SPEC.scenes[i]));
 
-  // screens: a scene without its own screen keeps the one before it
-  const SCREEN = []; let last = 'home';
-  SPEC.scenes.forEach((s, i) => { last = s.type === 'end' ? 'home' : (B[i].screen || last); SCREEN.push(last); });
+  // screens: a scene without its own screen keeps the one before it; acts move to a screen after a tap.
+  // MOVES = [{t0, dur, from, to, kind}] in beats: push (slide), tab (cut), fade, up (sheet rises)
+  const DUR = { push: 0.7, tab: 0.12, fade: 0.4, up: 0.45 };
+  const FIRST = B[0].screen || 'home';
+  const MOVES = [];
+  {
+    const ev = [];
+    SPEC.scenes.forEach((s, i) => {
+      const want = s.type === 'end' ? 'home' : B[i].screen;
+      if (i > 0 && want) ev.push({ t0: SC[i] - (DUR[s.enter] ?? 0.7), to: want, kind: s.enter || 'push' });
+      (B[i].go || []).forEach((g) => ev.push({ t0: SC[i] + g.at, to: g.to, kind: g.kind }));
+    });
+    ev.sort((a, b) => a.t0 - b.t0);
+    let cur = FIRST;
+    ev.forEach((e) => { if (e.to !== cur) { MOVES.push({ ...e, from: cur, dur: DUR[e.kind] ?? 0.7 }); cur = e.to; } });
+  }
+  const screenAt = (u) => { let s = FIRST; for (const m of MOVES) if (u >= m.t0 + m.dur * 0.5) s = m.to; return s; };
+  B.forEach((b, i) => (b.cards || []).forEach((c) => { if (!c.still) c.still = screenAt(SC[i] + (c.press ?? c.at) - 0.05); }));
+  // a how-to opens without the phone: it comes in with the first step
+  const PHONE_IN = SPEC.scenes[0].type === 'install' ? SC[1] - 0.55 : null;
+  const TRAY = B.reduce((t, b, i) => (b.trayAt != null ? Math.min(t, SC[i] + b.trayAt) : t), Infinity);
 
   // ---------------- sounds
   const HITS = [[0, 'open: headline', 'whoosh', { len: 0.35, from: 500, to: 2600, gain: 0.7 }]];
@@ -350,15 +455,15 @@ export function reel(SPEC) {
 
   // ---------------- PC state
   function pcState(u) {
-    let off = 0, sleep = 0, violet = 0;
+    let off = 0, sleep = 0, violet = 0, unlit = 0;
     each((b, i, b0) => {
       if (!b.state) return;
       const r = b.state(u - b0);
-      off = Math.max(off, r.off || 0); sleep = Math.max(sleep, r.sleep || 0); violet = Math.max(violet, r.violet || 0);
+      off = Math.max(off, r.off || 0); sleep = Math.max(sleep, r.sleep || 0); violet = Math.max(violet, r.violet || 0); unlit = Math.max(unlit, r.unlit || 0);
     });
-    if (END >= 0) sleep *= 1 - ease(u, T_END - 0.2, T_END + 0.8);
+    if (END >= 0) { sleep *= 1 - ease(u, T_END - 0.2, T_END + 0.8); unlit *= 1 - ease(u, T_END - 0.2, T_END + 0.8); }
     const accent = mix(C.cyan, C.violet, violet);
-    return { off, sleep, violet, accent, dark: Math.max(off, sleep * 0.85) };
+    return { off, sleep, violet, unlit, accent, dark: Math.max(off, sleep * 0.85) };
   }
   function fanAngle(u) {
     const speed = (x) => { const s = pcState(x); return 0.25 + 2.6 * (1 - Math.max(s.off, s.sleep * 0.9)); };
@@ -384,7 +489,7 @@ export function reel(SPEC) {
   }
 
   // ---------------- PC
-  function wallpaper(ctx, s, st) {
+  function wallpaper(ctx, s, st, u) {
     ctx.fillStyle = '#121327'; ctx.fillRect(s.x, s.y, s.w, s.h);
     ctx.save(); ctx.beginPath(); ctx.rect(s.x, s.y, s.w, s.h); ctx.clip();
     ctx.lineWidth = 34; ctx.lineCap = 'butt';
@@ -393,15 +498,22 @@ export function reel(SPEC) {
     ctx.restore();
     ctx.fillStyle = '#0b0c16'; ctx.fillRect(s.x, s.y + s.h - 20, s.w, 20);
     [0, 1, 2, 3].forEach((i) => { ctx.fillStyle = i === 0 ? C.cyan : '#6b6f80'; ctx.fillRect(s.x + s.w / 2 - 42 + i * 26, s.y + s.h - 15, 11, 10); });
+    const tk = springU(u, TRAY, SPRING.bouncy);           // Nexus PC in the tray once installed
+    if (tk > 0.01) {
+      const x = s.x + s.w - 44, y = s.y + s.h - 17, z = 14 * clamp(tk, 0, 1.3);
+      rrect(ctx, x + 7 - z / 2, y + 7 - z / 2, z, z, 3); ctx.fillStyle = C.cyan; ctx.fill();
+      if (tk > 0.6) text(ctx, 'N', x + 7, y + 11, font(11, 700, UI), '#04121A', 'center');
+      glow(ctx, x + 7, y + 7, 40, rgba(C.cyan, 0.6), bump(u, TRAY + 0.2, 0.8));
+    }
   }
   function drawPC(ctx, u) {
     const st = pcState(u);
-    glow(ctx, 436, 410, 330, rgba(st.accent === C.cyan ? '#7B4DFF' : st.accent, 0.55), 0.85 * (1 - st.dark * 0.8));
+    glow(ctx, 436, 410, 330, rgba(st.accent === C.cyan ? '#7B4DFF' : st.accent, 0.55), 0.85 * (1 - st.dark * 0.8) * (1 - st.unlit * 0.85));
     ctx.fillStyle = '#2b2d38'; ctx.fillRect(100, 411, 830, 2);
     rrect(ctx, MON.x, MON.y, MON.w, MON.h, 14); ctx.fillStyle = '#15161d'; ctx.fill(); ctx.strokeStyle = '#3a3c48'; ctx.lineWidth = 3; ctx.stroke();
     ctx.fillStyle = '#20222b'; ctx.fillRect(418, 378, 36, 24); rrect(ctx, 325, 399, 222, 12, 6); ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.rect(SCR.x, SCR.y, SCR.w, SCR.h); ctx.clip();
-    wallpaper(ctx, SCR, st);
+    wallpaper(ctx, SCR, st, u);
     each((b, i, b0) => { const l = u - b0; if (b.monitor && l > -1.5 && l < SPEC.scenes[i].d + 1.5) b.monitor(ctx, l, st); });
     if (st.dark > 0) { ctx.fillStyle = `rgba(4,4,8,${clamp(st.dark * 1.05)})`; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h); }
     each((b, i, b0) => {
@@ -412,8 +524,8 @@ export function reel(SPEC) {
     ctx.restore();
     rrect(ctx, CASE.x, CASE.y, CASE.w, CASE.h, 14); ctx.fillStyle = '#14151c'; ctx.fill(); ctx.strokeStyle = '#3a3c48'; ctx.lineWidth = 3; ctx.stroke();
     rrect(ctx, CASE.x + 12, CASE.y + 14, CASE.w - 24, 216, 8); ctx.fillStyle = '#0d0e14'; ctx.fill(); ctx.strokeStyle = '#2c2e3a'; ctx.lineWidth = 2; ctx.stroke();
-    const lit = 1 - st.dark * 0.85;
-    const acc2 = st.accent === C.cyan ? C.violet : st.accent;
+    const lit = (1 - st.dark * 0.85) * (1 - st.unlit * 0.8);
+    const acc2 = mix(st.accent === C.cyan ? C.violet : st.accent, '#3a3d4a', st.unlit);
     ctx.fillStyle = rgba(acc2, 0.4 + 0.6 * lit); ctx.fillRect(CASE.x + 18, CASE.y + 24, 6, 196);
     ctx.fillRect(CASE.x + 18, CASE.y + 148, CASE.w - 36, 5);
     ctx.fillStyle = '#1b1d26'; ctx.fillRect(CASE.x + 24, CASE.y + 155, CASE.w - 42, 46);
@@ -431,7 +543,8 @@ export function reel(SPEC) {
   // ---------------- phone
   function phonePose(u) {
     const e = springU(u, T_END - 0.6, SPRING.gentle);
-    const cx = lerp(612, 948, e), top = lerp(902, 1270, e), s = lerp(0.76, 0.56, e);
+    const inK = PHONE_IN == null ? 1 : springU(u, PHONE_IN, SPRING.gentle);
+    const cx = lerp(612, 948, e), top = lerp(902, 1270, e) + (1 - inK) * 1150, s = lerp(0.76, 0.56, e);
     const rot = lerp(-0.05, -0.085, e) + 0.008 * Math.sin(u * 0.35);
     const bob = 6 * Math.sin(u * 0.5);
     return { cx, cy: top + bob + (SH * s) / 2, s, rot, skew: 0.07 };
@@ -441,6 +554,7 @@ export function reel(SPEC) {
   }
   function drawPhone(ctx, u, IMG) {
     const p = phonePose(u), m = phoneMatrix(p);
+    if (p.cy - (SH * p.s) / 2 > M.H + 40) return;
     ctx.save();
     glow(ctx, p.cx, p.cy, 520, 'rgba(0,200,255,0.10)', 1);
     ctx.setTransform(m);
@@ -449,14 +563,18 @@ export function reel(SPEC) {
     rrect(ctx, -24, -18, SW + 48, SH + 36, 86); ctx.fillStyle = '#050507'; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = '#4a4d5a'; rrect(ctx, -30, -24, SW + 60, SH + 48, 92); ctx.stroke();
     ctx.save(); rrect(ctx, 0, 0, SW, SH, 70); ctx.clip();
-    const i = sceneAt(u), cur = SCREEN[i];
-    const nb = SC[i + 1], nextScreen = i + 1 < SCREEN.length ? SCREEN[i + 1] : cur;
-    const pp = E.inOutCubic(prog(u, nb - 0.7, nb));
-    if (pp > 0 && nextScreen !== cur) {
-      ctx.drawImage(IMG[cur], -pp * SW * 0.3, 0, SW, SH);
-      ctx.fillStyle = `rgba(0,0,0,${pp * 0.5})`; ctx.fillRect(0, 0, SW, SH);
-      ctx.drawImage(IMG[nextScreen], (1 - pp) * SW, 0, SW, SH);
-    } else ctx.drawImage(IMG[cur], 0, 0, SW, SH);
+    let mv = null; for (const x of MOVES) if (u >= x.t0) mv = x;
+    if (mv && u < mv.t0 + mv.dur) {
+      const pp = E.inOutCubic(prog(u, mv.t0, mv.t0 + mv.dur));
+      if (mv.kind === 'push') {
+        ctx.drawImage(IMG[mv.from], -pp * SW * 0.3, 0, SW, SH);
+        ctx.fillStyle = `rgba(0,0,0,${pp * 0.5})`; ctx.fillRect(0, 0, SW, SH);
+        ctx.drawImage(IMG[mv.to], (1 - pp) * SW, 0, SW, SH);
+      } else {
+        ctx.drawImage(IMG[mv.from], 0, 0, SW, SH);
+        withAlpha(ctx, pp, () => ctx.drawImage(IMG[mv.to], 0, mv.kind === 'up' ? (1 - pp) * 70 : 0, SW, SH));
+      }
+    } else ctx.drawImage(IMG[mv ? mv.to : FIRST], 0, 0, SW, SH);
     each((b, k, b0) => {
       const l = u - b0;
       (b.taps || []).forEach((t) => tap(ctx, t.x, t.y, l, t.at));
@@ -494,7 +612,9 @@ export function reel(SPEC) {
         rrect(ctx, -w / 2 - 10, -h / 2 - 10, w + 20, h + 20, 26); ctx.fillStyle = '#101118'; ctx.fill();
         ctx.shadowColor = 'transparent';
         ctx.save(); rrect(ctx, -w / 2, -h / 2, w, h, 18); ctx.clip();
-        ctx.drawImage(IMG[c.still], sx, sy, sw, sh, -w / 2, -h / 2, w, h); ctx.restore();
+        ctx.drawImage(IMG[c.still], sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+        if (c.tap) tap(ctx, -w / 2 + ((c.tap[0] - sx) / sw) * w, -h / 2 + ((c.tap[1] - sy) / sh) * h, u - b0, c.press);
+        ctx.restore();
         const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0); g.addColorStop(0, rgba(C.violet, 0.9)); g.addColorStop(1, rgba(C.cyan, 0.9));
         ctx.strokeStyle = g; ctx.lineWidth = 3; rrect(ctx, -w / 2 - 10, -h / 2 - 10, w + 20, h + 20, 26); ctx.stroke();
         ctx.restore();
@@ -504,11 +624,13 @@ export function reel(SPEC) {
 
   // ---------------- network between phone and PC
   const PULSES = [];
-  each((b, i, b0) => { (b.taps || []).forEach((t) => PULSES.push(b0 + t.at)); (b.pulses || []).forEach((l) => PULSES.push(b0 + l)); });
+  each((b, i, b0) => { (b.taps || []).forEach((t) => { if (t.send !== false) PULSES.push(b0 + t.at); }); (b.pulses || []).forEach((l) => PULSES.push(b0 + l)); });
   function drawNet(ctx, u) {
     const p = phonePose(u);
+    const na = PHONE_IN == null ? 1 : clamp(springU(u, PHONE_IN + 0.3, SPRING.gentle));
+    if (na <= 0.01) return;
     const end = [lerp(812, p.cx + 120, ease(u, T_END, T_END + 2)), lerp(918, p.cy - (SH * p.s) / 2 + 10, ease(u, T_END, T_END + 2))];
-    ctx.save();
+    ctx.save(); ctx.globalAlpha = na;
     ctx.setLineDash([10, 12]); ctx.lineDashOffset = -u * 9;
     ctx.strokeStyle = rgba(C.cyan, 0.55); ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(...NET[0]); ctx.bezierCurveTo(...NET[1], ...NET[2], ...end); ctx.stroke();
@@ -527,8 +649,43 @@ export function reel(SPEC) {
     const lines = [sc.l1, sc.l2].filter(Boolean);
     return Math.min(...lines.map((l) => M.fitSize(ctx, l, 900, DISPLAY, W - 2 * X0, sc.type === 'title' ? 150 : 132, -0.02)));
   }
-  function drawCopy(ctx, u) {
-    SPEC.scenes.forEach((s, i) => { if (s.type !== 'end' && u >= SC[i] - 0.7 && u < SC[i + 1]) drawSceneCopy(ctx, u, i); });
+  function drawCopy(ctx, u, IMG) {
+    SPEC.scenes.forEach((s, i) => {
+      if (s.type === 'end' || u < SC[i] - 0.7 || u >= SC[i + 1]) return;
+      drawSceneCopy(ctx, u, i);
+      if (s.type === 'install') drawInstall(ctx, u, i, IMG);
+    });
+  }
+  // "1 · Install Nexus PC on your iPhone and PC": the icon downloads (ring), pops, then a pulse goes to the PC
+  function drawInstall(ctx, u, i, IMG) {
+    const b0 = SC[i], b1 = SC[i + 1], ia = B[i].install;
+    const k = springU(u, b0 + 0.2, SPRING.snappy);
+    if (k <= 0.01) return;
+    const out = E.inCubic(prog(u, b1 - 0.75, b1 - 0.3));
+    const s = 250, x = X0, y = 930 + (1 - k) * 60 + out * 40;
+    withAlpha(ctx, clamp(k * 1.5) * (1 - out), () => {
+      const pop = springU(u, b0 + ia.popAt, SPRING.bouncy), ring = E.inOutCubic(prog(u, b0 + ia.ringAt, b0 + ia.popAt - 0.1));
+      const z = 0.92 + 0.08 * pop;
+      ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.scale(z, z);
+      glow(ctx, 0, 0, 240, 'rgba(0,160,255,0.35)', clamp(pop));
+      ctx.save(); rrect(ctx, -s / 2, -s / 2, s, s, s * 0.23); ctx.clip();
+      ctx.globalAlpha *= 0.35 + 0.65 * clamp(pop);
+      ctx.drawImage(IMG.icon, 90, 90, 844, 844, -s / 2, -s / 2, s, s); ctx.restore();
+      const ra = 1 - clamp(pop * 2);
+      if (ra > 0) withAlpha(ctx, ra, () => {
+        ctx.fillStyle = 'rgba(4,6,12,0.7)'; ctx.beginPath(); ctx.arc(0, 0, 52, 0, TAU); ctx.fill();
+        ctx.lineWidth = 8; ctx.strokeStyle = '#2a2c36'; ctx.beginPath(); ctx.arc(0, 0, 38, 0, TAU); ctx.stroke();
+        ctx.strokeStyle = C.cyan; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 0, 38, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.02, ring)); ctx.stroke();
+      });
+      ctx.restore();
+      const tx = X0, maxw = W - 2 * X0, ty = y + s + 120;
+      ctx.fillStyle = C.cyan; ctx.beginPath(); ctx.arc(tx + 38, ty - 27, 38, 0, TAU); ctx.fill();
+      text(ctx, '1', tx + 38, ty - 4, font(54, 900, DISPLAY), '#04121A', 'center');
+      const f1 = font(M.fitSize(ctx, S.install1, 700, UI, maxw - 100, 80), 700, UI);
+      text(ctx, S.install1, tx + 100, ty, f1, C.white);
+      const f2 = font(M.fitSize(ctx, S.install2, 600, UI, maxw - 100, 58), 600, UI);
+      text(ctx, S.install2, tx + 100, ty + 76, f2, '#9A9DAA');
+    });
   }
   function drawLabel(ctx, sc, y, red) {
     let x = X0;
@@ -562,7 +719,7 @@ export function reel(SPEC) {
         if (k <= 0) return;
         const ex = E.inBack(prog(u, b1 - 0.78 + j * 0.005 + li * 0.03, b1 - 0.4 + j * 0.005 + li * 0.03), 1.3);
         ctx.save(); ctx.beginPath(); ctx.rect(0, base - size * 1.05, W, size * 1.32); ctx.clip();
-        glyph(ctx, g.ch, X0 + g.cx, base + (1 - k) * size * 0.9 - ex * size * 1.2, f, C.white, 1, 1);
+        glyph(ctx, g.ch, X0 + g.cx, base + (1 - k) * size * 0.9 - ex * size * 1.2, f, li === 1 && sc.hi2 ? C.cyan : C.white, 1, 1);
         ctx.restore();
       });
     });
@@ -648,10 +805,11 @@ export function reel(SPEC) {
   }
 
   const A = SPEC.assets || '../../engine/assets';
-  const shots = ['home', 'monitor', 'touchpad', 'keyboard', 'files', 'rgb', 'auto'];
+  const shots = ['home', 'control', 'pc', 'monitor', 'touchpad', 'keyboard', 'files', 'rgb', 'auto', 'autos', 'autos_menu', 'auto_night', 'home_shut', 'home_sleep'];
+  const dir = SPEC.lang === 'ru' ? 'screens/ru' : 'screens';
   M.film({
     fonts: [font(100, 900, DISPLAY), font(40, 600, UI), font(40, 700, UI)],
-    images: { ...Object.fromEntries(shots.map((k) => [k, `${A}/screens/${k}.png`])), icon: `${A}/icon.png` },
+    images: { ...Object.fromEntries(shots.map((k) => [k, `${A}/${dir}/${k}.png`])), icon: `${A}/icon.png` },
     hits: HITS,
     draw(ctx, u, t, IMG) {
       const st = pcState(u);
@@ -659,7 +817,7 @@ export function reel(SPEC) {
       drawPC(ctx, u);
       drawNet(ctx, u);
       drawPhone(ctx, u, IMG);
-      drawCopy(ctx, u);
+      drawCopy(ctx, u, IMG);
       drawCards(ctx, u, IMG);
       each((b, i, b0) => { if (b.world) b.world(ctx, u - b0); });
       drawEnd(ctx, u, IMG);

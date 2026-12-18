@@ -1,0 +1,115 @@
+{
+ "id": "w02-i4-touchpad",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Your iPhone",
+    "ru": "Айфон как"
+   },
+   "l2": {
+    "en": "as a touchpad",
+    "ru": "тачпад для ПК"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   }
+  },
+  {
+   "type": "step",
+   "d": 6,
+   "screen": "home",
+   "l1": {
+    "en": "Control →",
+    "ru": "Управление →"
+   },
+   "l2": {
+    "en": "Touchpad",
+    "ru": "Тачпад"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@Control|1.4",
+      "ru": "@Управление|1.4"
+     },
+     "tap": [
+      189,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "control",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@Touchpad|3.4",
+      "ru": "@Тачпад|3.4"
+     },
+     "tap": [
+      240,
+      473
+     ],
+     "card": [
+      30,
+      416,
+      532,
+      114
+     ],
+     "go": "touchpad"
+    }
+   ],
+   "say": {
+    "en": "Open Control, then Touchpad.",
+    "ru": "Открой Управление, затем Тачпад."
+   },
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "n": "2"
+  },
+  {
+   "type": "touchpad",
+   "d": 8,
+   "l1": {
+    "en": "Slide to move,",
+    "ru": "Веди — курсор,"
+   },
+   "l2": {
+    "en": "tap to click",
+    "ru": "касание — клик"
+   },
+   "say": {
+    "en": "One finger moves the cursor, tap to click, two fingers scroll.",
+    "ru": "Один палец — курсор, касание — клик, два пальца — прокрутка."
+   },
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

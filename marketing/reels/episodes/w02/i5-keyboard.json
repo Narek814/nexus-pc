@@ -1,0 +1,115 @@
+{
+ "id": "w02-i5-keyboard",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Type on your PC",
+    "ru": "Печатай на ПК"
+   },
+   "l2": {
+    "en": "from your phone",
+    "ru": "с телефона"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   }
+  },
+  {
+   "type": "step",
+   "d": 6,
+   "screen": "home",
+   "l1": {
+    "en": "Control →",
+    "ru": "Управление →"
+   },
+   "l2": {
+    "en": "Keyboard",
+    "ru": "Клавиатура"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@Control|1.4",
+      "ru": "@Управление|1.4"
+     },
+     "tap": [
+      189,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "control",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@Keyboard|3.4",
+      "ru": "@Клавиатура|3.4"
+     },
+     "tap": [
+      240,
+      609
+     ],
+     "card": [
+      30,
+      552,
+      532,
+      114
+     ],
+     "go": "keyboard"
+    }
+   ],
+   "say": {
+    "en": "Open Control, then Keyboard.",
+    "ru": "Открой Управление, затем Клавиатура."
+   },
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "n": "2"
+  },
+  {
+   "type": "keyboard",
+   "d": 7,
+   "l1": {
+    "en": "Type —",
+    "ru": "Печатай —"
+   },
+   "l2": {
+    "en": "it's on the PC",
+    "ru": "текст уже на ПК"
+   },
+   "say": {
+    "en": "Type — the text shows up on your PC right away.",
+    "ru": "Печатай — текст сразу появляется на компьютере."
+   },
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

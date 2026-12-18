@@ -1,0 +1,123 @@
+{
+ "id": "w02-i7-rgb",
+ "series": "how-to",
+ "scenes": [
+  {
+   "type": "install",
+   "d": 6,
+   "tag": {
+    "en": "HOW TO",
+    "ru": "КАК"
+   },
+   "l1": {
+    "en": "Change your PC's",
+    "ru": "Подсветка ПК"
+   },
+   "l2": {
+    "en": "RGB lighting",
+    "ru": "с телефона"
+   },
+   "say": {
+    "en": "Install Nexus PC on your iPhone and PC.",
+    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+   },
+   "pro": true
+  },
+  {
+   "type": "step",
+   "d": 6,
+   "screen": "home",
+   "l1": {
+    "en": "PC →",
+    "ru": "ПК →"
+   },
+   "l2": {
+    "en": "RGB Lighting",
+    "ru": "Подсветка"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@PC|1.4",
+      "ru": "@ПК|1.4"
+     },
+     "tap": [
+      279,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "pc",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@RGB|3.4",
+      "ru": "@Подсветка|3.4"
+     },
+     "tap": [
+      240,
+      473
+     ],
+     "card": [
+      30,
+      416,
+      532,
+      114
+     ],
+     "go": "rgb"
+    }
+   ],
+   "say": {
+    "en": "Open PC, then RGB Lighting.",
+    "ru": "Открой ПК, затем Подсветка."
+   },
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "n": "2"
+  },
+  {
+   "type": "rgb",
+   "d": 8,
+   "tapAt": {
+    "en": "@Apply|3.0",
+    "ru": "@Применить|3.0"
+   },
+   "l1": {
+    "en": "Pick a color,",
+    "ru": "Выбери цвет,"
+   },
+   "l2": {
+    "en": "tap Apply",
+    "ru": "нажми Применить"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Pick a color and tap Apply — every device changes at once.",
+    "ru": "Выбери цвет и нажми Применить — сразу на всех устройствах."
+   },
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "n": "3"
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}
