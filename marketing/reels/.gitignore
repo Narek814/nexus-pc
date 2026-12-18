@@ -1,0 +1,9 @@
+# Render outputs and heavy/private inputs stay out of git
+out/
+*/assets/rec/
+*/assets/stills/
+*/assets/icon.png
+*/docs/ref/
+*/audio/*.wav
+*/audio/vo/
+*/audio/stems/
