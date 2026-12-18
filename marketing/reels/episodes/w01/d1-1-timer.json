@@ -1,0 +1,43 @@
+{
+ "id": "w01-d1-1-timer",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "power",
+   "d": 14,
+   "timer": 30,
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "l1": {
+    "en": "Shut down your PC",
+    "ru": "Выключи ПК"
+   },
+   "l2": {
+    "en": "in 30 minutes",
+    "ru": "через 30 минут"
+   },
+   "fact": {
+    "en": "Now · in 10 min · in 30 min",
+    "ru": "Сейчас · через 10 мин · через 30 мин"
+   },
+   "factHi": {
+    "en": "in 30 min",
+    "ru": "через 30 мин"
+   },
+   "say": {
+    "en": "Set your PC to shut down in thirty minutes.",
+    "ru": "Поставь ПК на выключение через тридцать минут."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

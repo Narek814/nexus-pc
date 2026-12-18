@@ -1,0 +1,68 @@
+{
+ "id": "w01-d6-2-files-vs-email",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 10,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Email it to yourself",
+     "Open mail on the PC",
+     "Download the attachment",
+     "Find it in a folder"
+    ],
+    "ru": [
+     "Отправить себе на почту",
+     "Открыть почту на ПК",
+     "Скачать вложение",
+     "Найти в папке"
+    ]
+   },
+   "fact": {
+    "en": "Every single file",
+    "ru": "И так с каждым файлом"
+   },
+   "say": {
+    "en": "Still emailing files to yourself?",
+    "ru": "Всё ещё шлёшь файлы себе на почту?"
+   }
+  },
+  {
+   "type": "files",
+   "d": 10,
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "Send it",
+    "ru": "Отправь"
+   },
+   "l2": {
+    "en": "straight to the PC",
+    "ru": "прямо на ПК"
+   },
+   "fact": {
+    "en": "→ Downloads\\Nexus PC",
+    "ru": "→ Загрузки\\Nexus PC"
+   },
+   "say": {
+    "en": "Send it straight to your PC.",
+    "ru": "Отправляй прямо на ПК."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

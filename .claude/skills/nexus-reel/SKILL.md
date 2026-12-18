@@ -16,10 +16,22 @@ description: Промо-ролик Nexus PC для TikTok / Reels / Shorts (9:16
 
 Отчёты короткие, на русском. Для фоновых задач называть время окончания по UTC+4.
 
-## Новый ролик
-- Скопировать `marketing/reels/reel1-en/` в `marketing/reels/<slug>/` (не трогать чужие папки), поправить `film.json`, `SCENES`, `T`, `CARDS`, `HITS` в `film.js`.
-- Запускать скрипты motion-reel из `marketing/reels/`: `node <motion-reel>/scripts/render.mjs --film <slug> --format 9x16 ...`. Выход — `marketing/reels/out/` (в git не идёт).
-- Запись экрана владельца кладётся в `<slug>/assets/rec/screen.mp4` (git-ignored), маски — `tools/prep_stills.py` (новая запись → новые времена кадров и прямоугольники).
+## Новый ролик — через движок (основной путь)
+Ролик — это файл сцен `marketing/reels/episodes/<неделя>/<имя>.json` (тексты сразу EN и RU: `{"en": ..., "ru": ...}`).
+Движок — `marketing/reels/engine/` (`nexus.js` — вся отрисовка, `build.mjs` — сборка, `vo.py` — голос, `run.sh` — пакетные шаги).
+Типы сцен: `power`, `sleep` (опция `timer` — минуты), `monitor`, `touchpad`, `keyboard`, `files`, `rgb`, `auto` (опция `clock`), `title` (заход без функции), `oldway` («как раньше»: `steps`, зачёркиваются), `end`.
+Поля сцены: `d` (длина в долях, 1 доля = 0,5 с), `n`, `tag`, `pro`, `l1`, `l2`, `fact`, `factHi` (подсветить часть факта), `mood: "night"`, `say` (фраза диктора).
+Серии недели: A «1 функция» (~10 с), B «было/стало» (~13–15 с), C топ-список (~18–25 с), D «сценарий» (~12–15 с).
+
+Из `marketing/reels/`, `MOTION_REEL=<папка скилла motion-reel>`:
+1. `engine/run.sh build episodes/w01/*.json` → `build/<id>-en/`, `build/<id>-ru/` (в git не идёт).
+2. `engine/run.sh contact build/*/` → контактные листы `out/build/<id>-<lang>/contact_9x16_p1.png`. Смотреть RU отдельно: тексты длиннее.
+3. Голос (после согласия владельца): один дубль на ролик и язык по `build/<id>-<lang>/vo_script.txt` (фразы через паузу) →
+   `uv run engine/vo.py build/<id>-<lang> split take.wav` → снова `node engine/build.mjs <episode> --lang <lang>` (сцены растягиваются под фразы) →
+   `uv run engine/vo.py build/<id>-<lang> place`.
+4. `engine/run.sh final build/<id>-<lang>/` → `out/build/<id>-<lang>/final.mp4` (−14 LUFS), затем Whisper.
+- Новые экраны приложения (запуск приложений, профили) — только из новой записи экрана владельца, с масками (`engine/tools/prep_stills.py`).
+- `reel1-en/` — архив первого принятого ролика (ручной `film.js`), новые ролики так не делать.
 
 ## Стиль (как одобренный RU v2 / EN v2)
 - Фон `#07070B`; акценты `#00DCFF` (голубой) и `#9B5CFF` (фиолетовый); тёплые акценты только для данных (GPU °C — оранжевый).
@@ -48,7 +60,8 @@ description: Промо-ролик Nexus PC для TikTok / Reels / Shorts (9:16
 - EN: голос **Will** (`bIHbv24MWmeRgasZH58o`), `eleven_multilingual_v2`, `voice_settings: {speed: 1.0, stability: 0.65}`. Без многоточий в тексте (иначе тянет слова). Скорость 1.15 владелец счёл слишком быстрой.
 - RU: голос **Leonid** (библиотечный, платный). Brian по-русски не понравился.
 - Ссылки на файлы ElevenLabs: хост `elevenlabsusercontent.com` закрыт — качать по `fallback_download_url` (storage.googleapis.com).
-- Монтаж голоса: `audio/vo_edit.py` (uv) — фразы по паузам, начало каждой фразы на доле сетки 120 уд/мин (`PLACE`), сцены начинаются на фразах. Сетка — `beats.json` без музыки (period 0.5).
+- Монтаж голоса: `engine/vo.py` — фразы по самым длинным паузам, каждая фраза с начала своей сцены; сетка 120 уд/мин без музыки (period 0.5).
+- Голос, созданный на бесплатном тарифе (EN v1/v2 первого ролика), публиковать нельзя — перегенерировать на платном.
 
 ## Проверка слов (Whisper)
 Нужна сеть окружения «Nexus PC» (huggingface.co). `HF_HUB_DISABLE_XET=1`, faster-whisper `small.en` (для RU — `small`), аудио подавать numpy-массивом (soundfile), не путём к файлу:

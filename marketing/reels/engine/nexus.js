@@ -1,0 +1,668 @@
+// Nexus PC reel engine. A reel is data: reel(SPEC) builds the film from a list of scenes.
+// Pure function of time (motion.js): window.seek(t) paints frame t. Grid: 120 bpm, 1 beat (u) = 0.5 s.
+//
+// SPEC = { lang: 'en'|'ru', scenes: [ { type, d, n?, tag?, pro?, l1, l2, fact?, mood?, ...opts }, ..., { type: 'end', d } ] }
+// Scene types (each a real app screen, PC reaction, card, taps and sounds):
+//   power  shut down (opts: timer = minutes → countdown on the PC)    sleep  sleep (opts: timer)
+//   monitor  CPU/GPU/RAM/temperature live     touchpad  phone as mouse     keyboard  typing (opts: msg)
+//   files  photo flies to the PC              rgb  lighting, Pro           auto  schedule → lock → sleep, Pro (opts: clock)
+//   title  headline only (hook)               oldway  "the old way" steps, struck out (opts: steps[])
+//   end  end card
+import * as M from './motion.js';
+
+const { W, E, prog, lerp, clamp, springU, SPRING, font, layout, glyph, text, rrect, bump, mix, TAU, noise1 } = M;
+export const C = { bg: '#07070B', cyan: '#00DCFF', violet: '#9B5CFF', white: '#FFFFFF', grey: '#8A8D99', dim: '#2A2C36', red: '#FF4D5E', orange: '#FF9A3C' };
+const DISPLAY = 'Display', UI = 'UI';
+
+const STR = {
+  en: {
+    store: 'Download on the App Store', bio: 'Link in bio', foot1: 'For Windows PCs', foot2: 'Works on your home network',
+    shutIn: 'Shutting down in', sleepIn: 'Sleep in', locked: 'Locked', folder: 'Downloads\\Nexus PC', msg: 'Hello from my phone',
+  },
+  ru: {
+    store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
+    shutIn: 'Выключение через', sleepIn: 'Сон через', locked: 'Заблокировано', folder: 'Загрузки\\Nexus PC', msg: 'Привет с телефона',
+  },
+};
+
+// ------------------------------------------------------------------ helpers
+const ease = (u, a, b, f = E.outCubic) => f(prog(u, a, b));
+function withAlpha(ctx, a, fn) { if (a <= 0.002) return; ctx.save(); ctx.globalAlpha *= clamp(a); fn(); ctx.restore(); }
+function glow(ctx, x, y, r, color, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, 2 * r, 2 * r); ctx.restore();
+}
+const rgba = (hex, a) => { const [r, g, b] = M.hexRgb(hex); return `rgba(${r},${g},${b},${a})`; };
+
+// geometry (shared with reel 1)
+const MON = { x: 195, y: 90, w: 482, h: 288 }, SCR = { x: 212, y: 107, w: 448, h: 248 };
+const CASE = { x: 710, y: 125, w: 162, h: 287 };
+const SW = 592, SH = 1280;          // phone screen still size
+const NET = [[876, 392], [985, 470], [1010, 780], [812, 918]];
+const X0 = 72;
+
+// ------------------------------------------------------------------ scene behaviours
+// Every time in a behaviour is in local beats (l = u - scene start). d = scene length.
+function behaviour(s, S) {
+  const d = s.d;
+  const none = { screen: s.screen, cards: [], taps: [], pulses: [], hits: [] };
+  switch (s.type) {
+    case 'power':
+    case 'sleep': {
+      const sleep = s.type === 'sleep';
+      const act = s.timer ? d - 3.2 : 3.15;               // the moment the PC goes dark
+      const tapAt = s.timer ? 2.6 : 3.0;
+      const rect = sleep ? [30, 575, 260, 118] : [30, 437, 260, 118];
+      const tap = sleep ? [160, 633] : [160, 496];
+      const hits = [
+        [1.2, `card: ${s.type}`, 'pop', { pitch: 'E5', gain: 0.8 }],
+        [tapAt, `tap ${s.type}`, 'click'],
+        [act, sleep ? 'PC sleeps' : 'PC powers off', 'thud', sleep ? { pitch: 110, to: 45, gain: 0.6 } : { pitch: 140, to: 50, gain: 0.8 }],
+        [d + 0.2, 'PC wakes', 'blip', { pitch: 'A5', gain: 0.5 }],
+      ];
+      if (s.timer) for (let k = 0; k < 4; k++) hits.push([tapAt + 0.6 + k * ((act - tapAt - 0.9) / 4), 'timer tick', 'tick', { gain: 0.5 }]);
+      return {
+        screen: 'home', hits,
+        cards: [{ at: 1.2, out: d - 1.0, still: 'home', rect, tx: 48, ty: 1040, tw: 520, press: tapAt }],
+        taps: [{ at: tapAt, x: tap[0], y: tap[1] }],
+        pulses: [],
+        offAt: sleep ? null : act, hiAt: tapAt,
+        state: (l) => {
+          const k = ease(l, act, act + (sleep ? 1.2 : 0.5), E.inOutCubic) * (1 - ease(l, d, d + 0.7));
+          return sleep ? { sleep: k } : { off: k };
+        },
+        monitor: s.timer ? (ctx, l) => {
+          const a = ease(l, tapAt + 0.3, tapAt + 0.7) * (1 - ease(l, act - 0.1, act + 0.2));
+          if (a <= 0) return;
+          const secs = Math.max(0, Math.round(s.timer * 60 * (1 - E.inQuad(prog(l, tapAt + 0.5, act - 0.15)))));
+          const mm = String(Math.floor(secs / 60)).padStart(2, '0'), ss = String(secs % 60).padStart(2, '0');
+          withAlpha(ctx, a, () => {
+            ctx.fillStyle = 'rgba(6,6,12,0.72)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+            text(ctx, sleep ? S.sleepIn : S.shutIn, SCR.x + SCR.w / 2, SCR.y + 78, font(24, 700, UI), '#c9ccd8', 'center', 1);
+            text(ctx, `${mm}:${ss}`, SCR.x + SCR.w / 2, SCR.y + 170, font(92, 900, DISPLAY), sleep ? C.cyan : C.red, 'center');
+            const pk = secs / (s.timer * 60);
+            rrect(ctx, SCR.x + 84, SCR.y + 196, SCR.w - 168, 8, 4); ctx.fillStyle = '#2a2c36'; ctx.fill();
+            rrect(ctx, SCR.x + 84, SCR.y + 196, (SCR.w - 168) * pk, 8, 4); ctx.fillStyle = sleep ? C.cyan : C.red; ctx.fill();
+          });
+        } : null,
+      };
+    }
+    case 'monitor': {
+      const v = s.values || { cpu: 5, gpu: 0, ram: 44, temp: 45 };
+      return {
+        screen: 'monitor', taps: [], pulses: [0.4],
+        cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
+        hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }]],
+        monitor: (ctx, l) => {
+          const m = ease(l, 0.6, 1.6) * (1 - ease(l, d - 0.6, d));
+          if (m <= 0) return;
+          withAlpha(ctx, m, () => {
+            const vals = [[v.cpu, C.violet, 'CPU'], [v.gpu, C.cyan, 'GPU'], [v.ram, C.red, 'RAM'], [v.temp, C.orange, 'GPU °C']];
+            vals.forEach(([val, c, lab], i) => {
+              const cx = SCR.x + 70 + i * 103, cy = SCR.y + 100, r = 34;
+              const k = ease(l, 0.8 + i * 0.2, 2.2 + i * 0.2);
+              ctx.fillStyle = 'rgba(8,8,14,0.75)'; ctx.beginPath(); ctx.arc(cx, cy, r + 14, 0, TAU); ctx.fill();
+              ctx.lineWidth = 8; ctx.strokeStyle = '#2a2c36'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
+              ctx.strokeStyle = c; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.02, (val / 100) * k)); ctx.stroke();
+              text(ctx, i === 3 ? `${Math.round(val * k)}°` : `${Math.round(val * k)}%`, cx, cy + 8, font(22, 700, UI), C.white, 'center');
+              text(ctx, lab, cx, cy + r + 34, font(15, 700, UI), '#b6b9c6', 'center', 1);
+            });
+          });
+        },
+        world: (ctx, l) => {
+          const gt = springU(l, 2.4, SPRING.snappy) * (1 - ease(l, d - 0.6, d));
+          if (gt <= 0.01) return;
+          withAlpha(ctx, clamp(gt), () => {
+            const x = 888 + (1 - gt) * 30, y = 182;
+            text(ctx, 'GPU', x, y, font(22, 700, UI), C.orange, 'left', 2);
+            text(ctx, `${v.temp} °C`, x, y + 44, font(44, 700, UI), C.orange);
+            ctx.strokeStyle = rgba(C.orange, 0.7); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 6, y + 52); ctx.lineTo(CASE.x + CASE.w - 30, 230); ctx.stroke();
+          });
+        },
+      };
+    }
+    case 'touchpad': {
+      const t1 = Math.min(1.2, d * 0.35), t2 = Math.min(2.2, d * 0.65);
+      const finger = (l) => {
+        const k = prog(l, 0.3, d - 0.4);
+        return [0.5 + 0.32 * Math.sin(k * TAU * 0.9 + 0.4) + 0.05 * noise1(l * 2, 4), 0.45 + 0.28 * Math.sin(k * TAU * 1.4) + 0.05 * noise1(l * 2, 9)];
+      };
+      return {
+        screen: 'touchpad', cards: [], taps: [], pulses: [t1, t2],
+        hits: [[t1, 'touch', 'tick'], [t2, 'touch', 'tick']],
+        monitor: (ctx, l) => {
+          if (l < -0.2 || l > d + 0.2) return;
+          const a = ease(l, 0, 0.5) * (1 - ease(l, d - 0.3, d));
+          const pos = (x) => { const [fx, fy] = finger(x); return [SCR.x + 60 + fx * (SCR.w - 120), SCR.y + 30 + fy * (SCR.h - 80)]; };
+          for (let k = 6; k >= 1; k--) {
+            const [tx, ty] = pos(l - k * 0.07);
+            ctx.fillStyle = rgba(C.cyan, 0.22 * (1 - k / 7) * a);
+            ctx.beginPath(); ctx.arc(tx, ty, 7 - k * 0.6, 0, TAU); ctx.fill();
+          }
+          const [cx, cy] = pos(l);
+          withAlpha(ctx, a, () => cursor(ctx, cx, cy, 1 + 0.25 * bump(l, t1, 0.3) + 0.25 * bump(l, t2, 0.3)));
+        },
+        phone: (ctx, l) => {
+          if (l < 0 || l > d) return;
+          const [fx, fy] = finger(l);
+          const a = ease(l, 0.2, 0.6) * (1 - ease(l, d - 0.5, d - 0.1));
+          const x = 40 + fx * 500, y = 120 + fy * 560;
+          withAlpha(ctx, a, () => {
+            ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.beginPath(); ctx.arc(x, y, 34, 0, TAU); ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3; ctx.stroke();
+          });
+          [t1, t2].forEach((b) => tap(ctx, x, y, l, b));
+        },
+      };
+    }
+    case 'keyboard': {
+      const msg = s.msg || S.msg;
+      const w0 = 0.25, ty0 = 0.7, ty1 = Math.min(d - 0.6, 2.5);
+      return {
+        screen: 'keyboard', cards: [], taps: [], pulses: [ty0, ty0 + 0.8],
+        hits: [[w0, 'window on PC', 'pop', { pitch: 'D5', gain: 0.6 }], [ty0, 'typing', 'type', { len: (ty1 - ty0) * 0.5, gain: 0.9 }]],
+        monitor: (ctx, l) => {
+          const wk = springU(l, w0, SPRING.snappy) * (1 - ease(l, d - 0.4, d));
+          if (wk <= 0.01) return;
+          const ww = 380 * (0.7 + 0.3 * wk), wh = 130 * (0.7 + 0.3 * wk), wx = SCR.x + SCR.w / 2 - ww / 2, wy = SCR.y + 40;
+          withAlpha(ctx, clamp(wk), () => {
+            rrect(ctx, wx, wy, ww, wh, 8); ctx.fillStyle = '#E9ECF3'; ctx.fill();
+            ctx.fillStyle = '#C9CEDA'; ctx.fillRect(wx, wy, ww, 22);
+            ['#FF5F57', '#FEBC2E', '#28C840'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(wx + ww - 16 - i * 16, wy + 11, 4, 0, TAU); ctx.fill(); });
+            const n = Math.floor(msg.length * prog(l, ty0, ty1));
+            const caret = Math.floor(l * 2) % 2 === 0 || n < msg.length ? '|' : '';
+            const f = font(M.fitSize(ctx, msg + '|', 700, UI, ww - 36, 34 * (0.7 + 0.3 * wk)), 700, UI);
+            text(ctx, msg.slice(0, n) + caret, wx + 18, wy + 84, f, '#14151c');
+          });
+        },
+        phone: (ctx, l) => {
+          if (l < 0 || l > d) return;
+          const n = Math.floor(19 * prog(l, ty0, ty1));
+          if (n > 0 && l < ty1) {
+            const kx = 40 + ((n * 97) % 512), ky = 900 + ((n * 53) % 3) * 82;
+            ctx.fillStyle = 'rgba(255,255,255,0.22)'; rrect(ctx, kx - 26, ky - 40, 52, 76, 10); ctx.fill();
+          }
+        },
+      };
+    }
+    case 'files': {
+      const cardAt = 0.8, tapAt = 2.0, fly0 = 2.2, fly1 = Math.min(3.6, d - 1.6);
+      return {
+        screen: 'files', pulses: [],
+        cards: [{ at: cardAt, out: d - 1.0, still: 'files', rect: [38, 272, 524, 86], tx: 50, ty: 1060, tw: 720, press: tapAt }],
+        taps: [{ at: tapAt, x: 172, y: 314 }],
+        hits: [[cardAt, 'card: Photos', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap Photos', 'click'],
+          [fly0 + 0.6, 'photo travels', 'whoosh', { len: 0.6, from: 900, to: 3000, gain: 0.6 }], [fly1, 'photo lands on PC', 'bell', { pitch: 'E6', gain: 0.6 }]],
+        monitor: (ctx, l) => {
+          const pk = springU(l, fly1, SPRING.bouncy) * (1 - ease(l, d - 0.4, d));
+          if (pk <= 0.01) return;
+          withAlpha(ctx, clamp(pk), () => {
+            const pw = 200 * pk, ph = 140 * pk;
+            photo(ctx, SCR.x + SCR.w / 2 - pw / 2, SCR.y + 40 + (1 - pk) * 40, pw, ph);
+            if (pk > 0.6) text(ctx, S.folder, SCR.x + SCR.w / 2, SCR.y + 212, font(17, 700, UI), '#d8dbe6', 'center');
+          });
+        },
+        world: (ctx, l) => {
+          if (l <= fly0 || l >= fly1 + 0.1) return;
+          const k = E.inOutCubic(prog(l, fly0, fly1));
+          const [x, y] = netPoint(1 - k);
+          const sc = lerp(1, 0.55, k), w = 170 * sc, h = 120 * sc;
+          ctx.save(); ctx.translate(x, y); ctx.rotate(0.15 * Math.sin(k * 6));
+          ctx.shadowColor = rgba(C.cyan, 0.6); ctx.shadowBlur = 30;
+          photo(ctx, -w / 2, -h / 2, w, h); ctx.restore();
+        },
+      };
+    }
+    case 'rgb': {
+      const cardAt = 0.6, tapAt = 1.8;
+      return {
+        screen: 'rgb', pulses: [], factViolet: tapAt,
+        cards: [{ at: cardAt, out: d - 1.0, still: 'rgb', rect: [50, 642, 492, 104], tx: 50, ty: 1080, tw: 640, press: tapAt }],
+        taps: [{ at: tapAt, x: 296, y: 694 }],
+        hits: [[cardAt, 'card: Apply', 'pop', { pitch: 'G5', gain: 0.8 }], [tapAt, 'tap Apply', 'click'], [tapAt + 0.15, 'lights on', 'blip', { pitch: 'B5', gain: 0.6 }]],
+        state: (l) => ({ violet: ease(l, tapAt + 0.1, tapAt + 1.0, E.inOutCubic) }),
+        backGlow: (l) => ease(l, tapAt + 0.1, tapAt + 1.0, E.inOutCubic) * (1 - ease(l, d + 2, d + 6)),
+      };
+    }
+    case 'auto': {
+      const cardAt = 0.8, clockAt = 2.0, phoneOff = 3.6, lock = 4.4, sleepAt = Math.min(6.0, d - 1.5);
+      const clockStr = s.clock || '23:00';
+      return {
+        screen: 'auto', taps: [], pulses: [clockAt - 0.6],
+        cards: [{ at: cardAt, out: d - 1.1, still: 'auto', rect: [22, 436, 548, 258], tx: 40, ty: 980, tw: 700 }],
+        hits: [[cardAt, 'card: schedule', 'pop', { pitch: 'E5', gain: 0.8 }], [clockAt, `${clockStr} on PC`, 'tick'],
+          [phoneOff, 'phone screen off', 'click', { gain: 0.6 }], [lock, 'PC locks', 'blip', { pitch: 'C6', gain: 0.6 }],
+          [sleepAt, 'PC sleeps', 'thud', { pitch: 110, to: 45, gain: 0.5 }]],
+        state: (l) => ({ sleep: ease(l, sleepAt, sleepAt + 1.2, E.inOutCubic) * (1 - ease(l, d - 0.2, d + 0.8)) }),
+        phoneDark: (l) => ease(l, phoneOff, phoneOff + 0.35, E.inCubic) * (1 - ease(l, d - 0.1, d + 0.6)),
+        monitor: (ctx, l) => {
+          const ck = ease(l, clockAt, clockAt + 0.6) * (1 - ease(l, d - 0.4, d));
+          if (ck <= 0) return;
+          withAlpha(ctx, ck, () => {
+            const L = ease(l, lock, lock + 0.5);
+            ctx.fillStyle = `rgba(6,6,12,${0.55 + 0.35 * L})`; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+            text(ctx, clockStr, SCR.x + SCR.w / 2, SCR.y + 128 - L * 22, font(78, 900, DISPLAY), C.white, 'center');
+            if (L > 0) withAlpha(ctx, L, () => { padlock(ctx, SCR.x + SCR.w / 2, SCR.y + 176, 1); text(ctx, S.locked, SCR.x + SCR.w / 2, SCR.y + 226, font(16, 700, UI), '#c9ccd8', 'center', 1); });
+          });
+        },
+      };
+    }
+    case 'oldway': {
+      const n = (s.steps || []).length;
+      const hits = [];
+      for (let i = 0; i < n; i++) hits.push([0.3 + i * stepGap(s), 'old step', 'tok', { gain: 0.6 }]);
+      hits.push([strikeAt(s), 'struck out', 'thud', { pitch: 90, to: 40, gain: 0.5 }]);
+      return { ...none, screen: s.screen || 'home', phoneDim: (l) => ease(l, -0.3, 0.4) * (1 - ease(l, d - 0.6, d)), hits };
+    }
+    case 'title': return { ...none, screen: s.screen || 'home' };
+    default: return { ...none };
+  }
+}
+const stepGap = (s) => Math.min(1.0, (s.d - 3.2) / Math.max(1, (s.steps || []).length));
+const strikeAt = (s) => s.d - 2.4;
+
+// ------------------------------------------------------------------ drawing primitives
+function cursor(ctx, x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(2.4 * s, 2.4 * s);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 20); ctx.lineTo(5, 15); ctx.lineTo(9, 23); ctx.lineTo(12, 22); ctx.lineTo(8, 14); ctx.lineTo(14, 14); ctx.closePath();
+  ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore();
+}
+function padlock(ctx, x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.strokeStyle = C.cyan; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(0, -10, 11, Math.PI, 0); ctx.lineTo(11, 0); ctx.moveTo(-11, 0); ctx.lineTo(-11, -10); ctx.stroke();
+  rrect(ctx, -17, -2, 34, 26, 5); ctx.fillStyle = C.cyan; ctx.fill(); ctx.restore();
+}
+// a generic picture (not a user file): sky, sun, two hills
+function photo(ctx, x, y, w, h) {
+  ctx.save(); rrect(ctx, x, y, w, h, Math.min(w, h) * 0.08); ctx.clip();
+  const g = ctx.createLinearGradient(x, y, x, y + h); g.addColorStop(0, '#6A4CFF'); g.addColorStop(0.6, '#FF7AA8'); g.addColorStop(1, '#FFC58A');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#FFE9B0'; ctx.beginPath(); ctx.arc(x + w * 0.68, y + h * 0.48, h * 0.16, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#2B1E5C'; ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x, y + h * 0.7); ctx.quadraticCurveTo(x + w * 0.3, y + h * 0.38, x + w * 0.55, y + h * 0.72); ctx.quadraticCurveTo(x + w * 0.8, y + h * 0.5, x + w, y + h * 0.66); ctx.lineTo(x + w, y + h); ctx.fill();
+  ctx.fillStyle = '#170F36'; ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x, y + h * 0.86); ctx.quadraticCurveTo(x + w * 0.5, y + h * 0.66, x + w, y + h * 0.9); ctx.lineTo(x + w, y + h); ctx.fill();
+  ctx.restore();
+}
+function tap(ctx, x, y, u, u0) {
+  const k = prog(u, u0 - 0.35, u0 + 0.9);
+  if (k <= 0 || k >= 1) return;
+  const press = bump(u, u0, 0.35);
+  ctx.save();
+  ctx.fillStyle = `rgba(255,255,255,${0.35 * press + 0.12})`; ctx.beginPath(); ctx.arc(x, y, 30 - 6 * press, 0, TAU); ctx.fill();
+  const r = prog(u, u0, u0 + 0.9);
+  if (r > 0) { ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - r)})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 30 + 60 * E.outCubic(r), 0, TAU); ctx.stroke(); }
+  ctx.restore();
+}
+function drawFan(ctx, x, y, r, ang, color, a) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.globalAlpha *= a;
+  ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.rotate(ang); ctx.fillStyle = mix('#3a3d4a', color, 0.35);
+  for (let i = 0; i < 5; i++) {
+    ctx.rotate(TAU / 5); ctx.beginPath();
+    ctx.ellipse(r * 0.42, r * 0.12, r * 0.46, r * 0.2, 0.6, 0, TAU); ctx.fill();
+  }
+  ctx.fillStyle = '#1c1e26'; ctx.beginPath(); ctx.arc(0, 0, r * 0.2, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+function netPoint(t) {
+  const [a, b, c, d] = NET, mt = 1 - t;
+  const f = (i) => mt ** 3 * a[i] + 3 * mt * mt * t * b[i] + 3 * mt * t * t * c[i] + t ** 3 * d[i];
+  return [f(0), f(1)];
+}
+function moon(ctx, x, y, r, a) {
+  withAlpha(ctx, a, () => {
+    glow(ctx, x, y, r * 4, 'rgba(160,190,255,0.25)', 1);
+    ctx.fillStyle = '#DDE6FF'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath(); ctx.arc(x + r * 0.45, y - r * 0.3, r * 0.85, 0, TAU); ctx.fill();
+  });
+}
+
+// ------------------------------------------------------------------ the film
+export function reel(SPEC) {
+  const S = STR[SPEC.lang] || STR.en;
+  const SC = [];                                   // scene starts (beats)
+  let acc = 0;
+  SPEC.scenes.forEach((s) => { SC.push(acc); acc += s.d; });
+  SC.push(acc);
+  const END = SPEC.scenes.findIndex((s) => s.type === 'end');
+  const T_END = END >= 0 ? SC[END] : acc + 100;
+  const B = SPEC.scenes.map((s) => behaviour(s, S));
+  const sceneAt = (u) => { for (let i = SC.length - 2; i >= 0; i--) if (u >= SC[i]) return i; return 0; };
+  const each = (fn) => B.forEach((b, i) => fn(b, i, SC[i], SPEC.scenes[i]));
+
+  // screens: a scene without its own screen keeps the one before it
+  const SCREEN = []; let last = 'home';
+  SPEC.scenes.forEach((s, i) => { last = s.type === 'end' ? 'home' : (B[i].screen || last); SCREEN.push(last); });
+
+  // ---------------- sounds
+  const HITS = [[0, 'open: headline', 'whoosh', { len: 0.35, from: 500, to: 2600, gain: 0.7 }]];
+  each((b, i, b0, s) => {
+    if (i > 0 && s.type !== 'end') HITS.push([b0, `cut ${i + 1}`, 'whoosh', { len: 0.4, from: i % 2 ? 2400 : 600, to: i % 2 ? 600 : 2400, gain: 0.8 }]);
+    (b.hits || []).forEach(([l, label, sfx, o]) => { if (b0 + l < acc) HITS.push([b0 + l, label, sfx, o]); });
+  });
+  const ED = END >= 0 ? SPEC.scenes[END].d : 9, ek = Math.min(1, ED / 9);
+  const TE = { nexus: T_END - 0.3, store: T_END + 2.8 * ek, button: T_END + 3.8 * ek, foot: T_END + 4.8 * ek };
+  if (END >= 0) HITS.push([T_END, 'end card', 'impact', { gain: 0.55 }], [T_END + 0.6, 'icon', 'bell', { pitch: 'D6', gain: 0.5 }],
+    [TE.store, 'App Store line', 'tick'], [TE.button, 'Link in bio', 'pop', { pitch: 'A5', gain: 0.7 }]);
+  HITS.sort((a, b) => a[0] - b[0]);
+
+  // ---------------- PC state
+  function pcState(u) {
+    let off = 0, sleep = 0, violet = 0;
+    each((b, i, b0) => {
+      if (!b.state) return;
+      const r = b.state(u - b0);
+      off = Math.max(off, r.off || 0); sleep = Math.max(sleep, r.sleep || 0); violet = Math.max(violet, r.violet || 0);
+    });
+    if (END >= 0) sleep *= 1 - ease(u, T_END - 0.2, T_END + 0.8);
+    const accent = mix(C.cyan, C.violet, violet);
+    return { off, sleep, violet, accent, dark: Math.max(off, sleep * 0.85) };
+  }
+  function fanAngle(u) {
+    const speed = (x) => { const s = pcState(x); return 0.25 + 2.6 * (1 - Math.max(s.off, s.sleep * 0.9)); };
+    let a = 0; const dx = 0.1;
+    for (let x = 0; x < u; x += dx) a += speed(Math.min(x, u)) * Math.min(dx, u - x);
+    return a * TAU * 0.5;
+  }
+  const night = (u) => {
+    let k = 0;
+    SPEC.scenes.forEach((s, i) => { if (s.mood === 'night' || SPEC.mood === 'night') k += ease(u, SC[i] - 0.5, SC[i] + 0.5, E.inOutSine) * (1 - ease(u, SC[i + 1] - 0.5, SC[i + 1] + 0.5, E.inOutSine)); });
+    if (SPEC.mood === 'night') k = 1;
+    return clamp(k);
+  };
+
+  // ---------------- backdrop
+  function backdrop(ctx, u, st) {
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, M.H);
+    const nk = night(u);
+    glow(ctx, 260, 260, 1100, 'rgba(0,150,180,0.20)', 1 - nk * 0.6);
+    glow(ctx, 900, 1500, 1000, 'rgba(110,60,220,0.10)', 1);
+    if (nk > 0) { glow(ctx, 540, 300, 1200, 'rgba(40,60,160,0.22)', nk); moon(ctx, 990, 72, 26, nk); }
+    each((b, i, b0) => { if (b.backGlow) { const g = b.backGlow(u - b0); if (g > 0) glow(ctx, 540, 700, 1300, 'rgba(155,92,255,0.22)', g); } });
+  }
+
+  // ---------------- PC
+  function wallpaper(ctx, s, st) {
+    ctx.fillStyle = '#121327'; ctx.fillRect(s.x, s.y, s.w, s.h);
+    ctx.save(); ctx.beginPath(); ctx.rect(s.x, s.y, s.w, s.h); ctx.clip();
+    ctx.lineWidth = 34; ctx.lineCap = 'butt';
+    ctx.strokeStyle = rgba(C.violet, 0.55); ctx.beginPath(); ctx.arc(s.x + s.w * 0.12, s.y + s.h * 1.25, s.w * 0.62, -Math.PI * 0.62, -Math.PI * 0.1); ctx.stroke();
+    ctx.strokeStyle = rgba(st.violet > 0.5 ? C.violet : '#00B8D9', 0.45); ctx.beginPath(); ctx.arc(s.x + s.w * 0.78, s.y + s.h * 1.45, s.w * 0.72, -Math.PI * 0.95, -Math.PI * 0.42); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = '#0b0c16'; ctx.fillRect(s.x, s.y + s.h - 20, s.w, 20);
+    [0, 1, 2, 3].forEach((i) => { ctx.fillStyle = i === 0 ? C.cyan : '#6b6f80'; ctx.fillRect(s.x + s.w / 2 - 42 + i * 26, s.y + s.h - 15, 11, 10); });
+  }
+  function drawPC(ctx, u) {
+    const st = pcState(u);
+    glow(ctx, 436, 410, 330, rgba(st.accent === C.cyan ? '#7B4DFF' : st.accent, 0.55), 0.85 * (1 - st.dark * 0.8));
+    ctx.fillStyle = '#2b2d38'; ctx.fillRect(100, 411, 830, 2);
+    rrect(ctx, MON.x, MON.y, MON.w, MON.h, 14); ctx.fillStyle = '#15161d'; ctx.fill(); ctx.strokeStyle = '#3a3c48'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#20222b'; ctx.fillRect(418, 378, 36, 24); rrect(ctx, 325, 399, 222, 12, 6); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.rect(SCR.x, SCR.y, SCR.w, SCR.h); ctx.clip();
+    wallpaper(ctx, SCR, st);
+    each((b, i, b0) => { const l = u - b0; if (b.monitor && l > -1.5 && l < SPEC.scenes[i].d + 1.5) b.monitor(ctx, l, st); });
+    if (st.dark > 0) { ctx.fillStyle = `rgba(4,4,8,${clamp(st.dark * 1.05)})`; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h); }
+    each((b, i, b0) => {
+      if (b.offAt == null) return;
+      const col = bump(u, b0 + b.offAt + 0.18, 0.2);
+      if (col > 0) { ctx.fillStyle = `rgba(200,240,255,${col * 0.8})`; ctx.fillRect(SCR.x, SCR.y + SCR.h / 2 - 2, SCR.w, 4); }
+    });
+    ctx.restore();
+    rrect(ctx, CASE.x, CASE.y, CASE.w, CASE.h, 14); ctx.fillStyle = '#14151c'; ctx.fill(); ctx.strokeStyle = '#3a3c48'; ctx.lineWidth = 3; ctx.stroke();
+    rrect(ctx, CASE.x + 12, CASE.y + 14, CASE.w - 24, 216, 8); ctx.fillStyle = '#0d0e14'; ctx.fill(); ctx.strokeStyle = '#2c2e3a'; ctx.lineWidth = 2; ctx.stroke();
+    const lit = 1 - st.dark * 0.85;
+    const acc2 = st.accent === C.cyan ? C.violet : st.accent;
+    ctx.fillStyle = rgba(acc2, 0.4 + 0.6 * lit); ctx.fillRect(CASE.x + 18, CASE.y + 24, 6, 196);
+    ctx.fillRect(CASE.x + 18, CASE.y + 148, CASE.w - 36, 5);
+    ctx.fillStyle = '#1b1d26'; ctx.fillRect(CASE.x + 24, CASE.y + 155, CASE.w - 42, 46);
+    const ang = fanAngle(u);
+    drawFan(ctx, 798, 206, 32, ang, acc2, 0.45 + 0.55 * lit);
+    drawFan(ctx, 764, 298, 18, ang * 1.3, acc2, 0.45 + 0.55 * lit);
+    drawFan(ctx, 818, 298, 18, -ang * 1.3, acc2, 0.45 + 0.55 * lit);
+    if (st.violet > 0) glow(ctx, 790, 240, 160, rgba(C.violet, 0.5), st.violet * lit);
+    rrect(ctx, CASE.x + 14, CASE.y + 240, CASE.w - 28, 36, 6); ctx.fillStyle = '#101118'; ctx.fill();
+    const breath = st.sleep > 0.9 ? 0.35 + 0.35 * Math.sin(u * 1.6) : 1;
+    ctx.fillStyle = rgba(C.cyan, (1 - st.off) * breath); ctx.beginPath(); ctx.arc(848, 136, 6, 0, TAU); ctx.fill();
+    glow(ctx, 848, 136, 22, rgba(C.cyan, 0.8), (1 - st.off) * breath);
+  }
+
+  // ---------------- phone
+  function phonePose(u) {
+    const e = springU(u, T_END - 0.6, SPRING.gentle);
+    const cx = lerp(612, 948, e), top = lerp(902, 1270, e), s = lerp(0.76, 0.56, e);
+    const rot = lerp(-0.05, -0.085, e) + 0.008 * Math.sin(u * 0.35);
+    const bob = 6 * Math.sin(u * 0.5);
+    return { cx, cy: top + bob + (SH * s) / 2, s, rot, skew: 0.07 };
+  }
+  function phoneMatrix(p) {
+    return new DOMMatrix().translate(p.cx, p.cy).rotate((p.rot * 180) / Math.PI).skewY(-p.skew * 57.3 * 0.25).skewX(p.skew * 57.3 * 0.3).scale(p.s).translate(-SW / 2, -SH / 2);
+  }
+  function drawPhone(ctx, u, IMG) {
+    const p = phonePose(u), m = phoneMatrix(p);
+    ctx.save();
+    glow(ctx, p.cx, p.cy, 520, 'rgba(0,200,255,0.10)', 1);
+    ctx.setTransform(m);
+    rrect(ctx, -44, -16, SW + 52, SH + 44, 92); ctx.fillStyle = '#0c0d12'; ctx.fill();
+    rrect(ctx, -30, -24, SW + 60, SH + 48, 92); ctx.fillStyle = '#23252e'; ctx.fill();
+    rrect(ctx, -24, -18, SW + 48, SH + 36, 86); ctx.fillStyle = '#050507'; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#4a4d5a'; rrect(ctx, -30, -24, SW + 60, SH + 48, 92); ctx.stroke();
+    ctx.save(); rrect(ctx, 0, 0, SW, SH, 70); ctx.clip();
+    const i = sceneAt(u), cur = SCREEN[i];
+    const nb = SC[i + 1], nextScreen = i + 1 < SCREEN.length ? SCREEN[i + 1] : cur;
+    const pp = E.inOutCubic(prog(u, nb - 0.7, nb));
+    if (pp > 0 && nextScreen !== cur) {
+      ctx.drawImage(IMG[cur], -pp * SW * 0.3, 0, SW, SH);
+      ctx.fillStyle = `rgba(0,0,0,${pp * 0.5})`; ctx.fillRect(0, 0, SW, SH);
+      ctx.drawImage(IMG[nextScreen], (1 - pp) * SW, 0, SW, SH);
+    } else ctx.drawImage(IMG[cur], 0, 0, SW, SH);
+    each((b, k, b0) => {
+      const l = u - b0;
+      (b.taps || []).forEach((t) => tap(ctx, t.x, t.y, l, t.at));
+      if (b.phone) b.phone(ctx, l);
+    });
+    let dark = 0, dim = 0;
+    each((b, k, b0) => { if (b.phoneDark) dark = Math.max(dark, b.phoneDark(u - b0)); if (b.phoneDim) dim = Math.max(dim, b.phoneDim(u - b0)); });
+    if (dim > 0) { ctx.fillStyle = `rgba(20,20,26,${0.72 * dim})`; ctx.fillRect(0, 0, SW, SH); }
+    if (dark > 0) { ctx.fillStyle = `rgba(2,2,4,${dark})`; ctx.fillRect(0, 0, SW, SH); }
+    const g = ctx.createLinearGradient(0, 0, SW, SH * 0.6); g.addColorStop(0, 'rgba(255,255,255,0.07)'); g.addColorStop(0.45, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, SW, SH);
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // ---------------- cards that fly out of the phone
+  function drawCards(ctx, u, IMG) {
+    const p = phonePose(u), m = phoneMatrix(p);
+    each((b, i, b0) => (b.cards || []).forEach((c) => {
+      const c0 = b0 + c.at, c1 = b0 + c.out;
+      if (u < c0 - 0.05 || u > c1 + 0.6) return;
+      const [sx, sy, sw, sh] = c.rect;
+      const k = springU(u, c0, { stiffness: 210, damping: 17 });
+      const back = E.inBack(prog(u, c1, c1 + 0.5), 1.4);
+      const o = m.transformPoint(new DOMPoint(sx + sw / 2, sy + sh / 2));
+      const ow = sw * p.s, th = (c.tw * sh) / sw;
+      const t = clamp(k - back, -0.2, 1.2);
+      const cx = lerp(o.x, c.tx + c.tw / 2, t), cy = lerp(o.y, c.ty + th / 2, t);
+      const w = lerp(ow, c.tw, t), h = (w * sh) / sw;
+      const rot = lerp(p.rot, -0.02, clamp(t));
+      const press = c.press != null ? bump(u, b0 + c.press, 0.3) * 0.05 : 0;
+      withAlpha(ctx, clamp(t * 3), () => {
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(1 - press, 1 - press);
+        ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 18;
+        rrect(ctx, -w / 2 - 10, -h / 2 - 10, w + 20, h + 20, 26); ctx.fillStyle = '#101118'; ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.save(); rrect(ctx, -w / 2, -h / 2, w, h, 18); ctx.clip();
+        ctx.drawImage(IMG[c.still], sx, sy, sw, sh, -w / 2, -h / 2, w, h); ctx.restore();
+        const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0); g.addColorStop(0, rgba(C.violet, 0.9)); g.addColorStop(1, rgba(C.cyan, 0.9));
+        ctx.strokeStyle = g; ctx.lineWidth = 3; rrect(ctx, -w / 2 - 10, -h / 2 - 10, w + 20, h + 20, 26); ctx.stroke();
+        ctx.restore();
+      });
+    }));
+  }
+
+  // ---------------- network between phone and PC
+  const PULSES = [];
+  each((b, i, b0) => { (b.taps || []).forEach((t) => PULSES.push(b0 + t.at)); (b.pulses || []).forEach((l) => PULSES.push(b0 + l)); });
+  function drawNet(ctx, u) {
+    const p = phonePose(u);
+    const end = [lerp(812, p.cx + 120, ease(u, T_END, T_END + 2)), lerp(918, p.cy - (SH * p.s) / 2 + 10, ease(u, T_END, T_END + 2))];
+    ctx.save();
+    ctx.setLineDash([10, 12]); ctx.lineDashOffset = -u * 9;
+    ctx.strokeStyle = rgba(C.cyan, 0.55); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(...NET[0]); ctx.bezierCurveTo(...NET[1], ...NET[2], ...end); ctx.stroke();
+    ctx.restore();
+    PULSES.forEach((b) => {
+      const k = prog(u, b, b + 0.9);
+      if (k <= 0 || k >= 1) return;
+      const [x, y] = netPoint(1 - E.inOutSine(k));
+      glow(ctx, x, y, 34, rgba(C.cyan, 0.9), 1 - k * 0.5);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill();
+    });
+  }
+
+  // ---------------- type: label, headline (or old-way steps), fact
+  function headSize(ctx, sc) {
+    const lines = [sc.l1, sc.l2].filter(Boolean);
+    return Math.min(...lines.map((l) => M.fitSize(ctx, l, 900, DISPLAY, W - 2 * X0, sc.type === 'title' ? 150 : 132, -0.02)));
+  }
+  function drawCopy(ctx, u) {
+    SPEC.scenes.forEach((s, i) => { if (s.type !== 'end' && u >= SC[i] - 0.7 && u < SC[i + 1]) drawSceneCopy(ctx, u, i); });
+  }
+  function drawLabel(ctx, sc, y, red) {
+    let x = X0;
+    if (sc.n) {
+      text(ctx, sc.n, x, y, font(48, 700, UI), red ? C.red : C.cyan);
+      x += layout(ctx, sc.n, font(48, 700, UI)).width + 18;
+      if (sc.tag || sc.pro) { text(ctx, '—', x, y - 4, font(34, 600, UI), red ? C.red : C.cyan); x += 54; }
+    } else { ctx.fillStyle = red ? C.red : C.cyan; ctx.fillRect(x, y - 22, 34, 6); x += 52; }
+    if (sc.tag) {
+      text(ctx, sc.tag, x, y - 4, font(30, 700, UI), red ? C.red : '#9A9DAA', 'left', 4);
+      x += layout(ctx, sc.tag, font(30, 700, UI), 4).width + sc.tag.length * 4 + 18;
+    }
+    if (sc.pro) {
+      rrect(ctx, x, y - 34, 84, 38, 19); ctx.strokeStyle = C.violet; ctx.lineWidth = 3; ctx.stroke();
+      text(ctx, 'PRO', x + 42, y - 6, font(22, 700, UI), C.violet, 'center', 2);
+    }
+  }
+  function drawSceneCopy(ctx, u, i) {
+    const sc = SPEC.scenes[i], b0 = SC[i], b1 = SC[i + 1], b = B[i];
+    const lead = i === 0 ? 0.7 : 0.25;
+    const out = E.inCubic(prog(u, b1 - 0.75, b1 - 0.38));
+    const lk = springU(u, b0 - lead, SPRING.snappy);
+    if (sc.n || sc.tag || sc.pro) withAlpha(ctx, clamp(lk) * (1 - out), () => drawLabel(ctx, sc, 492 - (1 - lk) * 30 - out * 40, sc.type === 'oldway'));
+    if (sc.type === 'oldway') return drawSteps(ctx, u, i);
+    const size = headSize(ctx, sc), f = font(size, 900, DISPLAY), track = -0.02 * size;
+    [sc.l1, sc.l2].filter(Boolean).forEach((line, li) => {
+      const L = layout(ctx, line, f, track);
+      const base = 612 + li * size * 0.98;
+      L.glyphs.forEach((g, j) => {
+        const k = springU(u, b0 - lead + li * 0.12 + j * 0.012, SPRING.bouncy);
+        if (k <= 0) return;
+        const ex = E.inBack(prog(u, b1 - 0.78 + j * 0.005 + li * 0.03, b1 - 0.4 + j * 0.005 + li * 0.03), 1.3);
+        ctx.save(); ctx.beginPath(); ctx.rect(0, base - size * 1.05, W, size * 1.32); ctx.clip();
+        glyph(ctx, g.ch, X0 + g.cx, base + (1 - k) * size * 0.9 - ex * size * 1.2, f, C.white, 1, 1);
+        ctx.restore();
+      });
+    });
+    if (!sc.fact) return;
+    const fk = ease(u, b0 + 0.4, b0 + 1.1);
+    withAlpha(ctx, fk * (1 - out), () => {
+      const y = 612 + size * 0.98 * ([sc.l1, sc.l2].filter(Boolean).length - 1) + 92;
+      const ff = font(M.fitSize(ctx, sc.fact, 600, UI, W - 2 * X0, 44), 600, UI);
+      ctx.save(); ctx.beginPath(); ctx.rect(X0 - 20, y - 56, W, 80); ctx.clip();
+      const fy = y + (1 - fk) * 40;
+      const hiAt = b0 + (b.hiAt ?? 1.0);
+      if (sc.factHi && sc.fact.includes(sc.factHi)) {
+        const hx = X0 + layout(ctx, sc.fact.slice(0, sc.fact.indexOf(sc.factHi)), ff).width;
+        const hw = layout(ctx, sc.factHi, ff).width, hk = springU(u, hiAt, SPRING.snappy);
+        if (hk > 0) { const fs = parseInt(ff.split(' ')[1]); rrect(ctx, hx - 12, fy - fs * 0.85, (hw + 24) * clamp(hk), fs * 1.15, fs * 0.3); ctx.fillStyle = rgba(C.cyan, 0.22); ctx.fill(); ctx.strokeStyle = C.cyan; ctx.lineWidth = 2; ctx.stroke(); }
+      }
+      text(ctx, sc.fact, X0, fy, ff, b.factViolet != null && u > b0 + b.factViolet ? C.violet : C.cyan);
+      ctx.restore();
+    });
+  }
+  // the old way: numbered steps tick in, then a red line strikes each one out
+  function drawSteps(ctx, u, i) {
+    const sc = SPEC.scenes[i], b0 = SC[i], b1 = SC[i + 1];
+    const steps = sc.steps || [], gap = stepGap(sc), st = b0 + strikeAt(sc);
+    const out = E.inCubic(prog(u, b1 - 0.75, b1 - 0.38));
+    const sz = Math.min(...steps.map((s) => M.fitSize(ctx, `${steps.length}. ${s}`, 700, UI, W - 2 * X0 - 20, 58)));
+    const f = font(sz, 700, UI), lh = sz * 1.32;
+    steps.forEach((s, j) => {
+      const k = springU(u, b0 + 0.3 + j * gap, SPRING.snappy);
+      if (k <= 0.01) return;
+      const y = 600 + j * lh;
+      withAlpha(ctx, clamp(k) * (1 - out), () => {
+        const x = X0 + (1 - k) * 60 - out * 80;
+        text(ctx, `${j + 1}. ${s}`, x, y, f, '#C9CCD8');
+        const w = layout(ctx, `${j + 1}. ${s}`, f).width;
+        const sk = E.inOutCubic(prog(u, st + j * 0.12, st + j * 0.12 + 0.35));
+        if (sk > 0) { ctx.strokeStyle = C.red; ctx.lineWidth = Math.max(5, sz * 0.09); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x - 8, y - sz * 0.33); ctx.lineTo(x - 8 + (w + 16) * sk, y - sz * 0.33); ctx.stroke(); }
+      });
+    });
+    if (sc.fact) {
+      const fk = ease(u, st + 0.3, st + 0.9);
+      withAlpha(ctx, fk * (1 - out), () => text(ctx, sc.fact, X0, 600 + steps.length * lh + 30 + (1 - fk) * 30, font(M.fitSize(ctx, sc.fact, 600, UI, W - 2 * X0, 48), 600, UI), C.red));
+    }
+  }
+
+  // ---------------- end card
+  function drawEnd(ctx, u, IMG) {
+    if (END < 0 || u < T_END - 0.7) return;
+    const ik = springU(u, T_END - 0.2, SPRING.bouncy);
+    if (ik > 0) {
+      const s = 228, x = X0, y = 690;
+      ctx.save(); ctx.translate(x + s / 2, y + s / 2 + (1 - ik) * 80); ctx.scale(ik, ik); ctx.rotate((1 - ik) * -0.2);
+      glow(ctx, 0, 0, 260, 'rgba(0,160,255,0.35)', clamp(ik));
+      ctx.save(); rrect(ctx, -s / 2, -s / 2, s, s, s * 0.23); ctx.clip();
+      ctx.drawImage(IMG.icon, 90, 90, 844, 844, -s / 2, -s / 2, s, s); ctx.restore();
+      ctx.restore();
+    }
+    const f = font(178, 900, DISPLAY);
+    const L = layout(ctx, 'Nexus PC', f, -4);
+    L.glyphs.forEach((g, j) => {
+      const k = springU(u, TE.nexus + 0.1 + j * 0.03, SPRING.bouncy);
+      if (k <= 0) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 960, W, 200); ctx.clip();
+      glyph(ctx, g.ch, X0 + g.cx, 1110 + (1 - k) * 170, f, j >= 6 ? C.cyan : C.white);
+      ctx.restore();
+    });
+    const sk = ease(u, TE.store, TE.store + 0.6);
+    withAlpha(ctx, sk, () => text(ctx, S.store, X0, 1190 + (1 - sk) * 30, font(50, 700, UI), C.white));
+    const bk = springU(u, TE.button, SPRING.bouncy);
+    if (bk > 0) withAlpha(ctx, clamp(bk * 2), () => {
+      const bf = font(46, 700, UI), bw = Math.max(500, layout(ctx, S.bio, bf).width + 120), bh = 92, x = X0, y = 1240;
+      ctx.save(); ctx.translate(x, y + bh / 2); ctx.scale(clamp(bk, 0, 1.2), clamp(bk, 0, 1.2));
+      glow(ctx, bw / 2, 0, 260, rgba(C.cyan, 0.35), 1);
+      rrect(ctx, 0, -bh / 2, bw, bh, bh / 2); ctx.fillStyle = C.cyan; ctx.fill();
+      text(ctx, S.bio, bw / 2, 17, bf, '#04121A', 'center');
+      ctx.restore();
+    });
+    const fk = ease(u, TE.foot, TE.foot + 0.8);
+    withAlpha(ctx, fk, () => {
+      text(ctx, S.foot1, X0, 1420 + (1 - fk) * 20, font(38, 600, UI), '#9A9DAA');
+      text(ctx, S.foot2, X0, 1472 + (1 - fk) * 20, font(38, 600, UI), '#9A9DAA');
+    });
+  }
+
+  const A = SPEC.assets || '../../engine/assets';
+  const shots = ['home', 'monitor', 'touchpad', 'keyboard', 'files', 'rgb', 'auto'];
+  M.film({
+    fonts: [font(100, 900, DISPLAY), font(40, 600, UI), font(40, 700, UI)],
+    images: { ...Object.fromEntries(shots.map((k) => [k, `${A}/screens/${k}.png`])), icon: `${A}/icon.png` },
+    hits: HITS,
+    draw(ctx, u, t, IMG) {
+      const st = pcState(u);
+      backdrop(ctx, u, st);
+      drawPC(ctx, u);
+      drawNet(ctx, u);
+      drawPhone(ctx, u, IMG);
+      drawCopy(ctx, u);
+      drawCards(ctx, u, IMG);
+      each((b, i, b0) => { if (b.world) b.world(ctx, u - b0); });
+      drawEnd(ctx, u, IMG);
+    },
+  });
+}

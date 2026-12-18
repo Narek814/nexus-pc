@@ -1,0 +1,39 @@
+{
+ "id": "w01-d6-1-automations",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "auto",
+   "d": 12,
+   "pro": true,
+   "tag": {
+    "en": "AUTOMATIONS",
+    "ru": "АВТОМАТИЗАЦИИ"
+   },
+   "l1": {
+    "en": "Your PC runs",
+    "ru": "ПК работает"
+   },
+   "l2": {
+    "en": "on a schedule",
+    "ru": "по расписанию"
+   },
+   "fact": {
+    "en": "Works even when your phone is off",
+    "ru": "Даже если телефон выключен"
+   },
+   "say": {
+    "en": "Your PC runs on a schedule, even when your phone is off.",
+    "ru": "ПК работает по расписанию, даже когда телефон выключен."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

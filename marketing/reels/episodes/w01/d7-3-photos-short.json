@@ -1,0 +1,58 @@
+{
+ "id": "w01-d7-3-photos-short",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 8,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Cable",
+     "Unlock",
+     "Wait"
+    ],
+    "ru": [
+     "Кабель",
+     "Разблокировка",
+     "Ожидание"
+    ]
+   },
+   "say": {
+    "en": "Cable, unlock, wait?",
+    "ru": "Кабель, разблокировка, ожидание?"
+   }
+  },
+  {
+   "type": "files",
+   "d": 9,
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "Or one tap",
+    "ru": "Или один тап"
+   },
+   "l2": {
+    "en": "to your PC",
+    "ru": "до ПК"
+   },
+   "say": {
+    "en": "Or one tap to your PC.",
+    "ru": "Или один тап до ПК."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

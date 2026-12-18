@@ -1,0 +1,62 @@
+{
+ "id": "w01-d2-3-fell-asleep",
+ "series": "D",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "n": "23:40",
+   "l1": {
+    "en": "Fell asleep",
+    "ru": "Уснул"
+   },
+   "l2": {
+    "en": "during a movie?",
+    "ru": "под фильм?"
+   },
+   "say": {
+    "en": "Falling asleep during a movie?",
+    "ru": "Засыпаешь под фильм?"
+   }
+  },
+  {
+   "type": "sleep",
+   "d": 14,
+   "mood": "night",
+   "timer": 30,
+   "tag": {
+    "en": "SLEEP TIMER",
+    "ru": "ТАЙМЕР СНА"
+   },
+   "l1": {
+    "en": "Your PC sleeps",
+    "ru": "ПК уснёт"
+   },
+   "l2": {
+    "en": "by itself",
+    "ru": "сам"
+   },
+   "fact": {
+    "en": "Sleep in 30 min",
+    "ru": "Сон через 30 мин"
+   },
+   "factHi": {
+    "en": "30 min",
+    "ru": "30 мин"
+   },
+   "say": {
+    "en": "Set a timer. Your PC goes to sleep by itself.",
+    "ru": "Поставь таймер — ПК уснёт сам."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

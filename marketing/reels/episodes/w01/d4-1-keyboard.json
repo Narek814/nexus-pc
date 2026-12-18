@@ -1,0 +1,38 @@
+{
+ "id": "w01-d4-1-keyboard",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "keyboard",
+   "d": 12,
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "Type on your PC",
+    "ru": "Печатай на ПК"
+   },
+   "l2": {
+    "en": "from your phone",
+    "ru": "с телефона"
+   },
+   "fact": {
+    "en": "Type here — it lands on the PC",
+    "ru": "Пишешь тут — текст на ПК"
+   },
+   "say": {
+    "en": "Type here, and it lands on your PC.",
+    "ru": "Пишешь здесь — текст появляется на ПК."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

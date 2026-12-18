@@ -1,0 +1,68 @@
+{
+ "id": "w01-d3-2-keyboard-vs-getup",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 9,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Get up",
+     "Find the keyboard",
+     "Type one line",
+     "Sit back down"
+    ],
+    "ru": [
+     "Встать",
+     "Найти клавиатуру",
+     "Набрать одну строку",
+     "Сесть обратно"
+    ]
+   },
+   "fact": {
+    "en": "For one search",
+    "ru": "Ради одного поиска"
+   },
+   "say": {
+    "en": "Getting up to type one line?",
+    "ru": "Вставать ради одной строки?"
+   }
+  },
+  {
+   "type": "keyboard",
+   "d": 9,
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "Type from",
+    "ru": "Печатай"
+   },
+   "l2": {
+    "en": "your phone",
+    "ru": "с телефона"
+   },
+   "fact": {
+    "en": "It lands on the PC",
+    "ru": "Текст сразу на ПК"
+   },
+   "say": {
+    "en": "Type from your phone instead.",
+    "ru": "Печатай с телефона."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

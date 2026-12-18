@@ -1,0 +1,135 @@
+{
+ "id": "w01-d1-3-top5",
+ "series": "C",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "l1": {
+    "en": "5 things your iPhone",
+    "ru": "5 вещей, которые"
+   },
+   "l2": {
+    "en": "can do with your PC",
+    "ru": "iPhone умеет с ПК"
+   },
+   "say": {
+    "en": "Five things your iPhone can do with your PC.",
+    "ru": "Пять вещей, которые айфон умеет с ПК."
+   }
+  },
+  {
+   "type": "keyboard",
+   "d": 7,
+   "n": "5",
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "Type on",
+    "ru": "Печатать"
+   },
+   "l2": {
+    "en": "your PC",
+    "ru": "на ПК"
+   },
+   "say": {
+    "en": "Type on it.",
+    "ru": "Печатать."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 7,
+   "n": "4",
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Move",
+    "ru": "Управлять"
+   },
+   "l2": {
+    "en": "the cursor",
+    "ru": "курсором"
+   },
+   "say": {
+    "en": "Move the cursor.",
+    "ru": "Двигать курсор."
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "n": "3",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Send photos",
+    "ru": "Отправлять"
+   },
+   "l2": {
+    "en": "to the PC",
+    "ru": "фото на ПК"
+   },
+   "say": {
+    "en": "Send photos.",
+    "ru": "Отправлять фото."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 7,
+   "n": "2",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Watch",
+    "ru": "Следить"
+   },
+   "l2": {
+    "en": "temperatures",
+    "ru": "за температурой"
+   },
+   "say": {
+    "en": "Watch temperatures.",
+    "ru": "Следить за температурой."
+   }
+  },
+  {
+   "type": "power",
+   "d": 7,
+   "n": "1",
+   "tag": {
+    "en": "POWER",
+    "ru": "ПИТАНИЕ"
+   },
+   "l1": {
+    "en": "Shut it down",
+    "ru": "Выключать"
+   },
+   "l2": {
+    "en": "from the couch",
+    "ru": "с дивана"
+   },
+   "say": {
+    "en": "And shut it down from the couch.",
+    "ru": "И выключать с дивана."
+   }
+  },
+  {
+   "type": "end",
+   "d": 9,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

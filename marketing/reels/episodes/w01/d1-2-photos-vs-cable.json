@@ -1,0 +1,68 @@
+{
+ "id": "w01-d1-2-photos-vs-cable",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 10,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Find the cable",
+     "Unlock the phone",
+     "Trust this computer?",
+     "Copy and wait"
+    ],
+    "ru": [
+     "Найти кабель",
+     "Разблокировать телефон",
+     "«Доверять компьютеру?»",
+     "Копировать и ждать"
+    ]
+   },
+   "fact": {
+    "en": "≈ 3 minutes",
+    "ru": "≈ 3 минуты"
+   },
+   "say": {
+    "en": "Photos to your PC the old way: cable, unlock, trust, wait.",
+    "ru": "Фото на ПК по-старому: кабель, разблокировка, ожидание."
+   }
+  },
+  {
+   "type": "files",
+   "d": 10,
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "One tap.",
+    "ru": "Один тап."
+   },
+   "l2": {
+    "en": "Photo on the PC",
+    "ru": "Фото на ПК"
+   },
+   "fact": {
+    "en": "→ Downloads\\Nexus PC",
+    "ru": "→ Загрузки\\Nexus PC"
+   },
+   "say": {
+    "en": "With Nexus PC it's one tap.",
+    "ru": "С Nexus PC — один тап."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

@@ -1,0 +1,93 @@
+{
+ "id": "w01-d5-3-top3-couch",
+ "series": "C",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "l1": {
+    "en": "Stop getting up",
+    "ru": "Хватит вставать"
+   },
+   "l2": {
+    "en": "from the couch",
+    "ru": "с дивана"
+   },
+   "say": {
+    "en": "Three reasons to stay on the couch.",
+    "ru": "Три причины не вставать с дивана."
+   }
+  },
+  {
+   "type": "power",
+   "d": 7,
+   "n": "1",
+   "tag": {
+    "en": "POWER",
+    "ru": "ПИТАНИЕ"
+   },
+   "l1": {
+    "en": "Shut down",
+    "ru": "Выключить"
+   },
+   "l2": {
+    "en": "the PC",
+    "ru": "ПК"
+   },
+   "say": {
+    "en": "Shut down the PC.",
+    "ru": "Выключить ПК."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 7,
+   "n": "2",
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Click",
+    "ru": "Нажать"
+   },
+   "l2": {
+    "en": "anything",
+    "ru": "что угодно"
+   },
+   "say": {
+    "en": "Click anything.",
+    "ru": "Нажать что угодно."
+   }
+  },
+  {
+   "type": "keyboard",
+   "d": 7,
+   "n": "3",
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "Type",
+    "ru": "Напечатать"
+   },
+   "l2": {
+    "en": "a search",
+    "ru": "запрос"
+   },
+   "say": {
+    "en": "Type a search.",
+    "ru": "Напечатать запрос."
+   }
+  },
+  {
+   "type": "end",
+   "d": 9,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

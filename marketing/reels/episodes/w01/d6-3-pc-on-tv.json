@@ -1,0 +1,71 @@
+{
+ "id": "w01-d6-3-pc-on-tv",
+ "series": "D",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "n": "20:30",
+   "l1": {
+    "en": "PC on the TV?",
+    "ru": "ПК у телевизора?"
+   },
+   "l2": {
+    "en": "Stay on the couch",
+    "ru": "Не вставай"
+   },
+   "say": {
+    "en": "Your PC on the TV? Stay on the couch.",
+    "ru": "ПК подключён к телевизору? Не вставай."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 8,
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Phone",
+    "ru": "Телефон"
+   },
+   "l2": {
+    "en": "is the mouse",
+    "ru": "вместо мыши"
+   },
+   "say": {
+    "en": "Your phone is the mouse.",
+    "ru": "Телефон — это мышь."
+   }
+  },
+  {
+   "type": "keyboard",
+   "d": 8,
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "And the",
+    "ru": "И вместо"
+   },
+   "l2": {
+    "en": "keyboard",
+    "ru": "клавиатуры"
+   },
+   "say": {
+    "en": "And the keyboard.",
+    "ru": "И клавиатура."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

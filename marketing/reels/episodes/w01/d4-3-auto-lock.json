@@ -1,0 +1,59 @@
+{
+ "id": "w01-d4-3-auto-lock",
+ "series": "D",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "n": "22:58",
+   "l1": {
+    "en": "Left your PC",
+    "ru": "Забыл"
+   },
+   "l2": {
+    "en": "unlocked?",
+    "ru": "заблокировать ПК?"
+   },
+   "say": {
+    "en": "Left your PC unlocked again?",
+    "ru": "Опять забыл заблокировать ПК?"
+   }
+  },
+  {
+   "type": "auto",
+   "d": 10,
+   "mood": "night",
+   "pro": true,
+   "clock": "23:00",
+   "tag": {
+    "en": "AUTOMATIONS",
+    "ru": "АВТОМАТИЗАЦИИ"
+   },
+   "l1": {
+    "en": "It locks",
+    "ru": "Он заблокируется"
+   },
+   "l2": {
+    "en": "at 23:00",
+    "ru": "в 23:00"
+   },
+   "fact": {
+    "en": "Every day · 23:00 · Lock PC",
+    "ru": "Каждый день · 23:00 · Блокировка"
+   },
+   "say": {
+    "en": "Now it locks itself at eleven, every night.",
+    "ru": "Теперь он блокируется сам — каждый вечер в одиннадцать."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

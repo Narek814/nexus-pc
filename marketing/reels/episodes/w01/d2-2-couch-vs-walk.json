@@ -1,0 +1,64 @@
+{
+ "id": "w01-d2-2-couch-vs-walk",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 10,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Get off the couch",
+     "Walk to the PC",
+     "Start → Power → Shut down",
+     "Walk back"
+    ],
+    "ru": [
+     "Встать с дивана",
+     "Дойти до ПК",
+     "Пуск → Завершение работы",
+     "Вернуться обратно"
+    ]
+   },
+   "fact": {
+    "en": "Every single night",
+    "ru": "Каждый вечер"
+   },
+   "say": {
+    "en": "Get up, walk over, shut down, walk back. Every night.",
+    "ru": "Встать, дойти, выключить, вернуться. Каждый вечер."
+   }
+  },
+  {
+   "type": "power",
+   "d": 10,
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "Or just",
+    "ru": "Или просто"
+   },
+   "l2": {
+    "en": "one tap",
+    "ru": "один тап"
+   },
+   "say": {
+    "en": "Or one tap from the couch.",
+    "ru": "Или один тап с дивана."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

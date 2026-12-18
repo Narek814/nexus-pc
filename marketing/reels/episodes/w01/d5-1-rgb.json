@@ -1,0 +1,39 @@
+{
+ "id": "w01-d5-1-rgb",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "rgb",
+   "d": 11,
+   "pro": true,
+   "tag": {
+    "en": "LIGHTING",
+    "ru": "ПОДСВЕТКА"
+   },
+   "l1": {
+    "en": "RGB",
+    "ru": "RGB"
+   },
+   "l2": {
+    "en": "in one tap",
+    "ru": "в один тап"
+   },
+   "fact": {
+    "en": "Applied to all devices",
+    "ru": "Применено ко всем устройствам"
+   },
+   "say": {
+    "en": "Change your RGB in one tap.",
+    "ru": "Меняй подсветку в один тап."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

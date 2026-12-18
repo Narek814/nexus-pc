@@ -1,0 +1,38 @@
+{
+ "id": "w01-d3-1-touchpad",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "touchpad",
+   "d": 12,
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Your phone",
+    "ru": "Телефон"
+   },
+   "l2": {
+    "en": "is the mouse",
+    "ru": "вместо мыши"
+   },
+   "fact": {
+    "en": "1 finger — cursor · 2 — scroll",
+    "ru": "1 палец — курсор · 2 — прокрутка"
+   },
+   "say": {
+    "en": "Your phone is the mouse.",
+    "ru": "Телефон вместо мыши."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

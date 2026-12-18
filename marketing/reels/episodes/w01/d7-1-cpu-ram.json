@@ -1,0 +1,38 @@
+{
+ "id": "w01-d7-1-cpu-ram",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "monitor",
+   "d": 13,
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Is your PC",
+    "ru": "ПК не"
+   },
+   "l2": {
+    "en": "overheating?",
+    "ru": "перегревается?"
+   },
+   "fact": {
+    "en": "Check it from your phone",
+    "ru": "Проверь с телефона"
+   },
+   "say": {
+    "en": "Is your PC overheating? Check it from your phone.",
+    "ru": "ПК не перегревается? Проверь с телефона."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

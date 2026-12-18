@@ -1,0 +1,99 @@
+{
+ "id": "w01-d3-3-top3-gaming",
+ "series": "C",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "l1": {
+    "en": "3 must-haves",
+    "ru": "3 вещи"
+   },
+   "l2": {
+    "en": "for a gaming PC",
+    "ru": "для игрового ПК"
+   },
+   "say": {
+    "en": "Three must-haves for a gaming PC.",
+    "ru": "Три вещи для игрового ПК."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 8,
+   "n": "1",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Temps",
+    "ru": "Температуры"
+   },
+   "l2": {
+    "en": "on your phone",
+    "ru": "на телефоне"
+   },
+   "say": {
+    "en": "Temps on your phone.",
+    "ru": "Температуры на телефоне."
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 8,
+   "n": "2",
+   "pro": true,
+   "tag": {
+    "en": "LIGHTING",
+    "ru": "ПОДСВЕТКА"
+   },
+   "l1": {
+    "en": "RGB",
+    "ru": "RGB"
+   },
+   "l2": {
+    "en": "in one tap",
+    "ru": "в один тап"
+   },
+   "fact": {
+    "en": "Applied to all devices",
+    "ru": "На все устройства"
+   },
+   "say": {
+    "en": "RGB in one tap.",
+    "ru": "RGB в один тап."
+   }
+  },
+  {
+   "type": "auto",
+   "d": 9,
+   "n": "3",
+   "pro": true,
+   "tag": {
+    "en": "AUTOMATIONS",
+    "ru": "АВТОМАТИЗАЦИИ"
+   },
+   "l1": {
+    "en": "Lock at 23:00",
+    "ru": "Блокировка"
+   },
+   "l2": {
+    "en": "every day",
+    "ru": "в 23:00"
+   },
+   "say": {
+    "en": "And a PC that locks itself at night.",
+    "ru": "И ПК, который сам блокируется ночью."
+   }
+  },
+  {
+   "type": "end",
+   "d": 9,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

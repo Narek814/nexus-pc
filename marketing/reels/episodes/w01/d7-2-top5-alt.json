@@ -1,0 +1,136 @@
+{
+ "id": "w01-d7-2-top5-alt",
+ "series": "C",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "l1": {
+    "en": "Your iPhone is",
+    "ru": "Твой iPhone —"
+   },
+   "l2": {
+    "en": "a PC remote",
+    "ru": "пульт для ПК"
+   },
+   "say": {
+    "en": "Your iPhone is a remote for your PC.",
+    "ru": "Твой айфон — пульт для ПК."
+   }
+  },
+  {
+   "type": "power",
+   "d": 7,
+   "n": "1",
+   "tag": {
+    "en": "POWER",
+    "ru": "ПИТАНИЕ"
+   },
+   "l1": {
+    "en": "Shut down",
+    "ru": "Выключение"
+   },
+   "l2": {
+    "en": "in one tap",
+    "ru": "в один тап"
+   },
+   "say": {
+    "en": "Shut down.",
+    "ru": "Выключение."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 7,
+   "n": "2",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Live",
+    "ru": "Мониторинг"
+   },
+   "l2": {
+    "en": "monitoring",
+    "ru": "онлайн"
+   },
+   "say": {
+    "en": "Monitoring.",
+    "ru": "Мониторинг."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 7,
+   "n": "3",
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Touchpad",
+    "ru": "Тачпад"
+   },
+   "l2": {
+    "en": "and keyboard",
+    "ru": "и клавиатура"
+   },
+   "say": {
+    "en": "Touchpad and keyboard.",
+    "ru": "Тачпад и клавиатура."
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "n": "4",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Photos",
+    "ru": "Фото"
+   },
+   "l2": {
+    "en": "to the PC",
+    "ru": "на ПК"
+   },
+   "say": {
+    "en": "Photos to the PC.",
+    "ru": "Фото на ПК."
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 7,
+   "n": "5",
+   "pro": true,
+   "tag": {
+    "en": "LIGHTING",
+    "ru": "ПОДСВЕТКА"
+   },
+   "l1": {
+    "en": "RGB",
+    "ru": "RGB"
+   },
+   "l2": {
+    "en": "in one tap",
+    "ru": "в один тап"
+   },
+   "say": {
+    "en": "And RGB.",
+    "ru": "И подсветка."
+   }
+  },
+  {
+   "type": "end",
+   "d": 9,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

@@ -1,0 +1,62 @@
+{
+ "id": "w01-d5-2-forgot-pc-on",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 9,
+   "mood": "night",
+   "tag": {
+    "en": "SOUND FAMILIAR?",
+    "ru": "ЗНАКОМО?"
+   },
+   "steps": {
+    "en": [
+     "Already in bed",
+     "The PC is still on",
+     "Get up and walk over",
+     "Now you're awake"
+    ],
+    "ru": [
+     "Уже лёг",
+     "А ПК не выключен",
+     "Вставать и идти",
+     "Сон пропал"
+    ]
+   },
+   "say": {
+    "en": "In bed, and the PC is still on?",
+    "ru": "Уже лёг, а ПК не выключен?"
+   }
+  },
+  {
+   "type": "power",
+   "d": 10,
+   "mood": "night",
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "Shut it down",
+    "ru": "Выключи его"
+   },
+   "l2": {
+    "en": "from bed",
+    "ru": "из кровати"
+   },
+   "say": {
+    "en": "Shut it down from bed.",
+    "ru": "Выключи его из кровати."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

@@ -1,0 +1,69 @@
+{
+ "id": "w01-d4-2-rgb-vs-app",
+ "series": "B",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 9,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Go to the PC",
+     "Open the lighting app",
+     "Set each device",
+     "Save"
+    ],
+    "ru": [
+     "Подойти к ПК",
+     "Открыть программу подсветки",
+     "Настроить каждое устройство",
+     "Сохранить"
+    ]
+   },
+   "fact": {
+    "en": "For one color",
+    "ru": "Ради одного цвета"
+   },
+   "say": {
+    "en": "Changing your RGB the old way?",
+    "ru": "Менять подсветку по-старому?"
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 9,
+   "pro": true,
+   "tag": {
+    "en": "NEXUS PC",
+    "ru": "NEXUS PC"
+   },
+   "l1": {
+    "en": "One tap.",
+    "ru": "Один тап."
+   },
+   "l2": {
+    "en": "Every device",
+    "ru": "Все устройства"
+   },
+   "fact": {
+    "en": "Applied to all devices",
+    "ru": "Применено ко всем"
+   },
+   "say": {
+    "en": "One tap. Every device.",
+    "ru": "Один тап — и все устройства."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}

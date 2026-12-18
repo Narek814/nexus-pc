@@ -1,0 +1,38 @@
+{
+ "id": "w01-d2-1-gpu-temp",
+ "series": "A",
+ "scenes": [
+  {
+   "type": "monitor",
+   "d": 13,
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "GPU temperature",
+    "ru": "Температура GPU"
+   },
+   "l2": {
+    "en": "in your pocket",
+    "ru": "в кармане"
+   },
+   "fact": {
+    "en": "CPU · GPU · RAM · °C live",
+    "ru": "CPU · GPU · RAM · °C онлайн"
+   },
+   "say": {
+    "en": "Your GPU temperature, live, in your pocket.",
+    "ru": "Температура видеокарты — онлайн, в кармане."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Nexus PC. В App Store."
+   }
+  }
+ ]
+}
