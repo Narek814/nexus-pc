@@ -26,8 +26,10 @@ description: Промо-ролик Nexus PC для TikTok / Reels / Shorts (9:16
 Из `marketing/reels/`, `MOTION_REEL=<папка скилла motion-reel>`:
 1. `engine/run.sh build episodes/w01/*.json` → `build/<id>-en/`, `build/<id>-ru/` (в git не идёт).
 2. `engine/run.sh contact build/*/` → контактные листы `out/build/<id>-<lang>/contact_9x16_p1.png`. Смотреть RU отдельно: тексты длиннее.
-3. Голос (после согласия владельца): один дубль на ролик и язык по `build/<id>-<lang>/vo_script.txt` (фразы через паузу) →
-   `uv run engine/vo.py build/<id>-<lang> split take.wav` → снова `node engine/build.mjs <episode> --lang <lang>` (сцены растягиваются под фразы) →
+3. Голос (после согласия владельца): один дубль на ролик и язык по `build/<id>-<lang>/vo_script.txt` (фразы через пустую строку),
+   `generations_count` 1, не больше ~5 вызовов подряд (на Free есть поминутный лимит). Статус генерации отдаёт `words` — тайминги слов;
+   сохранить их в `words.json` (список `{text, start, end}`). Скачивать по `fallback_download_url` (elevenlabsusercontent.com закрыт прокси) →
+   `uv run engine/vo.py build/<id>-<lang> split take.wav words.json` → снова `node engine/build.mjs <episode> --lang <lang>` (сцены растягиваются под фразы) →
    `uv run engine/vo.py build/<id>-<lang> place`.
 4. `engine/run.sh final build/<id>-<lang>/` → `out/build/<id>-<lang>/final.mp4` (−14 LUFS), затем Whisper.
 - Новые экраны приложения (запуск приложений, профили) — только из новой записи экрана владельца, с масками (`engine/tools/prep_stills.py`).
@@ -60,7 +62,7 @@ description: Промо-ролик Nexus PC для TikTok / Reels / Shorts (9:16
 - EN: голос **Will** (`bIHbv24MWmeRgasZH58o`), `eleven_multilingual_v2`, `voice_settings: {speed: 1.0, stability: 0.65}`. Без многоточий в тексте (иначе тянет слова). Скорость 1.15 владелец счёл слишком быстрой.
 - RU: голос **Leonid** `bg9LrEYQkRYwqkxA8VOy`, модель `eleven_v4`. Brian по-русски не понравился.
 - Ссылки на файлы ElevenLabs: хост `elevenlabsusercontent.com` закрыт — качать по `fallback_download_url` (storage.googleapis.com).
-- Монтаж голоса: `engine/vo.py` — фразы по самым длинным паузам, каждая фраза с начала своей сцены; сетка 120 уд/мин без музыки (period 0.5).
+- Монтаж голоса: `engine/vo.py` — фразы режутся по таймингам слов (паузы между фразами у Will бывают короче пауз внутри фразы), каждая фраза с начала своей сцены; сетка 120 уд/мин без музыки (period 0.5).
 - Голос, созданный на бесплатном тарифе (EN v1/v2 первого ролика), публиковать нельзя — перегенерировать на платном.
 
 ## Проверка слов (Whisper)

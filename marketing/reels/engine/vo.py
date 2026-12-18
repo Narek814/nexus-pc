@@ -2,11 +2,11 @@
 # dependencies = ["numpy", "soundfile"]
 # ///
 # Voice-over for an engine reel. Run from marketing/reels.
-#   uv run engine/vo.py build/<id>-<lang> split <take.wav>   cut the take into its phrases at the longest
-#                                                            silences -> audio/vo/phrase_N.wav + audio/vo_split.json
+#   uv run engine/vo.py build/<id>-<lang> split <take.wav> <words.json>
+#        cut the take into its phrases on the word timestamps -> audio/vo/phrase_N.wav + audio/vo_split.json
 #   node engine/build.mjs <episode> --lang <lang>             stretches scenes to fit the phrases
 #   uv run engine/vo.py build/<id>-<lang> place               put each phrase on its scene start -> audio/vo.wav
-import json, sys
+import json, re, sys
 from pathlib import Path
 import numpy as np, soundfile as sf
 
@@ -15,30 +15,33 @@ tl = json.loads((d / 'timeline.json').read_text())
 vo = d / 'audio' / 'vo'; vo.mkdir(parents=True, exist_ok=True)
 
 if mode == 'split':
+    # Cut on word timestamps (ElevenLabs returns them with the take: list of {text, start, end}).
+    # Silence alone is not enough: a narrator's pause between phrases can be shorter than one inside a phrase.
     x, sr = sf.read(sys.argv[3])
     if x.ndim > 1: x = x.mean(1)
-    n = len(tl['say'])
+    words = [w for w in json.loads(Path(sys.argv[4]).read_text()) if w.get('type', 'word') == 'word']
+    key = lambda t: re.sub(r'[^\w]', '', t.lower())
+    groups, i = [], 0
+    for s in tl['say']:
+        want, got, g = key(s['text']), '', []
+        while i < len(words) and len(got) < len(want):
+            got += key(words[i]['text']); g.append(words[i]); i += 1
+        if got != want: sys.exit(f'words do not match phrase {len(groups) + 1}: {got!r} vs {want!r}')
+        groups.append(g)
+    if i != len(words): sys.exit(f'{len(words) - i} words left over after the last phrase')
     win = int(0.01 * sr)
     rms = np.sqrt(np.convolve(x ** 2, np.ones(win) / win, 'same'))
-    loud = rms > 10 ** (-42 / 20)
-    idx = np.nonzero(loud)[0]
-    a, b = idx[0], idx[-1]
-    # silent runs inside the speech, longest first
-    runs, i = [], a
-    while i < b:
-        if not loud[i]:
-            j = i
-            while j < b and not loud[j]: j += 1
-            runs.append((j - i, i, j)); i = j
-        else: i += 1
-    cuts = sorted(sorted(runs, reverse=True)[:n - 1], key=lambda r: r[1])
-    if len(cuts) < n - 1: sys.exit(f'only {len(cuts) + 1} phrases found, expected {n}')
-    bounds = [a] + [c for r in cuts for c in (r[1], r[2])] + [b]
+    def quietest(t0, t1):  # sample with the least energy between two times
+        j0, j1 = int(t0 * sr), max(int(t0 * sr) + 1, int(t1 * sr))
+        return j0 + int(np.argmin(rms[j0:j1]))
+    n = len(groups)
+    cuts = [0] + [quietest(groups[k][-1]['end'], groups[k + 1][0]['start']) for k in range(n - 1)] + [len(x)]
     out = []
-    for k in range(n):
-        s0 = max(0, bounds[2 * k] - int(0.02 * sr)); s1 = min(len(x), bounds[2 * k + 1] + int(0.06 * sr))
-        seg = x[s0:s1].copy(); f = int(0.008 * sr)
-        seg[:f] *= np.linspace(0, 1, f); seg[-3 * f:] *= np.linspace(1, 0, 3 * f)
+    for k, g in enumerate(groups):
+        s0 = max(cuts[k], int((g[0]['start'] - 0.03) * sr))
+        s1 = min(cuts[k + 1], int((g[-1]['end'] + 0.15) * sr))
+        seg = x[s0:s1].copy(); f = int(0.006 * sr)
+        seg[:f] *= np.linspace(0, 1, f); seg[-4 * f:] *= np.linspace(1, 0, 4 * f)
         sf.write(vo / f'phrase_{k + 1}.wav', seg, sr, subtype='PCM_24')
         out.append({'phrase': k + 1, 'src': [round(s0 / sr, 3), round(s1 / sr, 3)], 'dur': round(len(seg) / sr, 3), 'text': tl['say'][k]['text']})
         print(f"P{k + 1} {len(seg) / sr:5.2f}s  {tl['say'][k]['text']}")
