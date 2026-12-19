@@ -1,0 +1,130 @@
+{
+ "id": "w05-d1-day",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "My PC day,",
+    "ru": "Весь день с ПК —"
+   },
+   "l2": {
+    "en": "all from my phone",
+    "ru": "с телефона"
+   },
+   "hi2": true,
+   "say": {
+    "en": "My PC day, all from my phone.",
+    "ru": "Весь день с ПК — с телефона."
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "pick": true,
+   "n": "09:00",
+   "tag": {
+    "en": "MORNING",
+    "ru": "УТРО"
+   },
+   "l1": {
+    "en": "Photos",
+    "ru": "Фото"
+   },
+   "l2": {
+    "en": "to the PC",
+    "ru": "на ПК"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Morning: photos to the PC.",
+    "ru": "Утро: фото на ПК."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 6,
+   "n": "14:00",
+   "tag": {
+    "en": "AFTERNOON",
+    "ru": "ДЕНЬ"
+   },
+   "l1": {
+    "en": "Checking",
+    "ru": "Смотрю"
+   },
+   "l2": {
+    "en": "the load",
+    "ru": "загрузку"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Afternoon: check the load.",
+    "ru": "День: смотрю загрузку."
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 6,
+   "pro": true,
+   "n": "19:00",
+   "tag": {
+    "en": "EVENING",
+    "ru": "ВЕЧЕР"
+   },
+   "colors": [
+    {
+     "at": 1.0,
+     "hex": "#FF4D9A"
+    }
+   ],
+   "l1": {
+    "en": "Game",
+    "ru": "Игровая"
+   },
+   "l2": {
+    "en": "lights",
+    "ru": "подсветка"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Evening: game lights.",
+    "ru": "Вечер: игровая подсветка."
+   }
+  },
+  {
+   "type": "power",
+   "d": 8,
+   "mood": "night",
+   "timer": 30,
+   "n": "23:30",
+   "tag": {
+    "en": "NIGHT",
+    "ru": "НОЧЬ"
+   },
+   "l1": {
+    "en": "Shutdown",
+    "ru": "Таймер"
+   },
+   "l2": {
+    "en": "timer",
+    "ru": "выключения"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Night: shutdown timer.",
+    "ru": "Ночь: таймер выключения."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

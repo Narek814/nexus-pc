@@ -1,0 +1,75 @@
+{
+ "id": "w05-n1-glow",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "bright": true,
+   "screen": "rgb",
+   "l1": {
+    "en": "Brighter than",
+    "ru": "ПК светится"
+   },
+   "l2": {
+    "en": "a nightlight?",
+    "ru": "ярче ночника?"
+   },
+   "say": {
+    "en": "Your PC glows brighter than your nightlight?",
+    "ru": "ПК светится ярче ночника?"
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 8,
+   "mood": "night",
+   "pro": true,
+   "dim": {
+    "at": 1.0
+   },
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "l1": {
+    "en": "Lights off",
+    "ru": "Погаси подсветку"
+   },
+   "l2": {
+    "en": "from bed",
+    "ru": "из кровати"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Turn the lights off from bed.",
+    "ru": "Погаси подсветку из кровати."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "mood": "night",
+   "dark": true,
+   "screen": "rgb",
+   "l1": {
+    "en": "Good night",
+    "ru": "Спокойной ночи"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Good night.",
+    "ru": "Спокойной ночи."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

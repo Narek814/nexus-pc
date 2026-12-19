@@ -1,0 +1,109 @@
+{
+ "id": "w05-k1-kitchen",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "heat": true,
+   "render": {
+    "from": 62,
+    "to": 74
+   },
+   "screen": "home",
+   "l1": {
+    "en": "Is the render",
+    "ru": "Дорендерилось"
+   },
+   "l2": {
+    "en": "done yet?",
+    "ru": "уже?"
+   },
+   "say": {
+    "en": "Is the render done yet?",
+    "ru": "Дорендерилось уже?"
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 9,
+   "values": {
+    "cpu": 98,
+    "gpu": 41,
+    "ram": 63,
+    "temp": 82
+   },
+   "valuesTo": {
+    "cpu": 12,
+    "gpu": 3,
+    "ram": 41,
+    "temp": 48
+   },
+   "dropAt": {
+    "en": "@kitchen+1.5|5",
+    "ru": "@кухни+1.5|5"
+   },
+   "render": {
+    "from": 74,
+    "to": 100
+   },
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Check the load",
+    "ru": "Проверь загрузку"
+   },
+   "l2": {
+    "en": "from the kitchen",
+    "ru": "с кухни"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Check the load from the kitchen.",
+    "ru": "Проверь загрузку с кухни."
+   }
+  },
+  {
+   "type": "title",
+   "d": 6,
+   "render": {
+    "from": 100,
+    "to": 100
+   },
+   "values": {
+    "cpu": 12,
+    "gpu": 3,
+    "ram": 41,
+    "temp": 48
+   },
+   "screen": "monitor",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "CPU is idle —",
+    "ru": "Процессор отдыхает —"
+   },
+   "l2": {
+    "en": "it's done",
+    "ru": "готово"
+   },
+   "hi2": true,
+   "say": {
+    "en": "CPU is idle — it's done.",
+    "ru": "Процессор отдыхает — готово."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

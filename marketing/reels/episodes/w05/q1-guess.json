@@ -1,0 +1,91 @@
+{
+ "id": "w05-q1-guess",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "game": true,
+   "screen": "home",
+   "l1": {
+    "en": "Guess my",
+    "ru": "Угадай температуру"
+   },
+   "l2": {
+    "en": "GPU temp",
+    "ru": "видеокарты"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Guess my GPU temperature. Answer at the end.",
+    "ru": "Угадай температуру видеокарты. Ответ в конце."
+   }
+  },
+  {
+   "type": "quiz",
+   "d": 8,
+   "game": "cont",
+   "l1": {
+    "en": "Your guess?",
+    "ru": "Твой вариант?"
+   },
+   "choices": [
+    "60°",
+    "75°",
+    "90°"
+   ],
+   "at": {
+    "en": [
+     "@sixty|0.8",
+     "@seventy|2.2",
+     "@ninety|3.6"
+    ],
+    "ru": [
+     "@шестьдесят|0.8",
+     "@семьдесят|2.2",
+     "@девяносто|3.6"
+    ]
+   },
+   "say": {
+    "en": "Sixty? Seventy-five? Ninety?",
+    "ru": "Шестьдесят? Семьдесят пять? Девяносто?"
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 8,
+   "game": "cont",
+   "values": {
+    "cpu": 64,
+    "gpu": 97,
+    "ram": 71,
+    "temp": 84
+   },
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "84 °C",
+    "ru": "84 °C"
+   },
+   "l2": {
+    "en": "live on iPhone",
+    "ru": "вживую на айфоне"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Eighty-four. My iPhone shows it live.",
+    "ru": "Восемьдесят четыре. Айфон показывает это вживую."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

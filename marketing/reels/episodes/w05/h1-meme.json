@@ -1,0 +1,76 @@
+{
+ "id": "w05-h1-meme",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "screen": "files",
+   "l1": {
+    "en": "Meme on your phone,",
+    "ru": "Мем на телефоне,"
+   },
+   "l2": {
+    "en": "need it on your PC?",
+    "ru": "а нужен на ПК?"
+   },
+   "say": {
+    "en": "Meme on your phone, need it on your PC?",
+    "ru": "Мем на телефоне, а нужен на ПК?"
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "pick": true,
+   "pic": "cat",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "One tap —",
+    "ru": "Одно касание —"
+   },
+   "l2": {
+    "en": "and it's there",
+    "ru": "и он там"
+   },
+   "hi2": true,
+   "say": {
+    "en": "One tap — and it's there.",
+    "ru": "Одно касание — и он там."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "files",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Over",
+    "ru": "По домашнему"
+   },
+   "l2": {
+    "en": "home Wi-Fi",
+    "ru": "Wi-Fi"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Over your home Wi-Fi.",
+    "ru": "По домашнему вай-фаю."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

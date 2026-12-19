@@ -1,0 +1,113 @@
+{
+ "id": "w05-t1-tap",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "touchpad",
+   "d": 6,
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Turn",
+    "ru": "Включи"
+   },
+   "l2": {
+    "en": "sound on",
+    "ru": "звук"
+   },
+   "hi2": true,
+   "extraHits": [
+    [
+     0.7,
+     "tick",
+     {
+      "gain": 0.8
+     }
+    ],
+    [
+     1.7,
+     "tick",
+     {
+      "gain": 0.8
+     }
+    ],
+    [
+     2.7,
+     "click",
+     {
+      "gain": 0.7
+     }
+    ],
+    [
+     3.7,
+     "tick",
+     {
+      "gain": 0.8
+     }
+    ],
+    [
+     4.7,
+     "click",
+     {
+      "gain": 0.7
+     }
+    ]
+   ]
+  },
+  {
+   "type": "keyboard",
+   "d": 6,
+   "msg": {
+    "en": "click clack",
+    "ru": "клик-клак"
+   },
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "Click.",
+    "ru": "Клик."
+   },
+   "hi2": true
+  },
+  {
+   "type": "rgb",
+   "d": 7,
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "colors": [
+    {
+     "at": 0.6,
+     "hex": "#00DCFF"
+    },
+    {
+     "at": 1.8,
+     "hex": "#9B5CFF"
+    },
+    {
+     "at": 3.0,
+     "hex": "#FF4D9A"
+    },
+    {
+     "at": 4.2,
+     "hex": "#3CE07A"
+    }
+   ],
+   "l1": {
+    "en": "Glow.",
+    "ru": "Свет."
+   },
+   "hi2": true
+  },
+  {
+   "type": "end",
+   "d": 8
+  }
+ ]
+}

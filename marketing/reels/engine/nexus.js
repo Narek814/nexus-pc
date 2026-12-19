@@ -13,6 +13,10 @@
 //   sched  a schedule rule (opts: clock, from, hex, clockAt): at the clock the PC changes colour, Pro
 // Scene options: movie / game (true | 'cont') paint a film or an abstract game on the monitor; dialog (true | 'cont')
 // an update window until the PC restarts; heat, unlitUntil (beats), hum on a title; power: restart, cool.
+// render {from, to, end?} a render progress window on the PC (100 % shows Done); values on any scene: the phone's
+// monitor screen shows them; extraHits [[beat, sfx, opts]]. monitor: valuesTo + dropAt (load falls, PC calms).
+// rgb: dim {at, ap} drags Brightness to 0 % and applies (lights out). title: bright (lights up), dark (lights out),
+// asleep (PC asleep). quiz: choices[] pop at at[] (voice), a 3-2-1 on the monitor. files: pic 'cat'.
 //   end  end card
 // Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
 // a tap on the phone, the tapped area enlarged on a card, and the screen it opens. own:false drops a type's own
@@ -29,12 +33,14 @@ const STR = {
     shutIn: 'Shutting down in', sleepIn: 'Sleep in', locked: 'Locked', folder: 'Downloads\\Nexus PC', msg: 'Hello from my phone',
     install1: 'Install Nexus PC', install2: 'on your PC and iPhone', lightsOff: 'Lighting off',
     upd1: 'Updates are ready', upd2: 'Restart to finish installing', upd3: 'Restart now', schedAct: 'Set Lighting Color',
+    rendering: 'Rendering', done: 'Done', bright: 'Brightness',
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
     shutIn: 'Выключение через', sleepIn: 'Сон через', locked: 'Заблокировано', folder: 'Загрузки\\Nexus PC', msg: 'Привет с телефона',
     install1: 'Установи Nexus PC', install2: 'на ПК и iPhone', lightsOff: 'Подсветка выкл.',
     upd1: 'Обновления готовы', upd2: 'Перезагрузите, чтобы завершить', upd3: 'Перезагрузить', schedAct: 'Цвет подсветки',
+    rendering: 'Рендеринг', done: 'Готово', bright: 'Яркость',
   },
 };
 
@@ -62,6 +68,9 @@ function behaviour(s, S) {
   if (s.movie) { const own = b.monitor, mv = moviePaint(s); b.monitor = (ctx, l, st) => { mv(ctx, l); if (own) own(ctx, l, st); }; }
   // a game on the monitor: the phone carries the numbers, so a monitor scene keeps the game clean (no rings on the PC)
   if (s.game) { const own = s.type === 'monitor' ? null : b.monitor, gp = gamePaint(s); b.monitor = (ctx, l, st) => { gp(ctx, l); if (own) own(ctx, l, st); }; }
+  if (s.render) { const own = s.type === 'monitor' ? null : b.monitor, rp = renderPaint(s, S, b.renderEnd); b.monitor = (ctx, l, st) => { rp(ctx, l); if (own) own(ctx, l, st); }; }
+  if (s.values && s.type !== 'monitor') { b.phone = (ctx) => ringsPaint(ctx, s.values); b.phoneOn = 'monitor'; }
+  if (s.extraHits) b.hits = [...(b.hits || []), ...s.extraHits.map(([l, sfx, o], k) => [l, `extra ${k + 1}`, sfx, o])];
   if (s.dialog) { const own = b.monitor, dp = dialogPaint(s, S, b.offAt); b.monitor = (ctx, l, st) => { if (own) own(ctx, l, st); dp(ctx, l); }; }
   if (s.own === false) { b.cards = []; b.taps = []; b.hits = (b.hits || []).filter((h) => !/^(card|tap)/.test(h[1])); }
   const a = actsOf(s);
@@ -151,6 +160,53 @@ function dialogPaint(s, S, offAt) {
     });
   };
 }
+// a render window on the PC (plain, no app logo): progress from → to over the scene (or until end), 100 % = Done
+function renderPaint(s, S, endAt) {
+  const d = s.d, r0 = s.render.from ?? 0, r1 = s.render.to ?? 100, end = s.render.end ?? endAt ?? d;
+  return (ctx, l) => {
+    if (l < -0.3 || l > d + 0.3) return;
+    const a = ease(l, -0.3, 0.2) * (1 - ease(l, d, d + 0.3));
+    const p = Math.round(lerp(r0, r1, E.inOutSine(prog(l, 0, end))));
+    withAlpha(ctx, a, () => {
+      const x = SCR.x + 34, y = SCR.y + 46, w = SCR.w - 68, h = 150;
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 24; rrect(ctx, x, y, w, h, 10); ctx.fillStyle = '#1d1f2a'; ctx.fill(); ctx.restore();
+      const done = p >= 100, dk = done ? 1 : 0;
+      text(ctx, done ? S.done : S.rendering, x + 24, y + 46, font(24, 700, UI), done ? '#3CE07A' : C.white);
+      text(ctx, `${p}%`, x + w - 24, y + 46, font(24, 700, UI), done ? '#3CE07A' : C.cyan, 'right');
+      rrect(ctx, x + 24, y + 78, w - 48, 14, 7); ctx.fillStyle = '#2a2c36'; ctx.fill();
+      rrect(ctx, x + 24, y + 78, (w - 48) * p / 100, 14, 7); ctx.fillStyle = done ? '#3CE07A' : C.cyan; ctx.fill();
+      for (let k = 0; k < 8; k++) { ctx.fillStyle = k / 8 < p / 100 ? 'rgba(255,255,255,0.18)' : '#262833'; ctx.fillRect(x + 24 + k * ((w - 48) / 8) + 2, y + 108, (w - 48) / 8 - 4, 22); }
+      if (dk) { ctx.strokeStyle = '#3CE07A'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); const cx = x + 24 + layout(ctx, S.done, font(24, 700, UI)).width + 26; ctx.moveTo(cx, y + 36); ctx.lineTo(cx + 7, y + 44); ctx.lineTo(cx + 20, y + 28); ctx.stroke(); }
+    });
+  };
+}
+// a drawn cat (a generic picture, nobody's meme): face, ears, eyes, whiskers on a warm gradient
+function catPic(ctx, x, y, w, h) {
+  ctx.save(); rrect(ctx, x, y, w, h, Math.min(w, h) * 0.08); ctx.clip();
+  const g = ctx.createLinearGradient(x, y, x, y + h); g.addColorStop(0, '#FFB86B'); g.addColorStop(1, '#FF6FA0');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  const cx = x + w / 2, cy = y + h * 0.58, r = h * 0.34;
+  ctx.fillStyle = '#3A3550';
+  [[-1], [1]].forEach(([sgn]) => { ctx.beginPath(); ctx.moveTo(cx + sgn * r * 0.95, cy - r * 0.35); ctx.lineTo(cx + sgn * r * 0.75, cy - r * 1.25); ctx.lineTo(cx + sgn * r * 0.2, cy - r * 0.85); ctx.fill(); });
+  ctx.beginPath(); ctx.ellipse(cx, cy, r * 1.05, r * 0.88, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#FFE27A'; [[-1], [1]].forEach(([sgn]) => { ctx.beginPath(); ctx.ellipse(cx + sgn * r * 0.4, cy - r * 0.12, r * 0.2, r * 0.24, 0, 0, TAU); ctx.fill(); });
+  ctx.fillStyle = '#14121C'; [[-1], [1]].forEach(([sgn]) => { ctx.beginPath(); ctx.ellipse(cx + sgn * r * 0.4, cy - r * 0.12, r * 0.07, r * 0.2, 0, 0, TAU); ctx.fill(); });
+  ctx.fillStyle = '#FF8FB1'; ctx.beginPath(); ctx.moveTo(cx - r * 0.1, cy + r * 0.2); ctx.lineTo(cx + r * 0.1, cy + r * 0.2); ctx.lineTo(cx, cy + r * 0.32); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = Math.max(1.5, r * 0.035);
+  [-1, 1].forEach((sgn) => [-0.08, 0.08].forEach((dy) => { ctx.beginPath(); ctx.moveTo(cx + sgn * r * 0.3, cy + r * (0.32 + dy)); ctx.lineTo(cx + sgn * r * 1.15, cy + r * (0.26 + dy * 2.2)); ctx.stroke(); }));
+  ctx.restore();
+}
+const pic = (s) => (s.pic === 'cat' ? catPic : photo);
+// the RGB screen's brightness row redrawn at a value (0..100): label, track, knob (same geometry as the real screen)
+function brightPaint(ctx, v, S) {
+  ctx.fillStyle = '#1F1E20'; ctx.fillRect(50, 410, 230, 36); ctx.fillRect(50, 448, 498, 44);
+  text(ctx, `${S.bright}: ${Math.round(v)}%`, 57, 436, font(18, 600, UI), '#E8E8EC');
+  for (let k = 0; k < 19; k++) { ctx.fillStyle = '#4a494e'; ctx.beginPath(); ctx.arc(82 + k * 21.3, 482, 1.6, 0, TAU); ctx.fill(); }
+  const x0 = 57, x1 = 535, kx = lerp(x0 + 28, x1 - 28, v / 100);
+  rrect(ctx, x0, 464, x1 - x0, 8, 4); ctx.fillStyle = '#3a393d'; ctx.fill();
+  rrect(ctx, x0, 464, Math.max(8, kx - x0), 8, 4); ctx.fillStyle = '#8F51FD'; ctx.fill();
+  rrect(ctx, kx - 28, 452, 56, 36, 18); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+}
 // the monitor screen's four rings redrawn with the scene's values (same geometry and colours as the real screen)
 function ringsPaint(ctx, v) {
   const R = [[90, v.cpu, '#8F50FF', '%'], [227, v.gpu, '#00C2FF', '%'], [365, v.ram, '#FF2E51', '%'], [502, v.temp, '#FF8626', '°C']];
@@ -230,19 +286,23 @@ function typeBehaviour(s, S) {
       };
     }
     case 'monitor': {
-      const v = s.values || { cpu: 5, gpu: 0, ram: 44, temp: 45 };
+      const v0 = s.values || { cpu: 5, gpu: 0, ram: 44, temp: 45 }, v1 = s.valuesTo, dropAt = s.dropAt ?? 3.0;
+      const vAt = (l) => (v1 ? Object.fromEntries(Object.keys(v0).map((k) => [k, Math.round(lerp(v0[k], v1[k], ease(l, dropAt, dropAt + 1.2, E.inOutCubic)))])) : v0);
+      const v = v0;
       return {
-        state: s.calm ? (l) => ({ heat: 1 - ease(l, 1.8, 4.2, E.inOutCubic) }) : undefined,
+        renderEnd: dropAt,
+        state: s.calm || v1 ? (l) => ({ heat: 1 - ease(l, v1 ? dropAt : 1.8, v1 ? dropAt + 1.4 : 4.2, E.inOutCubic) }) : undefined,
         screen: s.screen || 'monitor', taps: [], pulses: [0.4],
         cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
         // values given: the phone shows them too (otherwise the real screenshot's own numbers stay)
-        ...(s.values ? { phone: (ctx) => ringsPaint(ctx, v), phoneOn: 'monitor', cardPaint: (ctx) => ringsPaint(ctx, v) } : {}),
-        hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }]],
+        ...(s.values ? { phone: (ctx, l) => ringsPaint(ctx, vAt(l)), phoneOn: 'monitor', cardPaint: (ctx, l) => ringsPaint(ctx, vAt(l)) } : {}),
+        hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }],
+          ...(v1 ? [[dropAt, 'load drops', 'whoosh', { len: 0.8, from: 1400, to: 300, gain: 0.5 }], [dropAt + 1.3, 'idle', 'bell', { pitch: 'E6', gain: 0.5 }]] : [])],
         monitor: (ctx, l) => {
           const m = ease(l, 0.6, 1.6) * (1 - ease(l, d - 0.6, d));
           if (m <= 0) return;
           withAlpha(ctx, m, () => {
-            const vals = [[v.cpu, C.violet, 'CPU'], [v.gpu, C.cyan, 'GPU'], [v.ram, C.red, 'RAM'], [v.temp, C.orange, 'GPU °C']];
+            const w = vAt(l), vals = [[w.cpu, C.violet, 'CPU'], [w.gpu, C.cyan, 'GPU'], [w.ram, C.red, 'RAM'], [w.temp, C.orange, 'GPU °C']];
             vals.forEach(([val, c, lab], i) => {
               const cx = SCR.x + 70 + i * 103, cy = SCR.y + 100, r = 34;
               const k = ease(l, 0.8 + i * 0.2, 2.2 + i * 0.2);
@@ -260,7 +320,7 @@ function typeBehaviour(s, S) {
           withAlpha(ctx, clamp(gt), () => {
             const x = 888 + (1 - gt) * 30, y = 182;
             text(ctx, 'GPU', x, y, font(22, 700, UI), C.orange, 'left', 2);
-            text(ctx, `${v.temp} °C`, x, y + 44, font(44, 700, UI), C.orange);
+            text(ctx, `${vAt(l).temp} °C`, x, y + 44, font(44, 700, UI), C.orange);
             ctx.strokeStyle = rgba(C.orange, 0.7); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 6, y + 52); ctx.lineTo(CASE.x + CASE.w - 30, 230); ctx.stroke();
           });
         },
@@ -343,7 +403,7 @@ function typeBehaviour(s, S) {
           if (k <= 0.01) return;
           withAlpha(ctx, clamp(k), () => {
             const w = 330 * clamp(k, 0, 1.1), h = 240 * clamp(k, 0, 1.1);
-            ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 30; photo(ctx, 296 - w / 2, 660 - h / 2, w, h); ctx.restore();
+            ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 30; pic(s)(ctx, 296 - w / 2, 660 - h / 2, w, h); ctx.restore();
             ctx.strokeStyle = C.cyan; ctx.lineWidth = 5; rrect(ctx, 296 - w / 2 - 6, 660 - h / 2 - 6, w + 12, h + 12, 22); ctx.stroke();
           });
         } : null,
@@ -354,7 +414,7 @@ function typeBehaviour(s, S) {
           if (pk <= 0.01) return;
           withAlpha(ctx, clamp(pk), () => {
             const pw = 200 * pk, ph = 140 * pk;
-            photo(ctx, SCR.x + SCR.w / 2 - pw / 2, SCR.y + 40 + (1 - pk) * 40, pw, ph);
+            pic(s)(ctx, SCR.x + SCR.w / 2 - pw / 2, SCR.y + 40 + (1 - pk) * 40, pw, ph);
             if (pk > 0.6) text(ctx, S.folder, SCR.x + SCR.w / 2, SCR.y + 212, font(17, 700, UI), '#d8dbe6', 'center');
           });
         },
@@ -365,11 +425,28 @@ function typeBehaviour(s, S) {
           const sc = lerp(1, 0.55, k), w = 170 * sc, h = 120 * sc;
           ctx.save(); ctx.translate(x, y); ctx.rotate(0.15 * Math.sin(k * 6));
           ctx.shadowColor = rgba(C.cyan, 0.6); ctx.shadowBlur = 30;
-          photo(ctx, -w / 2, -h / 2, w, h); ctx.restore();
+          pic(s)(ctx, -w / 2, -h / 2, w, h); ctx.restore();
         },
       };
     }
     case 'rgb': {
+      if (s.dim) {                                       // drag Brightness 100 → 0 %, then Apply: the lights go out
+        const a0 = s.dim.at ?? 1.0, a1 = a0 + 1.3, ap = s.dim.ap ?? a1 + 0.7;
+        const val = (l) => 100 * (1 - E.inOutCubic(prog(l, a0, a1)));
+        const kx = (l) => lerp(57 + 28, 535 - 28, val(l) / 100);
+        return {
+          screen: s.screen || 'rgb', pulses: [],
+          taps: [{ at: ap, x: 296, y: 694, send: true }],
+          cards: [{ at: a0 - 0.9, out: d - 0.8, still: 'rgb', rect: [30, 340, 532, 400], tx: 60, ty: 900, tw: 620, press: ap }],
+          hits: [[a0 - 0.9, 'card: brightness', 'pop', { pitch: 'G5', gain: 0.8 }], [a0, 'drag', 'whoosh', { len: 0.65, from: 1800, to: 400, gain: 0.45 }],
+            [ap, 'tap Apply', 'click'], [ap + 0.15, 'lights off', 'thud', { pitch: 120, to: 60, gain: 0.5 }]],
+          phone: (ctx, l) => { brightPaint(ctx, val(l), S); if (l > a0 - 0.3 && l < a1 + 0.3) { ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.beginPath(); ctx.arc(kx(l), 470, 34, 0, TAU); ctx.fill(); } },
+          phoneOn: 'rgb',
+          cardPaint: (ctx, l) => brightPaint(ctx, val(l), S),
+          state: (l) => ({ violet: 1, unlit: ease(l, ap + 0.1, ap + 0.9, E.inOutCubic) }),
+          backGlow: (l) => 0.8 * (1 - ease(l, ap + 0.1, ap + 0.9)),
+        };
+      }
       if (s.colors) {                                    // [{ at, hex }]: pick (tap the colour dot), then Apply 0.8 beat later
         const cs = s.colors.map((c) => ({ ...c, ap: c.at + 0.8 }));
         const hits = [], taps = [], cards = [];
@@ -504,8 +581,30 @@ function typeBehaviour(s, S) {
       hits.push([strikeAt(s), 'struck out', 'thud', { pitch: 90, to: 40, gain: 0.5 }]);
       return { ...none, screen: s.screen || 'home', phoneDim: (l) => ease(l, -0.3, 0.4) * (1 - ease(l, d - 0.6, d)), hits };
     }
+    case 'quiz': {                                     // choices pop in on the voice, a 3-2-1 counts down on the monitor
+      const at = s.at || [0.8, 2.0, 3.2];
+      return {
+        ...none, screen: s.screen || 'home', phoneDim: (l) => ease(l, -0.3, 0.4) * (1 - ease(l, d - 0.6, d)),
+        hits: at.map((a, k) => [a, `choice ${k + 1}`, 'pop', { pitch: ['C5', 'E5', 'G5'][k % 3], gain: 0.75 }]),
+        monitor: (ctx, l) => {
+          let n = null, a0 = 0; at.forEach((a, k) => { if (l >= a) { n = at.length - k; a0 = a; } });
+          if (n == null || l > d) return;
+          const k = springU(l, a0, SPRING.bouncy), a = 1 - ease(l, d - 0.5, d);
+          withAlpha(ctx, a, () => {
+            ctx.fillStyle = 'rgba(6,6,12,0.45)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+            ctx.save(); ctx.translate(SCR.x + SCR.w / 2, SCR.y + SCR.h / 2 + 40); ctx.scale(clamp(k, 0, 1.3), clamp(k, 0, 1.3));
+            text(ctx, String(n), 0, 0, font(150, 900, DISPLAY), C.white, 'center'); ctx.restore();
+          });
+        },
+      };
+    }
     case 'title': {
       const b = { ...none, screen: s.screen || 'home' };
+      if (s.bright || s.dark || s.asleep) {
+        b.state = (l) => ({ ...(s.bright ? { violet: ease(l, -0.5, 0.6), glare: ease(l, -0.5, 0.6) * (1 - ease(l, d - 0.3, d + 1.2)) } : {}), ...(s.dark ? { violet: 1, unlit: 1 } : {}), ...(s.asleep ? { sleep: 1 } : {}) });
+        if (s.bright) b.backGlow = (l) => 1.1 * ease(l, -0.5, 0.6) * (1 - ease(l, d, d + 0.5));
+        return b;
+      }
       if (s.heat || s.unlitUntil != null) b.state = (l) => ({
         ...(s.heat ? { heat: ease(l, -0.5, 0.8) } : {}),
         ...(s.unlitUntil != null ? { unlit: 1 - ease(l, s.unlitUntil, s.unlitUntil + 0.6) } : {}),
@@ -637,18 +736,18 @@ export function reel(SPEC) {
 
   // ---------------- PC state
   function pcState(u) {
-    let off = 0, sleep = 0, violet = 0, unlit = 0, heat = 0, tint = null, tintK = 0;
+    let off = 0, sleep = 0, violet = 0, unlit = 0, heat = 0, glare = 0, tint = null, tintK = 0;
     each((b, i, b0) => {
       if (!b.state) return;
       const r = b.state(u - b0);
-      off = Math.max(off, r.off || 0); sleep = Math.max(sleep, r.sleep || 0); violet = Math.max(violet, r.violet || 0); unlit = Math.max(unlit, r.unlit || 0);
+      off = Math.max(off, r.off || 0); sleep = Math.max(sleep, r.sleep || 0); violet = Math.max(violet, r.violet || 0); unlit = Math.max(unlit, r.unlit || 0); glare = Math.max(glare, r.glare || 0);
       if (r.heat != null) heat = r.heat;                 // later scenes override (a check that shows all is well calms the PC)
       if (r.tintK > 0) { tint = r.tint; tintK = r.tintK; }
     });
     if (END >= 0) { const e = ease(u, T_END - 0.2, T_END + 0.8); sleep *= 1 - e; unlit *= 1 - e; heat *= 1 - e; }
     let accent = mix(C.cyan, C.violet, violet);
     if (tint) accent = mix(accent === C.cyan ? C.violet : accent, tint, tintK);
-    return { off, sleep, violet, unlit, heat, tint: tint && tintK > 0.5 ? tint : null, accent, dark: Math.max(off, sleep * 0.85) };
+    return { off, sleep, violet, unlit, heat, glare, tint: tint && tintK > 0.5 ? tint : null, accent, dark: Math.max(off, sleep * 0.85) };
   }
   function fanAngle(u) {
     const speed = (x) => { const s = pcState(x); return (0.25 + 2.6 * (1 - Math.max(s.off, s.sleep * 0.9))) * (1 + 2.2 * s.heat); };
@@ -719,6 +818,11 @@ export function reel(SPEC) {
     drawFan(ctx, 764, 298, 18, ang * 1.3, acc2, 0.45 + 0.55 * lit);
     drawFan(ctx, 818, 298, 18, -ang * 1.3, acc2, 0.45 + 0.55 * lit);
     if (st.violet > 0) glow(ctx, 790, 240, 160, rgba(C.violet, 0.5), st.violet * lit);
+    if (st.glare > 0) {                                  // lights way too bright: the whole corner floods violet and pink
+      glow(ctx, 790, 260, 520, 'rgba(176,96,255,0.75)', st.glare);
+      glow(ctx, 640, 430, 700, 'rgba(255,80,190,0.35)', st.glare);
+      glow(ctx, 790, 240, 200, 'rgba(255,255,255,0.55)', st.glare * (0.85 + 0.15 * Math.sin(u * 4)));
+    }
     if (st.tint) glow(ctx, 790, 240, 190, rgba(st.accent, 0.55), lit);
     if (st.heat > 0) {                                   // hot PC: orange glow on the case, heat shimmer lines above it
       glow(ctx, 790, 250, 210, rgba(C.orange, 0.55), st.heat * (0.8 + 0.2 * Math.sin(u * 5)));
@@ -913,6 +1017,7 @@ export function reel(SPEC) {
     const lk = springU(u, b0 - lead, SPRING.snappy);
     if (sc.n || sc.tag || sc.pro) withAlpha(ctx, clamp(lk) * (1 - out), () => drawLabel(ctx, sc, 492 - (1 - lk) * 30 - out * 40, sc.type === 'oldway'));
     if (sc.type === 'oldway') return drawSteps(ctx, u, i);
+    if (sc.type === 'quiz') return drawQuiz(ctx, u, i);
     const size = headSize(ctx, sc), f = font(size, 900, DISPLAY), track = -0.02 * size;
     [sc.l1, sc.l2].filter(Boolean).forEach((line, li) => {
       const L = layout(ctx, line, f, track);
@@ -966,6 +1071,28 @@ export function reel(SPEC) {
       const fk = ease(u, st + 0.3, st + 0.9);
       withAlpha(ctx, fk * (1 - out), () => text(ctx, sc.fact, X0, 600 + steps.length * lh + 30 + (1 - fk) * 30, font(M.fitSize(ctx, sc.fact, 600, UI, W - 2 * X0, 48), 600, UI), C.red));
     }
+  }
+
+  // the quiz: the question on top, then big choice pills in a column, each on its word
+  function drawQuiz(ctx, u, i) {
+    const sc = SPEC.scenes[i], b0 = SC[i], b1 = SC[i + 1], at = sc.at || [0.8, 2.0, 3.2];
+    const out = E.inCubic(prog(u, b1 - 0.75, b1 - 0.38));
+    if (sc.l1) {
+      const qk = springU(u, b0 - 0.25, SPRING.snappy);
+      withAlpha(ctx, clamp(qk) * (1 - out), () => text(ctx, sc.l1, X0, 600, font(M.fitSize(ctx, sc.l1, 900, DISPLAY, W - 2 * X0, 96), 900, DISPLAY), C.white));
+    }
+    (sc.choices || []).forEach((c, k) => {
+      const pk = springU(u, b0 + at[k], SPRING.bouncy);
+      if (pk <= 0.01) return;
+      const y = 680 + k * 178, w = 300, h = 140;
+      withAlpha(ctx, clamp(pk * 2) * (1 - out), () => {
+        ctx.save(); ctx.translate(X0 + w / 2 - out * 80, y + h / 2); ctx.scale(clamp(pk, 0, 1.2), clamp(pk, 0, 1.2));
+        rrect(ctx, -w / 2, -h / 2, w, h, 36); ctx.fillStyle = '#161824'; ctx.fill();
+        ctx.strokeStyle = [C.cyan, C.violet, C.orange][k % 3]; ctx.lineWidth = 5; ctx.stroke();
+        text(ctx, c, 0, 38, font(104, 900, DISPLAY), C.white, 'center');
+        ctx.restore();
+      });
+    });
   }
 
   // ---------------- end card

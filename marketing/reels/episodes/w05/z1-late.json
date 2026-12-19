@@ -1,0 +1,78 @@
+{
+ "id": "w05-z1-late",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "movie": true,
+   "screen": "home",
+   "n": "00:50",
+   "l1": {
+    "en": "Falling asleep",
+    "ru": "Опять уснёшь"
+   },
+   "l2": {
+    "en": "to a show again?",
+    "ru": "под сериал?"
+   },
+   "say": {
+    "en": "Falling asleep to a show again?",
+    "ru": "Опять уснёшь под сериал?"
+   }
+  },
+  {
+   "type": "sleep",
+   "d": 9,
+   "mood": "night",
+   "movie": "cont",
+   "timer": 30,
+   "tag": {
+    "en": "SLEEP TIMER",
+    "ru": "ТАЙМЕР СНА"
+   },
+   "l1": {
+    "en": "Set",
+    "ru": "Поставь"
+   },
+   "l2": {
+    "en": "a timer",
+    "ru": "таймер"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Set a timer.",
+    "ru": "Поставь таймер."
+   }
+  },
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "asleep": true,
+   "screen": "home",
+   "l1": {
+    "en": "It sleeps",
+    "ru": "ПК уснёт"
+   },
+   "l2": {
+    "en": "after you do",
+    "ru": "следом за тобой"
+   },
+   "hi2": true,
+   "say": {
+    "en": "The PC sleeps after you do.",
+    "ru": "ПК уснёт следом за тобой."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

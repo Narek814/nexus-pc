@@ -1,0 +1,77 @@
+{
+ "id": "w05-o1-steps",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 8,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "КАК РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Get up",
+     "Start",
+     "Power",
+     "Shut down"
+    ],
+    "ru": [
+     "Встать",
+     "Пуск",
+     "Завершение работы",
+     "Выключить"
+    ]
+   },
+   "say": {
+    "en": "Shutting down takes four steps.",
+    "ru": "Выключить ПК — четыре шага."
+   }
+  },
+  {
+   "type": "power",
+   "d": 6,
+   "tapAt": 1.4,
+   "cardAt": 0.3,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "Or one.",
+    "ru": "Или один."
+   },
+   "hi2": true,
+   "say": {
+    "en": "Or one.",
+    "ru": "Или один."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "From any room",
+    "ru": "Из любой комнаты"
+   },
+   "l2": {
+    "en": "at home",
+    "ru": "дома"
+   },
+   "hi2": true,
+   "say": {
+    "en": "From any room at home.",
+    "ru": "Из любой комнаты дома."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}
