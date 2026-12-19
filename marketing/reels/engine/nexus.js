@@ -236,7 +236,7 @@ function typeBehaviour(s, S) {
         screen: s.screen || 'monitor', taps: [], pulses: [0.4],
         cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
         // values given: the phone shows them too (otherwise the real screenshot's own numbers stay)
-        ...(s.values ? { phone: (ctx) => ringsPaint(ctx, v), cardPaint: (ctx) => ringsPaint(ctx, v) } : {}),
+        ...(s.values ? { phone: (ctx) => ringsPaint(ctx, v), phoneOn: 'monitor', cardPaint: (ctx) => ringsPaint(ctx, v) } : {}),
         hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }]],
         monitor: (ctx, l) => {
           const m = ease(l, 0.6, 1.6) * (1 - ease(l, d - 0.6, d));
@@ -429,7 +429,7 @@ function typeBehaviour(s, S) {
       return {
         screen: s.screen || 'auto', taps: [], pulses: [clockAt],
         cards: [{ at: cardAt, out: d - 1.0, still: 'auto', rect: [22, 436, 548, 258], tx: 40, ty: 980, tw: 700 }],
-        phone: (ctx) => schedPaint(ctx, to, S), cardPaint: (ctx) => schedPaint(ctx, to, S),
+        phone: (ctx) => schedPaint(ctx, to, S), phoneOn: 'auto', cardPaint: (ctx) => schedPaint(ctx, to, S),
         hits: [[cardAt, 'card: schedule', 'pop', { pitch: 'E5', gain: 0.8 }], [clockAt, `${to} on PC`, 'tick'],
           [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
         state: (l) => (l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),
@@ -774,7 +774,8 @@ export function reel(SPEC) {
     each((b, k, b0) => {
       const l = u - b0;
       (b.taps || []).forEach((t) => tap(ctx, t.x, t.y, l, t.at));
-      if (b.phone) b.phone(ctx, l);
+      // phoneOn: the paint belongs to one screen (values drawn onto that screenshot), wherever it is on show
+      if (b.phone && (!b.phoneOn || screenAt(u) === b.phoneOn)) b.phone(ctx, l);
     });
     let dark = 0, dim = 0;
     each((b, k, b0) => { if (b.phoneDark) dark = Math.max(dark, b.phoneDark(u - b0)); if (b.phoneDim) dim = Math.max(dim, b.phoneDim(u - b0)); });
