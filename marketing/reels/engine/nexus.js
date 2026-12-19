@@ -24,12 +24,12 @@ const STR = {
   en: {
     store: 'Download on the App Store', bio: 'Link in bio', foot1: 'For Windows PCs', foot2: 'Works on your home network',
     shutIn: 'Shutting down in', sleepIn: 'Sleep in', locked: 'Locked', folder: 'Downloads\\Nexus PC', msg: 'Hello from my phone',
-    install1: 'Install Nexus PC', install2: 'on your iPhone and PC', lightsOff: 'Lighting off',
+    install1: 'Install Nexus PC', install2: 'on your PC and iPhone', lightsOff: 'Lighting off',
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
     shutIn: 'Выключение через', sleepIn: 'Сон через', locked: 'Заблокировано', folder: 'Загрузки\\Nexus PC', msg: 'Привет с телефона',
-    install1: 'Установи Nexus PC', install2: 'на iPhone и ПК', lightsOff: 'Подсветка выкл.',
+    install1: 'Установи Nexus PC', install2: 'на ПК и iPhone', lightsOff: 'Подсветка выкл.',
   },
 };
 
@@ -319,9 +319,13 @@ function typeBehaviour(s, S) {
       };
     }
     case 'install': {
-      const ringAt = 0.35, popAt = 1.5, sendAt = 1.75, landAt = 2.7;
+      // installAt: the beat the narrator says "Install" (after the topic line); the icon shows up just before it
+      const a = s.installAt ?? 0, showAt = Math.max(0.2, a - 0.5);
+      const ringAt = a + 0.35, popAt = a + 1.5, sendAt = a + 1.75, landAt = a + 2.7;
       return {
-        ...none, screen: s.screen || 'home', install: { ringAt, popAt, sendAt, landAt }, trayAt: landAt,
+        // hookScreen: while the topic line is said the phone shows the feature's screen, then drops out for the install
+        ...none, screen: s.hookScreen || s.screen || 'home', hookOut: s.hookScreen ? showAt : null,
+        install: { showAt, ringAt, popAt, sendAt, landAt }, trayAt: landAt,
         hits: [[ringAt, 'download', 'tick', { gain: 0.5 }], [popAt, 'installed', 'pop', { pitch: 'E5', gain: 0.8 }],
           [sendAt, 'to the PC', 'whoosh', { len: 0.5, from: 800, to: 2800, gain: 0.5 }], [landAt, 'Nexus PC on the PC', 'bell', { pitch: 'A5', gain: 0.5 }]],
         world: (ctx, l) => {
@@ -428,7 +432,9 @@ export function reel(SPEC) {
     const ev = [];
     SPEC.scenes.forEach((s, i) => {
       const want = s.type === 'end' ? 'home' : B[i].screen;
-      if (i > 0 && want) ev.push({ t0: SC[i] - (DUR[s.enter] ?? 0.7), to: want, kind: s.enter || 'push' });
+      // after a hook screen the phone is away when scene 2 starts, so its screen is swapped while hidden
+      if (i === 1 && want && B[0].hookOut != null) ev.push({ t0: SC[0] + B[0].hookOut + 0.8, to: want, kind: 'tab' });
+      else if (i > 0 && want) ev.push({ t0: SC[i] - (DUR[s.enter] ?? 0.7), to: want, kind: s.enter || 'push' });
       (B[i].go || []).forEach((g) => ev.push({ t0: SC[i] + g.at, to: g.to, kind: g.kind }));
     });
     ev.sort((a, b) => a.t0 - b.t0);
@@ -439,6 +445,14 @@ export function reel(SPEC) {
   B.forEach((b, i) => (b.cards || []).forEach((c) => { if (!c.still) c.still = screenAt(SC[i] + (c.press ?? c.at) - 0.05); }));
   // a how-to opens without the phone: it comes in with the first step
   const PHONE_IN = SPEC.scenes[0].type === 'install' ? SC[1] - 0.55 : null;
+  // ... unless it opens on a hook screen: in at the start, out when "Install" is said, back with the first step
+  const HOOK_OUT = PHONE_IN != null && B[0].hookOut != null ? SC[0] + B[0].hookOut - 0.3 : null;
+  const phoneVis = (u, lag = 0) => {
+    if (PHONE_IN == null) return 1;
+    const back = springU(u, PHONE_IN + lag, SPRING.gentle);
+    if (HOOK_OUT == null) return back;
+    return springU(u, 0.05 + lag, SPRING.gentle) * (1 - E.inCubic(prog(u, HOOK_OUT, HOOK_OUT + 0.5))) + back;
+  };
   const TRAY = B.reduce((t, b, i) => (b.trayAt != null ? Math.min(t, SC[i] + b.trayAt) : t), Infinity);
 
   // ---------------- sounds
@@ -543,7 +557,7 @@ export function reel(SPEC) {
   // ---------------- phone
   function phonePose(u) {
     const e = springU(u, T_END - 0.6, SPRING.gentle);
-    const inK = PHONE_IN == null ? 1 : springU(u, PHONE_IN, SPRING.gentle);
+    const inK = phoneVis(u);
     const cx = lerp(612, 948, e), top = lerp(902, 1270, e) + (1 - inK) * 1150, s = lerp(0.76, 0.56, e);
     const rot = lerp(-0.05, -0.085, e) + 0.008 * Math.sin(u * 0.35);
     const bob = 6 * Math.sin(u * 0.5);
@@ -627,7 +641,7 @@ export function reel(SPEC) {
   each((b, i, b0) => { (b.taps || []).forEach((t) => { if (t.send !== false) PULSES.push(b0 + t.at); }); (b.pulses || []).forEach((l) => PULSES.push(b0 + l)); });
   function drawNet(ctx, u) {
     const p = phonePose(u);
-    const na = PHONE_IN == null ? 1 : clamp(springU(u, PHONE_IN + 0.3, SPRING.gentle));
+    const na = clamp(phoneVis(u, 0.3));
     if (na <= 0.01) return;
     const end = [lerp(812, p.cx + 120, ease(u, T_END, T_END + 2)), lerp(918, p.cy - (SH * p.s) / 2 + 10, ease(u, T_END, T_END + 2))];
     ctx.save(); ctx.globalAlpha = na;
@@ -656,10 +670,10 @@ export function reel(SPEC) {
       if (s.type === 'install') drawInstall(ctx, u, i, IMG);
     });
   }
-  // "1 · Install Nexus PC on your iPhone and PC": the icon downloads (ring), pops, then a pulse goes to the PC
+  // "1 · Install Nexus PC on your PC and iPhone": the icon downloads (ring), pops, then a pulse goes to the PC
   function drawInstall(ctx, u, i, IMG) {
     const b0 = SC[i], b1 = SC[i + 1], ia = B[i].install;
-    const k = springU(u, b0 + 0.2, SPRING.snappy);
+    const k = springU(u, b0 + ia.showAt, SPRING.snappy);
     if (k <= 0.01) return;
     const out = E.inCubic(prog(u, b1 - 0.75, b1 - 0.3));
     const s = 250, x = X0, y = 930 + (1 - k) * 60 + out * 40;

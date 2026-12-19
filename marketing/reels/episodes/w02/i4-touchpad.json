@@ -4,7 +4,7 @@
  "scenes": [
   {
    "type": "install",
-   "d": 6,
+   "d": 8,
    "tag": {
     "en": "HOW TO",
     "ru": "КАК"
@@ -18,9 +18,14 @@
     "ru": "тачпад для ПК"
    },
    "say": {
-    "en": "Install Nexus PC on your iPhone and PC.",
-    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
-   }
+    "en": "Use your iPhone as a touchpad for your PC. Install Nexus PC on your PC and iPhone.",
+    "ru": "Айфон как тачпад для ПК. Установи Нексус Пи-Си на ПК и айфон."
+   },
+   "installAt": {
+    "en": "@Install|3.0",
+    "ru": "@Установи|3.0"
+   },
+   "hookScreen": "touchpad"
   },
   {
    "type": "step",

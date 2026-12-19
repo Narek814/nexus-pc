@@ -4,23 +4,28 @@
  "scenes": [
   {
    "type": "install",
-   "d": 6,
+   "d": 8,
    "tag": {
     "en": "HOW TO",
     "ru": "КАК"
    },
    "l1": {
-    "en": "Change your PC's",
+    "en": "PC lighting",
     "ru": "Подсветка ПК"
    },
    "l2": {
-    "en": "RGB lighting",
+    "en": "from your phone",
     "ru": "с телефона"
    },
    "say": {
-    "en": "Install Nexus PC on your iPhone and PC.",
-    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+    "en": "Control your PC lighting from your phone. Install Nexus PC on your PC and iPhone.",
+    "ru": "Подсветка ПК с телефона. Установи Нексус Пи-Си на ПК и айфон."
    },
+   "installAt": {
+    "en": "@Install|3.0",
+    "ru": "@Установи|3.0"
+   },
+   "hookScreen": "rgb",
    "pro": true
   },
   {

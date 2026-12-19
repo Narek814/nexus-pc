@@ -4,7 +4,7 @@
  "scenes": [
   {
    "type": "install",
-   "d": 6,
+   "d": 8,
    "tag": {
     "en": "HOW TO",
     "ru": "КАК"
@@ -18,9 +18,14 @@
     "ru": "сам по ночам"
    },
    "say": {
-    "en": "Install Nexus PC on your iPhone and PC.",
-    "ru": "Установи Нексус Пи-Си на айфон и компьютер."
+    "en": "Your PC goes to sleep on its own every night. Install Nexus PC on your PC and iPhone.",
+    "ru": "Компьютер сам засыпает по ночам. Установи Нексус Пи-Си на ПК и айфон."
    },
+   "installAt": {
+    "en": "@Install|3.0",
+    "ru": "@Установи|3.0"
+   },
+   "hookScreen": "auto_night",
    "pro": true
   },
   {
