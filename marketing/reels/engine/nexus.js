@@ -10,6 +10,9 @@
 //   install  how-to opener: topic headline + "1 · Install Nexus PC" with the app icon; the phone comes in after it
 //   step  a how-to step: n, caption l1/l2 (hi2: line 2 in cyan), taps on the phone (acts)
 //   night  Night template saved: lights off, pause, sleep, Pro
+//   sched  a schedule rule (opts: clock, from, hex, clockAt): at the clock the PC changes colour, Pro
+// Scene options: movie / game (true | 'cont') paint a film or an abstract game on the monitor; dialog (true | 'cont')
+// an update window until the PC restarts; heat, unlitUntil (beats), hum on a title; power: restart, cool.
 //   end  end card
 // Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
 // a tap on the phone, the tapped area enlarged on a card, and the screen it opens. own:false drops a type's own
@@ -25,11 +28,13 @@ const STR = {
     store: 'Download on the App Store', bio: 'Link in bio', foot1: 'For Windows PCs', foot2: 'Works on your home network',
     shutIn: 'Shutting down in', sleepIn: 'Sleep in', locked: 'Locked', folder: 'Downloads\\Nexus PC', msg: 'Hello from my phone',
     install1: 'Install Nexus PC', install2: 'on your PC and iPhone', lightsOff: 'Lighting off',
+    upd1: 'Updates are ready', upd2: 'Restart to finish installing', upd3: 'Restart now', schedAct: 'Set Lighting Color',
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
     shutIn: 'Выключение через', sleepIn: 'Сон через', locked: 'Заблокировано', folder: 'Загрузки\\Nexus PC', msg: 'Привет с телефона',
     install1: 'Установи Nexus PC', install2: 'на ПК и iPhone', lightsOff: 'Подсветка выкл.',
+    upd1: 'Обновления готовы', upd2: 'Перезагрузите, чтобы завершить', upd3: 'Перезагрузить', schedAct: 'Цвет подсветки',
   },
 };
 
@@ -55,6 +60,9 @@ const X0 = 72;
 function behaviour(s, S) {
   const b = typeBehaviour(s, S);
   if (s.movie) { const own = b.monitor, mv = moviePaint(s); b.monitor = (ctx, l, st) => { mv(ctx, l); if (own) own(ctx, l, st); }; }
+  // a game on the monitor: the phone carries the numbers, so a monitor scene keeps the game clean (no rings on the PC)
+  if (s.game) { const own = s.type === 'monitor' ? null : b.monitor, gp = gamePaint(s); b.monitor = (ctx, l, st) => { gp(ctx, l); if (own) own(ctx, l, st); }; }
+  if (s.dialog) { const own = b.monitor, dp = dialogPaint(s, S, b.offAt); b.monitor = (ctx, l, st) => { if (own) own(ctx, l, st); dp(ctx, l); }; }
   if (s.own === false) { b.cards = []; b.taps = []; b.hits = (b.hits || []).filter((h) => !/^(card|tap)/.test(h[1])); }
   const a = actsOf(s);
   return { ...b, cards: [...(b.cards || []), ...a.cards], taps: [...(b.taps || []), ...a.taps], hits: [...(b.hits || []), ...a.hits], go: a.go };
@@ -92,23 +100,94 @@ function moviePaint(s) {
         });
       };
 }
+// an abstract game (no title, no logo, nothing from a real game): dusk sky, a scrolling grid floor, hills, a HUD
+function gamePaint(s) {
+  const d = s.d, cont = s.game === 'cont';
+  return (ctx, l) => {
+    const r = SCR, a = (cont ? (l >= 0 ? 1 : 0) : ease(l, -1, 0)) * (l <= d ? 1 : 0);
+    withAlpha(ctx, a, () => {
+      const hz = r.y + r.h * 0.56;
+      const g = ctx.createLinearGradient(0, r.y, 0, hz); g.addColorStop(0, '#120a2a'); g.addColorStop(1, '#5a2a6e');
+      ctx.fillStyle = g; ctx.fillRect(r.x, r.y, r.w, hz - r.y);
+      ctx.fillStyle = '#0a0716'; ctx.fillRect(r.x, hz, r.w, r.y + r.h - hz);
+      glow(ctx, r.x + r.w * 0.5, hz, 150, 'rgba(255,120,80,0.9)', 0.9);
+      ctx.fillStyle = '#1a0f33'; ctx.beginPath(); ctx.moveTo(r.x, hz);
+      for (let x = 0; x <= r.w; x += 16) ctx.lineTo(r.x + x, hz - 18 - 22 * Math.abs(Math.sin(x * 0.021 + 1.3)) - 10 * Math.sin(x * 0.07));
+      ctx.lineTo(r.x + r.w, hz); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.rect(r.x, hz, r.w, r.h); ctx.clip();
+      ctx.strokeStyle = 'rgba(0,220,255,0.55)'; ctx.lineWidth = 1.5;
+      const cx = r.x + r.w / 2 + 30 * Math.sin(l * 0.4);
+      for (let k = -9; k <= 9; k++) { ctx.beginPath(); ctx.moveTo(cx + k * 14, hz); ctx.lineTo(cx + k * 90, r.y + r.h); ctx.stroke(); }
+      for (let k = 0; k < 7; k++) { const p = ((k + l * 1.6) % 7) / 7, y = hz + (r.y + r.h - hz) * p * p; ctx.beginPath(); ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); ctx.stroke(); }
+      ctx.restore();
+      // HUD: crosshair, health bar, minimap (shapes only)
+      const mx = r.x + r.w / 2, my = r.y + r.h * 0.45;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
+      [[-14, 0, -6, 0], [6, 0, 14, 0], [0, -14, 0, -6], [0, 6, 0, 14]].forEach(([a1, b1, a2, b2]) => { ctx.beginPath(); ctx.moveTo(mx + a1, my + b1); ctx.lineTo(mx + a2, my + b2); ctx.stroke(); });
+      rrect(ctx, r.x + 16, r.y + r.h - 28, 120, 10, 5); ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fill();
+      rrect(ctx, r.x + 16, r.y + r.h - 28, 120 * (0.72 + 0.06 * Math.sin(l * 0.7)), 10, 5); ctx.fillStyle = '#3CE07A'; ctx.fill();
+      ctx.fillStyle = 'rgba(8,8,16,0.6)'; ctx.beginPath(); ctx.arc(r.x + r.w - 40, r.y + 40, 26, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,220,255,0.7)'; ctx.stroke();
+      ctx.fillStyle = C.red; ctx.beginPath(); ctx.arc(r.x + r.w - 40 + 12 * Math.sin(l * 0.5), r.y + 40 - 8 * Math.cos(l * 0.5), 3.5, 0, TAU); ctx.fill();
+    });
+  };
+}
+// an update window on the PC (plain, no OS logo), gone once the PC restarts (offAt)
+function dialogPaint(s, S, offAt) {
+  const d = s.d, cont = s.dialog === 'cont', until = offAt ?? d;
+  return (ctx, l) => {
+    const a = (cont ? (l >= 0 ? 1 : 0) : springU(l, 0.6, SPRING.snappy)) * (l < until ? 1 : 0);
+    if (a <= 0.01) return;
+    withAlpha(ctx, clamp(a), () => {
+      const z = 0.85 + 0.15 * clamp(a), w = 330 * z, h = 150 * z, x = SCR.x + SCR.w / 2 - w / 2, y = SCR.y + 44;
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 24;
+      rrect(ctx, x, y, w, h, 10); ctx.fillStyle = '#1d1f2a'; ctx.fill(); ctx.restore();
+      ctx.strokeStyle = '#3a3d4c'; ctx.lineWidth = 1.5; rrect(ctx, x, y, w, h, 10); ctx.stroke();
+      ctx.strokeStyle = C.cyan; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + 34 * z, y + 40 * z, 12 * z, 0.3, TAU - 0.6); ctx.stroke();
+      text(ctx, S.upd1, x + 58 * z, y + 47 * z, font(21 * z, 700, UI), C.white);
+      text(ctx, S.upd2, x + 22 * z, y + 84 * z, font(16 * z, 600, UI), '#a9adbd');
+      rrect(ctx, x + w - 168 * z, y + h - 46 * z, 150 * z, 32 * z, 8 * z); ctx.fillStyle = C.cyan; ctx.fill();
+      text(ctx, S.upd3, x + w - 93 * z, y + h - 24 * z, font(15 * z, 700, UI), '#04121A', 'center');
+    });
+  };
+}
+// the monitor screen's four rings redrawn with the scene's values (same geometry and colours as the real screen)
+function ringsPaint(ctx, v) {
+  const R = [[90, v.cpu, '#8F50FF', '%'], [227, v.gpu, '#00C2FF', '%'], [365, v.ram, '#FF2E51', '%'], [502, v.temp, '#FF8626', '°C']];
+  R.forEach(([x, val, c, unit]) => {
+    const y = 300;
+    ctx.fillStyle = '#09080C'; ctx.beginPath(); ctx.arc(x, y, 57, 0, TAU); ctx.fill();
+    ctx.lineWidth = 10; ctx.strokeStyle = '#17161C'; ctx.beginPath(); ctx.arc(x, y, 50, 0, TAU); ctx.stroke();
+    ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 8; ctx.strokeStyle = c; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, y, 50, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.02, Math.min(val, 100) / 100)); ctx.stroke(); ctx.restore();
+    text(ctx, `${val}${unit}`, x, y + 6, font(17, 700, UI), C.white, 'center');
+  });
+}
+// the schedule rule on the phone: the time pill reads the scene's clock; the action is the lighting colour
+function schedPaint(ctx, clock, S) {
+  rrect(ctx, 441, 538, 97, 54, 27); ctx.fillStyle = '#363539'; ctx.fill();
+  text(ctx, clock, 489.5, 575, font(30, 600, UI), C.white, 'center');
+  ctx.fillStyle = '#272628'; ctx.fillRect(44, 952, 340, 48);
+  text(ctx, S.schedAct, 55, 986, font(27, 700, UI), C.white);
+}
 function typeBehaviour(s, S) {
   const d = s.d;
   const none = { screen: s.screen, cards: [], taps: [], pulses: [], hits: [] };
   switch (s.type) {
     case 'power':
     case 'sleep': {
-      const sleep = s.type === 'sleep';
+      const sleep = s.type === 'sleep', re = !!s.restart;
       const tapAt = s.tapAt ?? (s.timer ? 2.6 : 3.0);
       const act = s.timer ? d - 3.2 : tapAt + 0.15;       // the moment the PC goes dark
-      const rect = s.rect || (sleep ? [30, 575, 260, 118] : [30, 437, 260, 118]);
-      const tap = s.tap || (sleep ? [160, 633] : [160, 496]);
+      const back = act + 2.2;                             // restart: the PC is back on
+      const rect = s.rect || (sleep ? [30, 575, 260, 118] : re ? [302, 437, 260, 118] : [30, 437, 260, 118]);
+      const tap = s.tap || (sleep ? [160, 633] : re ? [432, 496] : [160, 496]);
       const cardAt = s.cardAt ?? 1.2;
       const hits = [
         [cardAt, `card: ${s.type}`, 'pop', { pitch: 'E5', gain: 0.8 }],
         [tapAt, `tap ${s.type}`, 'click'],
         [act, sleep ? 'PC sleeps' : 'PC powers off', 'thud', sleep ? { pitch: 110, to: 45, gain: 0.6 } : { pitch: 140, to: 50, gain: 0.8 }],
-        [d + 0.2, 'PC wakes', 'blip', { pitch: 'A5', gain: 0.5 }],
+        re ? [back, 'PC back on', 'bell', { pitch: 'A5', gain: 0.5 }] : [d + 0.2, 'PC wakes', 'blip', { pitch: 'A5', gain: 0.5 }],
       ];
       if (s.timer) for (let k = 0; k < 4; k++) hits.push([tapAt + 0.6 + k * ((act - tapAt - 0.9) / 4), 'timer tick', 'tick', { gain: 0.5 }]);
       return {
@@ -118,10 +197,23 @@ function typeBehaviour(s, S) {
         pulses: [],
         offAt: sleep ? null : act, hiAt: tapAt,
         state: (l) => {
-          const k = ease(l, act, act + (sleep ? 1.2 : 0.5), E.inOutCubic) * (1 - ease(l, d, d + 0.7));
-          return sleep ? { sleep: k } : { off: k };
+          const k = ease(l, act, act + (sleep ? 1.2 : 0.5), E.inOutCubic) * (1 - ease(l, re ? back - 0.5 : d, re ? back : d + 0.7));
+          const r = sleep ? { sleep: k } : { off: k };
+          if (s.cool) r.heat = 1 - ease(l, act, act + 0.8);
+          return r;
         },
-        monitor: s.timer ? (ctx, l) => {
+        monitor: re ? (ctx, l) => {                      // restarting: a spinner on black, then the desktop again
+          const a = ease(l, act + 0.9, act + 1.2) * (1 - ease(l, back - 0.1, back + 0.3));
+          if (a <= 0) return;
+          withAlpha(ctx, a, () => {
+            ctx.fillStyle = '#040408'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+            for (let k = 0; k < 6; k++) {
+              const ang = l * 5 - k * 0.42;
+              ctx.fillStyle = rgba(C.cyan, 1 - k * 0.15);
+              ctx.beginPath(); ctx.arc(SCR.x + SCR.w / 2 + 26 * Math.cos(ang), SCR.y + SCR.h / 2 + 26 * Math.sin(ang), 4.5, 0, TAU); ctx.fill();
+            }
+          });
+        } : s.timer ? (ctx, l) => {
           const a = ease(l, tapAt + 0.3, tapAt + 0.7) * (1 - ease(l, act - 0.1, act + 0.2));
           if (a <= 0) return;
           const secs = Math.max(0, Math.round(s.timer * 60 * (1 - E.inQuad(prog(l, tapAt + 0.5, act - 0.15)))));
@@ -143,6 +235,8 @@ function typeBehaviour(s, S) {
         state: s.calm ? (l) => ({ heat: 1 - ease(l, 1.8, 4.2, E.inOutCubic) }) : undefined,
         screen: s.screen || 'monitor', taps: [], pulses: [0.4],
         cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
+        // values given: the phone shows them too (otherwise the real screenshot's own numbers stay)
+        ...(s.values ? { phone: (ctx) => ringsPaint(ctx, v), cardPaint: (ctx) => ringsPaint(ctx, v) } : {}),
         hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }]],
         monitor: (ctx, l) => {
           const m = ease(l, 0.6, 1.6) * (1 - ease(l, d - 0.6, d));
@@ -330,6 +424,28 @@ function typeBehaviour(s, S) {
         },
       };
     }
+    case 'sched': {
+      const cardAt = 0.8, clockAt = s.clockAt ?? 3.0, from = s.from || '18:59', to = s.clock || '19:00', hex = s.hex || '#FF4D9A';
+      return {
+        screen: s.screen || 'auto', taps: [], pulses: [clockAt],
+        cards: [{ at: cardAt, out: d - 1.0, still: 'auto', rect: [22, 436, 548, 258], tx: 40, ty: 980, tw: 700 }],
+        phone: (ctx) => schedPaint(ctx, to, S), cardPaint: (ctx) => schedPaint(ctx, to, S),
+        hits: [[cardAt, 'card: schedule', 'pop', { pitch: 'E5', gain: 0.8 }], [clockAt, `${to} on PC`, 'tick'],
+          [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
+        state: (l) => (l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),
+        backGlow: (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
+        monitor: (ctx, l) => {
+          const ck = ease(l, 0.5, 1.0) * (1 - ease(l, d - 0.4, d));
+          if (ck <= 0) return;
+          withAlpha(ctx, ck, () => {
+            ctx.fillStyle = 'rgba(6,6,12,0.55)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+            const sw = ease(l, clockAt - 0.2, clockAt + 0.2), cy = SCR.y + 148;
+            withAlpha(ctx, 1 - sw, () => text(ctx, from, SCR.x + SCR.w / 2, cy - sw * 30, font(78, 900, DISPLAY), C.white, 'center'));
+            withAlpha(ctx, sw, () => text(ctx, to, SCR.x + SCR.w / 2, cy + (1 - sw) * 30, font(78, 900, DISPLAY), hex, 'center'));
+          });
+        },
+      };
+    }
     case 'night': {
       // the Night template: at 23:30 the lighting goes off, after a pause the PC sleeps; the phone is off by then
       // lightsAt / sleepAt may be pinned to the voice ("@lights|3", "@asleep|4.5")
@@ -390,7 +506,13 @@ function typeBehaviour(s, S) {
     }
     case 'title': {
       const b = { ...none, screen: s.screen || 'home' };
-      if (s.heat) { b.state = (l) => ({ heat: ease(l, -0.5, 0.8) }); b.hits = [[0.6, 'fans spin up', 'whoosh', { len: 0.9, from: 300, to: 1400, gain: 0.5 }]]; }
+      if (s.heat || s.unlitUntil != null) b.state = (l) => ({
+        ...(s.heat ? { heat: ease(l, -0.5, 0.8) } : {}),
+        ...(s.unlitUntil != null ? { unlit: 1 - ease(l, s.unlitUntil, s.unlitUntil + 0.6) } : {}),
+      });
+      if (s.heat && !s.hum) b.hits = [[0.6, 'fans spin up', 'whoosh', { len: 0.9, from: 300, to: 1400, gain: 0.5 }]];
+      // hum: the fans drone under a silent hook
+      if (s.hum) b.hits = [[1.0, 'fan hum', 'whoosh', { len: 2.4, from: 90, to: 170, gain: 0.7 }], [3.2, 'fan hum', 'whoosh', { len: 2.4, from: 110, to: 160, gain: 0.6 }]];
       return b;
     }
     default: return { ...none };

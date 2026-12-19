@@ -1,0 +1,87 @@
+{
+ "id": "w04-a1-evening",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "pro": true,
+   "unlitUntil": 9.1,
+   "screen": "auto",
+   "tag": {
+    "en": "AUTOMATIONS",
+    "ru": "АВТОМАТИЗАЦИИ"
+   },
+   "l1": {
+    "en": "Game lights at 7 PM",
+    "ru": "В 19:00 — игровая"
+   },
+   "l2": {
+    "en": "— on their own",
+    "ru": "подсветка. Сама"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Game lights at 7 PM — on their own.",
+    "ru": "В девятнадцать ноль-ноль — игровая подсветка. Сама."
+   }
+  },
+  {
+   "type": "sched",
+   "d": 7,
+   "pro": true,
+   "clock": "19:00",
+   "from": "18:59",
+   "hex": "#FF4D9A",
+   "clockAt": 3.0,
+   "tag": {
+    "en": "AUTOMATIONS",
+    "ru": "АВТОМАТИЗАЦИИ"
+   },
+   "l1": {
+    "en": "Set it once",
+    "ru": "Настрой один раз"
+   },
+   "l2": {
+    "en": "in Automations",
+    "ru": "в Автоматизациях"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Set it once in Automations.",
+    "ru": "Настрой один раз в Автоматизациях."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "pro": true,
+   "screen": "auto",
+   "tag": {
+    "en": "AUTOMATIONS",
+    "ru": "АВТОМАТИЗАЦИИ"
+   },
+   "l1": {
+    "en": "Every evening,",
+    "ru": "Каждый вечер,"
+   },
+   "l2": {
+    "en": "right on time",
+    "ru": "точно по времени"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Every evening, right on time.",
+    "ru": "Каждый вечер, точно по времени."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

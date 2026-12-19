@@ -1,0 +1,149 @@
+{
+ "id": "w04-s5-five",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "screen": "home",
+   "l1": {
+    "en": "5 things your iPhone",
+    "ru": "5 вещей, которые"
+   },
+   "l2": {
+    "en": "does with your PC",
+    "ru": "айфон делает с ПК"
+   },
+   "say": {
+    "en": "Five things your iPhone can do with your PC.",
+    "ru": "Пять вещей, которые айфон делает с ПК."
+   }
+  },
+  {
+   "type": "power",
+   "d": 8,
+   "timer": 30,
+   "n": "1",
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "l1": {
+    "en": "Shutdown",
+    "ru": "Выключение"
+   },
+   "l2": {
+    "en": "timer",
+    "ru": "по таймеру"
+   },
+   "say": {
+    "en": "One: a shutdown timer.",
+    "ru": "Раз: выключение по таймеру."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 6,
+   "n": "2",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Live",
+    "ru": "Температура"
+   },
+   "l2": {
+    "en": "temperatures",
+    "ru": "и загрузка"
+   },
+   "say": {
+    "en": "Two: live temperatures.",
+    "ru": "Два: температура и загрузка."
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "n": "3",
+   "pick": true,
+   "tag": {
+    "en": "PHOTOS",
+    "ru": "ФОТО"
+   },
+   "l1": {
+    "en": "Photos",
+    "ru": "Фото"
+   },
+   "l2": {
+    "en": "to your PC",
+    "ru": "на ПК"
+   },
+   "say": {
+    "en": "Three: photos to your PC.",
+    "ru": "Три: фото на ПК."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 5,
+   "n": "4",
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "A touchpad",
+    "ru": "Тачпад"
+   },
+   "l2": {
+    "en": "in your hand",
+    "ru": "в руке"
+   },
+   "say": {
+    "en": "Four: a touchpad in your hand.",
+    "ru": "Четыре: тачпад в руке."
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 6,
+   "n": "5",
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "colors": [
+    {
+     "at": 1.0,
+     "hex": "#00DCFF"
+    },
+    {
+     "at": 2.8,
+     "hex": "#FF4D9A"
+    }
+   ],
+   "l1": {
+    "en": "Lighting",
+    "ru": "Подсветка"
+   },
+   "l2": {
+    "en": "in one tap",
+    "ru": "в одно касание"
+   },
+   "say": {
+    "en": "Five: lighting in one tap.",
+    "ru": "Пять: подсветка в одно касание."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

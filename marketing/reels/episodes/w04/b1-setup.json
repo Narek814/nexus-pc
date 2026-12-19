@@ -1,0 +1,87 @@
+{
+ "id": "w04-b1-setup",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "unlitUntil": 6.8,
+   "screen": "rgb",
+   "l1": {
+    "en": "My setup",
+    "ru": "Мой сетап"
+   },
+   "l2": {
+    "en": "before…",
+    "ru": "до…"
+   },
+   "say": {
+    "en": "My setup before…",
+    "ru": "Мой сетап до…"
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 7,
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "colors": [
+    {
+     "at": 1.0,
+     "hex": "#00DCFF"
+    },
+    {
+     "at": 2.6,
+     "hex": "#9B5CFF"
+    },
+    {
+     "at": 4.2,
+     "hex": "#FF4D9A"
+    }
+   ],
+   "l1": {
+    "en": "…and after",
+    "ru": "…и после"
+   },
+   "hi2": true,
+   "say": {
+    "en": "…and after.",
+    "ru": "…и после."
+   }
+  },
+  {
+   "type": "night",
+   "d": 8,
+   "mood": "night",
+   "pro": true,
+   "tag": {
+    "en": "NIGHT",
+    "ru": "НОЧЬ"
+   },
+   "l1": {
+    "en": "At night it sleeps",
+    "ru": "А ночью сам"
+   },
+   "l2": {
+    "en": "on its own",
+    "ru": "засыпает"
+   },
+   "hi2": true,
+   "say": {
+    "en": "And at night it sleeps on its own.",
+    "ru": "А ночью сам засыпает."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

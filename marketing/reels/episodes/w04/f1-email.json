@@ -1,0 +1,82 @@
+{
+ "id": "w04-f1-email",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "oldway",
+   "d": 7,
+   "tag": {
+    "en": "THE OLD WAY",
+    "ru": "КАК РАНЬШЕ"
+   },
+   "steps": {
+    "en": [
+     "Open your email",
+     "Send the file to yourself",
+     "Download it on the PC"
+    ],
+    "ru": [
+     "Открыть почту",
+     "Отправить файл себе",
+     "Скачать на ПК"
+    ]
+   },
+   "say": {
+    "en": "Still emailing files to yourself?",
+    "ru": "До сих пор шлёшь файлы себе на почту?"
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "pick": true,
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "iPhone → PC",
+    "ru": "Айфон → ПК"
+   },
+   "l2": {
+    "en": "in one tap",
+    "ru": "в одно касание"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Send it from your iPhone straight to your PC.",
+    "ru": "Отправь с айфона прямо на ПК."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "files",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Over home Wi-Fi.",
+    "ru": "По домашнему Wi-Fi."
+   },
+   "l2": {
+    "en": "No cable.",
+    "ru": "Без кабеля."
+   },
+   "hi2": true,
+   "say": {
+    "en": "Over your home Wi-Fi. No cable, no cloud.",
+    "ru": "По домашнему Wi-Fi. Без кабеля и облака."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

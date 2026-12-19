@@ -1,0 +1,55 @@
+{
+ "id": "w04-m1-pov",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "heat": true,
+   "hum": true,
+   "screen": "home",
+   "n": "01:30",
+   "l1": {
+    "en": "POV: you're in bed,",
+    "ru": "POV: ты уже лёг,"
+   },
+   "l2": {
+    "en": "the PC is still humming",
+    "ru": "а комп всё гудит"
+   }
+  },
+  {
+   "type": "power",
+   "d": 7,
+   "mood": "night",
+   "cool": true,
+   "tapAt": 1.6,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "Shut it down",
+    "ru": "Выключи его"
+   },
+   "l2": {
+    "en": "from your phone",
+    "ru": "с телефона"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Shut it down from your phone.",
+    "ru": "Выключи его с телефона."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

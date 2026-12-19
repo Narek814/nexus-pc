@@ -1,0 +1,80 @@
+{
+ "id": "w04-g1-game",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "heat": true,
+   "game": true,
+   "screen": "home",
+   "l1": {
+    "en": "GPU running hot",
+    "ru": "Видеокарта"
+   },
+   "l2": {
+    "en": "mid-game?",
+    "ru": "греется в игре?"
+   },
+   "say": {
+    "en": "GPU running hot mid-game?",
+    "ru": "Видеокарта греется в игре?"
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 7,
+   "game": "cont",
+   "values": {
+    "cpu": 64,
+    "gpu": 97,
+    "ram": 71,
+    "temp": 84
+   },
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Check it without",
+    "ru": "Проверь, не"
+   },
+   "l2": {
+    "en": "leaving the game",
+    "ru": "сворачивая игру"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Check it without leaving the game.",
+    "ru": "Проверь, не сворачивая игру."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "game": "cont",
+   "screen": "monitor",
+   "l1": {
+    "en": "Your iPhone is",
+    "ru": "Айфон — твой"
+   },
+   "l2": {
+    "en": "a second screen",
+    "ru": "второй экран"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Your iPhone is your second screen.",
+    "ru": "Айфон — твой второй экран."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

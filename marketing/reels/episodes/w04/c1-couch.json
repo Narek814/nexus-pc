@@ -1,0 +1,83 @@
+{
+ "id": "w04-c1-couch",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "movie": true,
+   "screen": "touchpad",
+   "l1": {
+    "en": "Movie on your PC,",
+    "ru": "Фильм с ПК,"
+   },
+   "l2": {
+    "en": "you on the couch?",
+    "ru": "а ты на диване?"
+   },
+   "say": {
+    "en": "Watching a movie on your PC from the couch?",
+    "ru": "Смотришь фильм с ПК на диване?"
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 6,
+   "mood": "night",
+   "movie": "cont",
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Your iPhone",
+    "ru": "Айфон —"
+   },
+   "l2": {
+    "en": "is the touchpad",
+    "ru": "это тачпад"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Your iPhone is the touchpad…",
+    "ru": "Айфон — это тачпад…"
+   }
+  },
+  {
+   "type": "keyboard",
+   "d": 6,
+   "mood": "night",
+   "movie": "cont",
+   "msg": {
+    "en": "comedy",
+    "ru": "комедия"
+   },
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "…and the",
+    "ru": "…и"
+   },
+   "l2": {
+    "en": "keyboard",
+    "ru": "клавиатура"
+   },
+   "hi2": true,
+   "say": {
+    "en": "…and the keyboard.",
+    "ru": "…и клавиатура."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}
