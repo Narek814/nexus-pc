@@ -40,8 +40,8 @@
    },
    "hi2": true,
    "say": {
-    "en": "Your iPhone is the touchpad…",
-    "ru": "Айфон — это тачпад…"
+    "en": "Your iPhone is the touchpad.",
+    "ru": "Айфон — это тачпад."
    }
   },
   {
@@ -67,8 +67,8 @@
    },
    "hi2": true,
    "say": {
-    "en": "…and the keyboard.",
-    "ru": "…и клавиатура."
+    "en": "And the keyboard.",
+    "ru": "И клавиатура."
    }
   },
   {

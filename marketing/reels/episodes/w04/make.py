@@ -33,7 +33,7 @@ E['f1-email'] = ep('f1-email', [
      'say': L('Send it from your iPhone straight to your PC.', 'Отправь с айфона прямо на ПК.')},
     {'type': 'title', 'd': 5, 'screen': 'files', 'tag': L('FILES', 'ФАЙЛЫ'),
      'l1': L('Over home Wi-Fi.', 'По домашнему Wi-Fi.'), 'l2': L('No cable.', 'Без кабеля.'), 'hi2': True,
-     'say': L('Over your home Wi-Fi. No cable, no cloud.', 'По домашнему Wi-Fi. Без кабеля и облака.')},
+     'say': L('Over your home Wi-Fi. No cable, no cloud.', 'По домашнему вай-фаю. Без кабеля и облака.')},
 ])
 E['c1-couch'] = ep('c1-couch', [
     {'type': 'title', 'd': 6, 'mood': 'night', 'movie': True, 'screen': 'touchpad',
@@ -41,10 +41,10 @@ E['c1-couch'] = ep('c1-couch', [
      'say': L('Watching a movie on your PC from the couch?', 'Смотришь фильм с ПК на диване?')},
     {'type': 'touchpad', 'd': 6, 'mood': 'night', 'movie': 'cont', 'tag': L('TOUCHPAD', 'ТАЧПАД'),
      'l1': L('Your iPhone', 'Айфон —'), 'l2': L('is the touchpad', 'это тачпад'), 'hi2': True,
-     'say': L('Your iPhone is the touchpad…', 'Айфон — это тачпад…')},
+     'say': L('Your iPhone is the touchpad.', 'Айфон — это тачпад.')},
     {'type': 'keyboard', 'd': 6, 'mood': 'night', 'movie': 'cont', 'msg': L('comedy', 'комедия'), 'tag': L('KEYBOARD', 'КЛАВИАТУРА'),
      'l1': L('…and the', '…и'), 'l2': L('keyboard', 'клавиатура'), 'hi2': True,
-     'say': L('…and the keyboard.', '…и клавиатура.')},
+     'say': L('And the keyboard.', 'И клавиатура.')},
 ])
 E['r1-restart'] = ep('r1-restart', [
     {'type': 'title', 'd': 6, 'mood': 'night', 'dialog': True, 'screen': 'home', 'n': '00:40',
@@ -71,11 +71,11 @@ E['a1-evening'] = ep('a1-evening', [
 E['b1-setup'] = ep('b1-setup', [
     {'type': 'title', 'd': 5, 'unlitUntil': 6.8, 'screen': 'rgb',
      'l1': L('My setup', 'Мой сетап'), 'l2': L('before…', 'до…'),
-     'say': L('My setup before…', 'Мой сетап до…')},
+     'say': L('My setup before.', 'Мой сетап до.')},
     {'type': 'rgb', 'd': 7, 'pro': True, 'tag': L('RGB', 'ПОДСВЕТКА'),
      'colors': [{'at': 1.0, 'hex': '#00DCFF'}, {'at': 2.6, 'hex': '#9B5CFF'}, {'at': 4.2, 'hex': '#FF4D9A'}],
      'l1': L('…and after', '…и после'), 'hi2': True,
-     'say': L('…and after.', '…и после.')},
+     'say': L('And after.', 'И после.')},
     {'type': 'night', 'd': 8, 'mood': 'night', 'pro': True, 'tag': L('NIGHT', 'НОЧЬ'),
      'l1': L('At night it sleeps', 'А ночью сам'), 'l2': L('on its own', 'засыпает'), 'hi2': True,
      'say': L('And at night it sleeps on its own.', 'А ночью сам засыпает.')},
