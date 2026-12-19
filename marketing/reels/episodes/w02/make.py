@@ -47,8 +47,8 @@ E['i1-timer'] = ep('i1-timer', L('TIMER', 'ТАЙМЕР'), (L('Shut down your PC
      'acts': [{'at': L('@in|2.0', '@через|2.0'), 'tap': SHEET_TAP, 'card': SHEET_ROW, 'tw': 880, 'go': 'home', 'kind': 'fade', 'send': True}],
      'say': L('Pick in thirty minutes — and the PC shuts down on its own.', 'Выбери через тридцать минут — компьютер выключится сам.')})
 
-E['i2-sleep'] = ep('i2-sleep', L('SLEEP', 'СОН'), (L('Put your PC', 'Усыпить ПК'), L('to sleep', 'с телефона'),
-    L('Put your PC to sleep from your phone.', 'Усыпить ПК с телефона.')),
+E['i2-sleep'] = ep('i2-sleep', L('SLEEP', 'СОН'), (L('Too lazy', 'Лень'), L('to get up?', 'вставать?'),
+    L('Too lazy to get up? Put your PC to sleep from your phone.', 'Лень вставать? Усыпи ПК с телефона.')),
     {'type': 'step', 'd': 5, 'screen': 'home', 'l1': L('Tap', 'Нажми'), 'l2': L('Sleep', 'Сон'), 'hi2': True,
      'acts': [{'at': L('@Sleep|2.2', '@Сон|2.2'), 'tap': [160, 633], 'card': [30, 575, 260, 118], 'tw': 520, 'go': 'home_sleep', 'kind': 'up'}],
      'say': L('On the home screen, tap Sleep.', 'На главной нажми Сон.')},

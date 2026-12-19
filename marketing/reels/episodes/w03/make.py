@@ -45,8 +45,8 @@ E['s2-heat'] = ep('s2-heat', [
 ])
 E['s3-mood'] = ep('s3-mood', [
     {'type': 'title', 'd': 6, 'pro': True, 'screen': 'rgb', 'tag': L('RGB', 'ПОДСВЕТКА'),
-     'l1': L('Lighting for', 'Подсветка'), 'l2': L('every mood', 'под настроение'),
-     'say': L('Lighting for every mood.', 'Подсветка под настроение.')},
+     'l1': L('Same color', 'Одна подсветка'), 'l2': L('every day?', 'на все случаи?'),
+     'say': L('Same RGB color every day?', 'Одна подсветка на все случаи?')},
     {'type': 'rgb', 'd': 8, 'pro': True, 'tag': L('RGB', 'ПОДСВЕТКА'),
      'colors': [{'at': 1.0, 'hex': '#00DCFF'}, {'at': 2.8, 'hex': '#FF4D9A'}, {'at': 4.6, 'hex': '#FFB040'}],
      'l1': L('Pick a color —', 'Выбери цвет —'), 'l2': L('the PC follows', 'ПК меняется'), 'hi2': True,
@@ -56,8 +56,8 @@ E['s3-mood'] = ep('s3-mood', [
      'say': L('Every device at once.', 'Все устройства разом.')},
 ])
 E['s4-three'] = ep('s4-three', [
-    {'type': 'title', 'd': 6, 'screen': 'home', 'l1': L('3 things your iPhone', '3 вещи, которые'), 'l2': L('does with your PC', 'айфон делает с ПК'),
-     'say': L('Three things your iPhone can do with your PC.', 'Три вещи, которые твой айфон делает с ПК.')},
+    {'type': 'title', 'd': 7, 'screen': 'home', 'l1': L('3 things your iPhone', '3 вещи, которые'), 'l2': L('does with your PC', 'айфон делает с ПК'),
+     'say': L('Three things your iPhone can do with your PC. Wait for the third one.', 'Три вещи, которые твой айфон делает с ПК. Дождись третьей.')},
     {'type': 'power', 'd': 9, 'timer': 30, 'n': '1', 'tag': L('TIMER', 'ТАЙМЕР'),
      'l1': L('Shuts it down', 'Выключает'), 'l2': L('on a timer', 'по таймеру'),
      'say': L('One: shuts it down on a timer.', 'Раз: выключает по таймеру.')},

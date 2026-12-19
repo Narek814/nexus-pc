@@ -10,16 +10,16 @@
     "ru": "КАК"
    },
    "l1": {
-    "en": "Put your PC",
-    "ru": "Усыпить ПК"
+    "en": "Too lazy",
+    "ru": "Лень"
    },
    "l2": {
-    "en": "to sleep",
-    "ru": "с телефона"
+    "en": "to get up?",
+    "ru": "вставать?"
    },
    "say": {
-    "en": "Put your PC to sleep from your phone. Install Nexus PC on your PC and iPhone.",
-    "ru": "Усыпить ПК с телефона. Установи Нексус Пи-Си на ПК и айфон."
+    "en": "Too lazy to get up? Put your PC to sleep from your phone. Install Nexus PC on your PC and iPhone.",
+    "ru": "Лень вставать? Усыпи ПК с телефона. Установи Нексус Пи-Си на ПК и айфон."
    },
    "installAt": {
     "en": "@Install|3.0",

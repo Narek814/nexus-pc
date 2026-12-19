@@ -4,7 +4,7 @@
  "scenes": [
   {
    "type": "title",
-   "d": 6,
+   "d": 7,
    "screen": "home",
    "l1": {
     "en": "3 things your iPhone",
@@ -15,8 +15,8 @@
     "ru": "айфон делает с ПК"
    },
    "say": {
-    "en": "Three things your iPhone can do with your PC.",
-    "ru": "Три вещи, которые твой айфон делает с ПК."
+    "en": "Three things your iPhone can do with your PC. Wait for the third one.",
+    "ru": "Три вещи, которые твой айфон делает с ПК. Дождись третьей."
    }
   },
   {

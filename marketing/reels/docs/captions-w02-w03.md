@@ -40,18 +40,18 @@ YouTube: **Выключить ПК по таймеру с айфона**
 
 ### i2-sleep
 **EN**
-> Put your PC to sleep from your iPhone — no getting up from the couch.
+> Too lazy to get up? Put your PC to sleep from your iPhone in two taps.
 > Save this one.
 > #pcsetup #pctips #iphonetips #gamingpc
 
-YouTube: **Put your PC to sleep from your phone**
+YouTube: **Too lazy to get up? Sleep your PC**
 
 **RU**
-> Как усыпить ПК с айфона, не вставая с дивана. Два касания.
+> Лень вставать? Усыпи ПК с айфона в два касания.
 > Сохрани, пригодится.
 > #пк #компьютер #лайфхаки #айфон
 
-YouTube: **Усыпить ПК с телефона**
+YouTube: **Лень вставать? Усыпи ПК с айфона**
 
 ### i3-gpu
 **EN**
@@ -179,29 +179,29 @@ YouTube: **Комп шумит и греется?**
 
 ### s3-mood
 **EN**
-> RGB lighting for every mood — pick a color on your iPhone, the whole PC changes instantly.
+> Same RGB color every day? Pick a new one on your iPhone — the whole PC changes instantly.
 > Send this to the friend who changes their setup every week.
 > #rgb #pcsetup #gamingpc #setup
 
-YouTube: **RGB lighting for every mood**
+YouTube: **Same RGB color every day?**
 
 **RU**
-> Подсветка под настроение: выбери цвет на айфоне — весь ПК меняется сразу.
+> Одна подсветка на все случаи? Выбери цвет на айфоне — весь ПК меняется сразу.
 > Отправь другу, который каждую неделю меняет сетап.
 > #подсветка #сетап #геймерскийпк #пк
 
-YouTube: **Подсветка ПК под настроение**
+YouTube: **Одна подсветка на все случаи?**
 
 ### s4-three
 **EN**
-> 3 things your iPhone can do with your PC: shutdown timer, temperatures, photo transfer.
+> 3 things your iPhone can do with your PC — wait for the third one.
 > Send this to the friend who still walks to their PC for everything.
 > #iphonetips #pcsetup #pctips #techtips
 
 YouTube: **3 things your iPhone can do with your PC**
 
 **RU** (озвучки ещё нет)
-> 3 вещи, которые твой айфон делает с ПК: таймер выключения, температура, фото на компьютер.
+> 3 вещи, которые твой айфон делает с ПК — дождись третьей.
 > Отправь тому, кто до сих пор встаёт к компу ради каждой мелочи.
 > #айфон #пк #лайфхаки #компьютер
 

@@ -12,16 +12,16 @@
     "ru": "ПОДСВЕТКА"
    },
    "l1": {
-    "en": "Lighting for",
-    "ru": "Подсветка"
+    "en": "Same color",
+    "ru": "Одна подсветка"
    },
    "l2": {
-    "en": "every mood",
-    "ru": "под настроение"
+    "en": "every day?",
+    "ru": "на все случаи?"
    },
    "say": {
-    "en": "Lighting for every mood.",
-    "ru": "Подсветка под настроение."
+    "en": "Same RGB color every day?",
+    "ru": "Одна подсветка на все случаи?"
    }
   },
   {
