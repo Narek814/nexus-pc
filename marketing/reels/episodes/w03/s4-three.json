@@ -1,0 +1,95 @@
+{
+ "id": "w03-s4-three",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "screen": "home",
+   "l1": {
+    "en": "3 things your iPhone",
+    "ru": "3 вещи, которые"
+   },
+   "l2": {
+    "en": "does with your PC",
+    "ru": "айфон делает с ПК"
+   },
+   "say": {
+    "en": "Three things your iPhone can do with your PC.",
+    "ru": "Три вещи, которые твой айфон делает с ПК."
+   }
+  },
+  {
+   "type": "power",
+   "d": 9,
+   "timer": 30,
+   "n": "1",
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "l1": {
+    "en": "Shuts it down",
+    "ru": "Выключает"
+   },
+   "l2": {
+    "en": "on a timer",
+    "ru": "по таймеру"
+   },
+   "say": {
+    "en": "One: shuts it down on a timer.",
+    "ru": "Раз: выключает по таймеру."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 6,
+   "n": "2",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Shows the",
+    "ru": "Показывает"
+   },
+   "l2": {
+    "en": "temperature",
+    "ru": "температуру"
+   },
+   "say": {
+    "en": "Two: shows the temperature.",
+    "ru": "Два: показывает температуру."
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "n": "3",
+   "tag": {
+    "en": "PHOTOS",
+    "ru": "ФОТО"
+   },
+   "l1": {
+    "en": "Sends photos",
+    "ru": "Отправляет"
+   },
+   "l2": {
+    "en": "to your PC",
+    "ru": "фото на ПК"
+   },
+   "say": {
+    "en": "Three: sends photos to your PC.",
+    "ru": "Три: отправляет фото на ПК."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

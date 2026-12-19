@@ -54,6 +54,7 @@ const X0 = 72;
 // Every time in a behaviour is in local beats (l = u - scene start). d = scene length.
 function behaviour(s, S) {
   const b = typeBehaviour(s, S);
+  if (s.movie) { const own = b.monitor, mv = moviePaint(s); b.monitor = (ctx, l, st) => { mv(ctx, l); if (own) own(ctx, l, st); }; }
   if (s.own === false) { b.cards = []; b.taps = []; b.hits = (b.hits || []).filter((h) => !/^(card|tap)/.test(h[1])); }
   const a = actsOf(s);
   return { ...b, cards: [...(b.cards || []), ...a.cards], taps: [...(b.taps || []), ...a.taps], hits: [...(b.hits || []), ...a.hits], go: a.go };
@@ -71,6 +72,25 @@ function actsOf(s) {
     if (a.go) r.go.push({ at: at + 0.15, to: a.go, kind: a.kind || 'push' });
   });
   return r;
+}
+function moviePaint(s) {
+  const d = s.d, cont = s.movie === 'cont';
+  return (ctx, l) => {          // a film playing: no title, no logo, just soft colour and a play bar
+        const r = SCR, a = (cont ? (l >= 0 ? 1 : 0) : ease(l, -1, 0)) * (l <= d ? 1 : 0);
+        withAlpha(ctx, a, () => {
+          ctx.fillStyle = '#05060c'; ctx.fillRect(r.x, r.y, r.w, r.h);
+          ctx.save(); ctx.beginPath(); ctx.rect(r.x, r.y + 22, r.w, r.h - 44); ctx.clip();
+          glow(ctx, r.x + r.w * (0.35 + 0.1 * Math.sin(l * 0.3)), r.y + r.h * 0.55, 210, 'rgba(60,90,200,0.85)', 0.9);
+          glow(ctx, r.x + r.w * (0.7 - 0.08 * Math.sin(l * 0.23)), r.y + r.h * 0.4, 160, 'rgba(220,120,60,0.7)', 0.8);
+          glow(ctx, r.x + r.w * 0.5, r.y + r.h * 1.0, 260, 'rgba(10,10,20,0.9)', 1);
+          ctx.restore();
+          const by = r.y + r.h - 36, bx = r.x + 54, bw = r.w - 84, p = 0.62 + 0.012 * l;
+          ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.moveTo(r.x + 22, by - 8); ctx.lineTo(r.x + 22, by + 8); ctx.lineTo(r.x + 36, by); ctx.fill();
+          rrect(ctx, bx, by - 3, bw, 6, 3); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+          rrect(ctx, bx, by - 3, bw * p, 6, 3); ctx.fillStyle = C.red; ctx.fill();
+          ctx.fillStyle = C.white; ctx.beginPath(); ctx.arc(bx + bw * p, by, 7, 0, TAU); ctx.fill();
+        });
+      };
 }
 function typeBehaviour(s, S) {
   const d = s.d;
@@ -120,6 +140,7 @@ function typeBehaviour(s, S) {
     case 'monitor': {
       const v = s.values || { cpu: 5, gpu: 0, ram: 44, temp: 45 };
       return {
+        state: s.calm ? (l) => ({ heat: 1 - ease(l, 1.8, 4.2, E.inOutCubic) }) : undefined,
         screen: s.screen || 'monitor', taps: [], pulses: [0.4],
         cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
         hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }]],
@@ -255,6 +276,27 @@ function typeBehaviour(s, S) {
       };
     }
     case 'rgb': {
+      if (s.colors) {                                    // [{ at, hex }]: pick (tap the colour dot), then Apply 0.8 beat later
+        const cs = s.colors.map((c) => ({ ...c, ap: c.at + 0.8 }));
+        const hits = [], taps = [], cards = [];
+        cs.forEach((c, k) => {
+          taps.push({ at: c.at, x: 514, y: 374, send: false }, { at: c.ap, x: 296, y: 694, send: true });
+          hits.push([c.at, `pick ${k + 1}`, 'tick'], [c.ap, `apply ${k + 1}`, 'click'], [c.ap + 0.15, 'lights change', 'blip', { pitch: ['B5', 'D6', 'F#6'][k % 3], gain: 0.6 }]);
+        });
+        cards.push({ at: cs[0].at - 0.9, out: d - 0.8, still: 'rgb', rect: [30, 340, 532, 400], tx: 60, ty: 900, tw: 620, press: null });
+        const pickedAt = (l) => { let h = null; cs.forEach((c) => { if (l >= c.at) h = c.hex; }); return h; };
+        return {
+          screen: s.screen || 'rgb', pulses: [], taps, hits, cards,
+          phone: (ctx, l) => { const h = pickedAt(l); if (h) { ctx.fillStyle = h; ctx.beginPath(); ctx.arc(514, 374, 14, 0, TAU); ctx.fill(); } },
+          cardPaint: (ctx, l) => { const h = pickedAt(l); if (h) { ctx.fillStyle = h; ctx.beginPath(); ctx.arc(514, 374, 14, 0, TAU); ctx.fill(); } },
+          state: (l) => {
+            let prev = C.violet, cur = null, k = 0;
+            cs.forEach((c) => { if (l >= c.ap) { prev = cur || prev; cur = c.hex; k = ease(l, c.ap + 0.05, c.ap + 0.6, E.inOutCubic); } });
+            return cur ? { tint: mix(prev, cur, k), tintK: 1 } : {};
+          },
+          backGlow: (l) => (l >= cs[0].ap ? 0.8 : 0) * (1 - ease(l, d + 2, d + 6)),
+        };
+      }
       const tapAt = s.tapAt ?? 1.8, cardAt = s.cardAt ?? tapAt - 1.2;
       return {
         screen: s.screen || 'rgb', pulses: [], factViolet: tapAt,
@@ -346,7 +388,11 @@ function typeBehaviour(s, S) {
       hits.push([strikeAt(s), 'struck out', 'thud', { pitch: 90, to: 40, gain: 0.5 }]);
       return { ...none, screen: s.screen || 'home', phoneDim: (l) => ease(l, -0.3, 0.4) * (1 - ease(l, d - 0.6, d)), hits };
     }
-    case 'title': return { ...none, screen: s.screen || 'home' };
+    case 'title': {
+      const b = { ...none, screen: s.screen || 'home' };
+      if (s.heat) { b.state = (l) => ({ heat: ease(l, -0.5, 0.8) }); b.hits = [[0.6, 'fans spin up', 'whoosh', { len: 0.9, from: 300, to: 1400, gain: 0.5 }]]; }
+      return b;
+    }
     default: return { ...none };
   }
 }
@@ -469,18 +515,21 @@ export function reel(SPEC) {
 
   // ---------------- PC state
   function pcState(u) {
-    let off = 0, sleep = 0, violet = 0, unlit = 0;
+    let off = 0, sleep = 0, violet = 0, unlit = 0, heat = 0, tint = null, tintK = 0;
     each((b, i, b0) => {
       if (!b.state) return;
       const r = b.state(u - b0);
       off = Math.max(off, r.off || 0); sleep = Math.max(sleep, r.sleep || 0); violet = Math.max(violet, r.violet || 0); unlit = Math.max(unlit, r.unlit || 0);
+      if (r.heat != null) heat = r.heat;                 // later scenes override (a check that shows all is well calms the PC)
+      if (r.tintK > 0) { tint = r.tint; tintK = r.tintK; }
     });
-    if (END >= 0) { sleep *= 1 - ease(u, T_END - 0.2, T_END + 0.8); unlit *= 1 - ease(u, T_END - 0.2, T_END + 0.8); }
-    const accent = mix(C.cyan, C.violet, violet);
-    return { off, sleep, violet, unlit, accent, dark: Math.max(off, sleep * 0.85) };
+    if (END >= 0) { const e = ease(u, T_END - 0.2, T_END + 0.8); sleep *= 1 - e; unlit *= 1 - e; heat *= 1 - e; }
+    let accent = mix(C.cyan, C.violet, violet);
+    if (tint) accent = mix(accent === C.cyan ? C.violet : accent, tint, tintK);
+    return { off, sleep, violet, unlit, heat, tint: tint && tintK > 0.5 ? tint : null, accent, dark: Math.max(off, sleep * 0.85) };
   }
   function fanAngle(u) {
-    const speed = (x) => { const s = pcState(x); return 0.25 + 2.6 * (1 - Math.max(s.off, s.sleep * 0.9)); };
+    const speed = (x) => { const s = pcState(x); return (0.25 + 2.6 * (1 - Math.max(s.off, s.sleep * 0.9))) * (1 + 2.2 * s.heat); };
     let a = 0; const dx = 0.1;
     for (let x = 0; x < u; x += dx) a += speed(Math.min(x, u)) * Math.min(dx, u - x);
     return a * TAU * 0.5;
@@ -522,7 +571,7 @@ export function reel(SPEC) {
   }
   function drawPC(ctx, u) {
     const st = pcState(u);
-    glow(ctx, 436, 410, 330, rgba(st.accent === C.cyan ? '#7B4DFF' : st.accent, 0.55), 0.85 * (1 - st.dark * 0.8) * (1 - st.unlit * 0.85));
+    glow(ctx, 436, 410, 330, rgba(st.heat > 0.3 ? C.orange : st.accent === C.cyan ? '#7B4DFF' : st.accent, 0.55), 0.85 * (1 - st.dark * 0.8) * (1 - st.unlit * 0.85));
     ctx.fillStyle = '#2b2d38'; ctx.fillRect(100, 411, 830, 2);
     rrect(ctx, MON.x, MON.y, MON.w, MON.h, 14); ctx.fillStyle = '#15161d'; ctx.fill(); ctx.strokeStyle = '#3a3c48'; ctx.lineWidth = 3; ctx.stroke();
     ctx.fillStyle = '#20222b'; ctx.fillRect(418, 378, 36, 24); rrect(ctx, 325, 399, 222, 12, 6); ctx.fill();
@@ -548,6 +597,17 @@ export function reel(SPEC) {
     drawFan(ctx, 764, 298, 18, ang * 1.3, acc2, 0.45 + 0.55 * lit);
     drawFan(ctx, 818, 298, 18, -ang * 1.3, acc2, 0.45 + 0.55 * lit);
     if (st.violet > 0) glow(ctx, 790, 240, 160, rgba(C.violet, 0.5), st.violet * lit);
+    if (st.tint) glow(ctx, 790, 240, 190, rgba(st.accent, 0.55), lit);
+    if (st.heat > 0) {                                   // hot PC: orange glow on the case, heat shimmer lines above it
+      glow(ctx, 790, 250, 210, rgba(C.orange, 0.55), st.heat * (0.8 + 0.2 * Math.sin(u * 5)));
+      ctx.save(); ctx.strokeStyle = rgba(C.orange, 0.5 * st.heat); ctx.lineWidth = 3; ctx.lineCap = 'round';
+      for (let k = 0; k < 3; k++) {
+        const x0 = 752 + k * 40, ph = u * 3 + k * 2.1; ctx.beginPath();
+        for (let y = 0; y <= 60; y += 6) ctx.lineTo(x0 + 7 * Math.sin(ph + y * 0.12), 112 - y - ((u * 26 + k * 20) % 20));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     rrect(ctx, CASE.x + 14, CASE.y + 240, CASE.w - 28, 36, 6); ctx.fillStyle = '#101118'; ctx.fill();
     const breath = st.sleep > 0.9 ? 0.35 + 0.35 * Math.sin(u * 1.6) : 1;
     ctx.fillStyle = rgba(C.cyan, (1 - st.off) * breath); ctx.beginPath(); ctx.arc(848, 136, 6, 0, TAU); ctx.fill();
@@ -628,6 +688,12 @@ export function reel(SPEC) {
         ctx.save(); rrect(ctx, -w / 2, -h / 2, w, h, 18); ctx.clip();
         ctx.drawImage(IMG[c.still], sx, sy, sw, sh, -w / 2, -h / 2, w, h);
         if (c.tap) tap(ctx, -w / 2 + ((c.tap[0] - sx) / sw) * w, -h / 2 + ((c.tap[1] - sy) / sh) * h, u - b0, c.press);
+        if (b.cardPaint) {                               // card drawn in still pixels: the scene's own paint and every tap inside the card
+          ctx.save(); ctx.translate(-w / 2, -h / 2); ctx.scale(w / sw, h / sh); ctx.translate(-sx, -sy);
+          b.cardPaint(ctx, u - b0);
+          (b.taps || []).forEach((q) => { if (q.x >= sx && q.x <= sx + sw && q.y >= sy && q.y <= sy + sh) tap(ctx, q.x, q.y, u - b0, q.at); });
+          ctx.restore();
+        }
         ctx.restore();
         const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0); g.addColorStop(0, rgba(C.violet, 0.9)); g.addColorStop(1, rgba(C.cyan, 0.9));
         ctx.strokeStyle = g; ctx.lineWidth = 3; rrect(ctx, -w / 2 - 10, -h / 2 - 10, w + 20, h + 20, 26); ctx.stroke();

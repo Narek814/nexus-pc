@@ -1,0 +1,94 @@
+{
+ "id": "w03-s3-mood",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "pro": true,
+   "screen": "rgb",
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "l1": {
+    "en": "Lighting for",
+    "ru": "Подсветка"
+   },
+   "l2": {
+    "en": "every mood",
+    "ru": "под настроение"
+   },
+   "say": {
+    "en": "Lighting for every mood.",
+    "ru": "Подсветка под настроение."
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 8,
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "colors": [
+    {
+     "at": 1.0,
+     "hex": "#00DCFF"
+    },
+    {
+     "at": 2.8,
+     "hex": "#FF4D9A"
+    },
+    {
+     "at": 4.6,
+     "hex": "#FFB040"
+    }
+   ],
+   "l1": {
+    "en": "Pick a color —",
+    "ru": "Выбери цвет —"
+   },
+   "l2": {
+    "en": "the PC follows",
+    "ru": "ПК меняется"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Pick a color — your PC changes instantly.",
+    "ru": "Выбери цвет — ПК меняется сразу."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "pro": true,
+   "screen": "rgb",
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "l1": {
+    "en": "Every device",
+    "ru": "Все устройства"
+   },
+   "l2": {
+    "en": "at once",
+    "ru": "разом"
+   },
+   "say": {
+    "en": "Every device at once.",
+    "ru": "Все устройства разом."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

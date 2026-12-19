@@ -1,0 +1,112 @@
+{
+ "id": "w03-s2-heat",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "heat": true,
+   "screen": "home",
+   "l1": {
+    "en": "PC loud",
+    "ru": "Комп шумит"
+   },
+   "l2": {
+    "en": "and hot?",
+    "ru": "и греется?"
+   },
+   "say": {
+    "en": "PC loud and hot?",
+    "ru": "Комп шумит и греется?"
+   }
+  },
+  {
+   "type": "step",
+   "d": 6,
+   "screen": "home",
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "PC →",
+    "ru": "ПК →"
+   },
+   "l2": {
+    "en": "PC Monitor",
+    "ru": "Мониторинг"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@temps|1.4",
+      "ru": "@температуру|1.4"
+     },
+     "tap": [
+      279,
+      1200
+     ],
+     "card": [
+      32,
+      1154,
+      528,
+      100
+     ],
+     "go": "pc",
+     "kind": "tab"
+    },
+    {
+     "at": {
+      "en": "@phone|3.4",
+      "ru": "@телефона|3.4"
+     },
+     "tap": [
+      240,
+      336
+     ],
+     "card": [
+      30,
+      280,
+      532,
+      112
+     ],
+     "go": "monitor"
+    }
+   ],
+   "say": {
+    "en": "Check temps and load from your phone.",
+    "ru": "Смотри температуру и загрузку с телефона."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 7,
+   "calm": true,
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "CPU, GPU, RAM",
+    "ru": "Процессор, видеокарта,"
+   },
+   "l2": {
+    "en": "at a glance",
+    "ru": "память — сразу"
+   },
+   "say": {
+    "en": "CPU, GPU, RAM — all at a glance.",
+    "ru": "Всё видно сразу: процессор, видеокарта, память."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

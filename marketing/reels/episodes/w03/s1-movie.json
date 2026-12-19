@@ -1,0 +1,124 @@
+{
+ "id": "w03-s1-movie",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "movie": true,
+   "screen": "home",
+   "n": "23:40",
+   "l1": {
+    "en": "Falling asleep",
+    "ru": "Засыпаешь"
+   },
+   "l2": {
+    "en": "to a movie?",
+    "ru": "под фильм?"
+   },
+   "say": {
+    "en": "Falling asleep to a movie?",
+    "ru": "Засыпаешь под фильм?"
+   }
+  },
+  {
+   "type": "step",
+   "d": 7,
+   "mood": "night",
+   "movie": "cont",
+   "screen": "home",
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "l1": {
+    "en": "Shut Down →",
+    "ru": "Выключить →"
+   },
+   "l2": {
+    "en": "In 30 Minutes",
+    "ru": "Через 30 минут"
+   },
+   "hi2": true,
+   "acts": [
+    {
+     "at": {
+      "en": "@shut|1.6",
+      "ru": "@выключение|1.6"
+     },
+     "tap": [
+      160,
+      496
+     ],
+     "card": [
+      30,
+      437,
+      260,
+      118
+     ],
+     "tw": 520,
+     "go": "home_shut",
+     "kind": "up"
+    },
+    {
+     "at": {
+      "en": "@minutes|3.6",
+      "ru": "@минут|3.6"
+     },
+     "tap": [
+      430,
+      1089
+     ],
+     "card": [
+      12,
+      1046,
+      568,
+      86
+     ],
+     "tw": 880,
+     "go": "home",
+     "kind": "fade",
+     "send": true
+    }
+   ],
+   "say": {
+    "en": "Set your PC to shut down in thirty minutes.",
+    "ru": "Поставь выключение через тридцать минут."
+   }
+  },
+  {
+   "type": "power",
+   "d": 7,
+   "mood": "night",
+   "movie": "cont",
+   "timer": 30,
+   "own": false,
+   "tapAt": 0.2,
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "l1": {
+    "en": "It shuts down",
+    "ru": "Компьютер"
+   },
+   "l2": {
+    "en": "on its own",
+    "ru": "выключится сам"
+   },
+   "say": {
+    "en": "It shuts down on its own.",
+    "ru": "Компьютер выключится сам."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}
