@@ -1,0 +1,177 @@
+{
+ "id": "w07-v1-pro",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 3,
+   "screen": "home",
+   "l1": {
+    "en": "What's",
+    "ru": "Что"
+   },
+   "l2": {
+    "en": "free?",
+    "ru": "бесплатно?"
+   },
+   "hi2": true,
+   "say": {
+    "en": "What's free?",
+    "ru": "Что бесплатно?"
+   }
+  },
+  {
+   "type": "list",
+   "d": 8,
+   "gap": 0.7,
+   "tag": {
+    "en": "FREE",
+    "ru": "БЕСПЛАТНО"
+   },
+   "items": {
+    "en": [
+     {
+      "t": "Shut down, restart, sleep"
+     },
+     {
+      "t": "Monitoring"
+     },
+     {
+      "t": "Touchpad & keyboard"
+     },
+     {
+      "t": "File transfer"
+     },
+     {
+      "t": "Launch apps"
+     }
+    ],
+    "ru": [
+     {
+      "t": "Выключение, перезагрузка, сон"
+     },
+     {
+      "t": "Мониторинг"
+     },
+     {
+      "t": "Тачпад и клавиатура"
+     },
+     {
+      "t": "Передача файлов"
+     },
+     {
+      "t": "Запуск программ"
+     }
+    ]
+   },
+   "l1": {
+    "en": "Free",
+    "ru": "Бесплатно"
+   },
+   "say": {
+    "en": "Power, monitoring, touchpad and keyboard, files, apps.",
+    "ru": "Питание, мониторинг, тачпад и клавиатура, файлы, программы."
+   }
+  },
+  {
+   "type": "title",
+   "d": 3,
+   "screen": "home",
+   "l1": {
+    "en": "And",
+    "ru": "А в"
+   },
+   "l2": {
+    "en": "with Pro?",
+    "ru": "версии Pro?"
+   },
+   "hi2": true,
+   "say": {
+    "en": "And with Pro?",
+    "ru": "А в версии Про?"
+   }
+  },
+  {
+   "type": "list",
+   "d": 9,
+   "gap": 0.9,
+   "pro": true,
+   "tag": {
+    "en": "PRO",
+    "ru": "PRO"
+   },
+   "items": {
+    "en": [
+     {
+      "t": "RGB lighting control",
+      "pro": true
+     },
+     {
+      "t": "Automations",
+      "pro": true
+     },
+     {
+      "t": "Extended monitoring",
+      "pro": true
+     },
+     {
+      "t": "Extended file transfer",
+      "pro": true
+     }
+    ],
+    "ru": [
+     {
+      "t": "Управление RGB-подсветкой",
+      "pro": true
+     },
+     {
+      "t": "Автоматизации",
+      "pro": true
+     },
+     {
+      "t": "Расширенный мониторинг",
+      "pro": true
+     },
+     {
+      "t": "Расширенная передача файлов",
+      "pro": true
+     }
+    ]
+   },
+   "l1": {
+    "en": "Pro",
+    "ru": "Pro"
+   },
+   "say": {
+    "en": "Lighting, automations, extended monitoring and file transfer.",
+    "ru": "Подсветка, автоматизации, расширенный мониторинг и передача файлов."
+   }
+  },
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "Start",
+    "ru": "Начни"
+   },
+   "l2": {
+    "en": "free",
+    "ru": "бесплатно"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Start free.",
+    "ru": "Начни бесплатно."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

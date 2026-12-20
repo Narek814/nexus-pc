@@ -1,0 +1,79 @@
+{
+ "id": "w07-t2-sleep",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "movie": true,
+   "mood": "night",
+   "screen": "home",
+   "l1": {
+    "en": "Falling asleep",
+    "ru": "Засыпаешь"
+   },
+   "l2": {
+    "en": "to a show?",
+    "ru": "под сериал?"
+   },
+   "say": {
+    "en": "Falling asleep to a show?",
+    "ru": "Засыпаешь под сериал?"
+   }
+  },
+  {
+   "type": "sleep",
+   "d": 9,
+   "movie": "cont",
+   "mood": "night",
+   "timer": 45,
+   "tapAt": 1.4,
+   "cardAt": 0.3,
+   "tag": {
+    "en": "SLEEP TIMER",
+    "ru": "ТАЙМЕР СНА"
+   },
+   "l1": {
+    "en": "Set a timer —",
+    "ru": "Поставь таймер —"
+   },
+   "l2": {
+    "en": "and sleep",
+    "ru": "и спи"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Set a sleep timer from your phone.",
+    "ru": "Поставь таймер сна с телефона."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "mood": "night",
+   "asleep": true,
+   "screen": "home",
+   "l1": {
+    "en": "It sleeps",
+    "ru": "ПК уснёт"
+   },
+   "l2": {
+    "en": "on its own",
+    "ru": "сам"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Your PC goes to sleep on its own.",
+    "ru": "ПК уснёт сам."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

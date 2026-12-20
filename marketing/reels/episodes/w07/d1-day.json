@@ -1,0 +1,132 @@
+{
+ "id": "w07-d1-day",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "One day with",
+    "ru": "Один день"
+   },
+   "l2": {
+    "en": "Nexus PC",
+    "ru": "с Nexus PC"
+   },
+   "hi2": true,
+   "say": {
+    "en": "One day with Nexus PC.",
+    "ru": "Один день с Нексус Пи-Си."
+   }
+  },
+  {
+   "type": "profile",
+   "d": 5,
+   "prof": 1,
+   "pro": true,
+   "tapAt": 1.2,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "09:00",
+    "ru": "09:00"
+   },
+   "l1": {
+    "en": "Morning —",
+    "ru": "Утро —"
+   },
+   "l2": {
+    "en": "a profile",
+    "ru": "профиль"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Morning — a profile.",
+    "ru": "Утро — профиль."
+   }
+  },
+  {
+   "type": "files",
+   "d": 5,
+   "tapAt": 0.9,
+   "tag": {
+    "en": "14:00",
+    "ru": "14:00"
+   },
+   "l1": {
+    "en": "Afternoon —",
+    "ru": "День —"
+   },
+   "l2": {
+    "en": "photos",
+    "ru": "фото"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Afternoon — photos.",
+    "ru": "День — фото."
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 5,
+   "pro": true,
+   "colors": [
+    {
+     "at": 1.0,
+     "hex": "#FF4D9A"
+    }
+   ],
+   "tag": {
+    "en": "20:00",
+    "ru": "20:00"
+   },
+   "l1": {
+    "en": "Evening —",
+    "ru": "Вечер —"
+   },
+   "l2": {
+    "en": "lights",
+    "ru": "подсветка"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Evening — lights.",
+    "ru": "Вечер — подсветка."
+   }
+  },
+  {
+   "type": "power",
+   "d": 7,
+   "mood": "night",
+   "timer": 30,
+   "tapAt": 1.0,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "23:30",
+    "ru": "23:30"
+   },
+   "l1": {
+    "en": "Night —",
+    "ru": "Ночь —"
+   },
+   "l2": {
+    "en": "a timer",
+    "ru": "таймер"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Night — a timer.",
+    "ru": "Ночь — таймер."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

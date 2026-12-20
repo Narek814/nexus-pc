@@ -1,0 +1,95 @@
+{
+ "id": "w07-n2-night",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "mood": "night",
+   "bright": true,
+   "hum": true,
+   "screen": "auto",
+   "l1": {
+    "en": "Loud and glowing",
+    "ru": "Ночью ПК шумит"
+   },
+   "l2": {
+    "en": "at night?",
+    "ru": "и светится?"
+   },
+   "say": {
+    "en": "Is your PC loud and glowing at night?",
+    "ru": "Ночью ПК шумит и светится?"
+   }
+  },
+  {
+   "type": "sched",
+   "d": 6,
+   "mood": "night",
+   "pro": true,
+   "act": "off",
+   "from": "22:59",
+   "clock": "23:00",
+   "clockAt": {
+    "en": "@eleven|2.5",
+    "ru": "@двадцать|2.5"
+   },
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "l1": {
+    "en": "23:00 —",
+    "ru": "23:00 —"
+   },
+   "l2": {
+    "en": "lights off",
+    "ru": "подсветка гаснет"
+   },
+   "hi2": true,
+   "say": {
+    "en": "At eleven, the lights go off.",
+    "ru": "В двадцать три — гаснет подсветка."
+   }
+  },
+  {
+   "type": "sched",
+   "d": 9,
+   "mood": "night",
+   "pro": true,
+   "act": "shut",
+   "unlit": true,
+   "from": "00:59",
+   "clock": "01:00",
+   "clockAt": {
+    "en": "@one|2.5",
+    "ru": "@час|2.5"
+   },
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "l1": {
+    "en": "01:00 —",
+    "ru": "01:00 —"
+   },
+   "l2": {
+    "en": "PC shuts down",
+    "ru": "ПК выключается"
+   },
+   "hi2": true,
+   "say": {
+    "en": "At one, the PC shuts down. Set it once.",
+    "ru": "В час ночи ПК выключается. Настрой один раз."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

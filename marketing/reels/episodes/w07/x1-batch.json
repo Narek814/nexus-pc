@@ -1,0 +1,76 @@
+{
+ "id": "w07-x1-batch",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "files",
+   "l1": {
+    "en": "20 photos",
+    "ru": "20 фото"
+   },
+   "l2": {
+    "en": "to your PC?",
+    "ru": "на ПК?"
+   },
+   "say": {
+    "en": "Twenty photos to your PC?",
+    "ru": "Двадцать фото на ПК?"
+   }
+  },
+  {
+   "type": "files",
+   "d": 10,
+   "batch": 20,
+   "tapAt": 1.2,
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Pick them all —",
+    "ru": "Выбери все —"
+   },
+   "l2": {
+    "en": "and send",
+    "ru": "и отправь"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Pick them all — and send.",
+    "ru": "Выбери все — и отправь."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "files",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Over",
+    "ru": "По домашнему"
+   },
+   "l2": {
+    "en": "home Wi-Fi",
+    "ru": "Wi-Fi"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Over your home Wi-Fi.",
+    "ru": "По домашнему вай-фаю."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

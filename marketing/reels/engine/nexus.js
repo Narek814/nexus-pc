@@ -21,6 +21,8 @@
 // the monitor. walk {m}: footprints to the PC and back with metres. touchpad gesture 'scroll' | 'right' | 'drag'.
 // monitor: valuesTo hotter than values = the load climbs. sched act 'off': Turn Off Lighting, the lights go out.
 // profile: tap the Gaming profile on Home, 3 app windows open, banner. launch {row, app, kind}: ▶ in Apps.
+// profile prof 1: the Developer card. sched act 'shut': Shut Down PC, the PC powers off (unlit: lights already out).
+// files batch n: n photos picked (counter banner), a stream flies to the PC, a grid lands. list items [{t, pro}]: checklist.
 //   end  end card
 // Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
 // a tap on the phone, the tapped area enlarged on a card, and the screen it opens. own:false drops a type's own
@@ -40,6 +42,7 @@ const STR = {
     rendering: 'Rendering', done: 'Done', bright: 'Brightness',
     offAct: 'Turn Off Lighting', apps: (n) => `${n} apps`, profStarted: (p, n) => `${p}: started ${n} of ${n}`, started: (a) => `Started: ${a}`,
     comment: 'Comment', shout: 'From the kitchen', meters: 'm', profiles: ['Gaming', 'Developer'],
+    shutAct: 'Shut Down PC', files: (n) => `${n} files`, selected: (n) => `Selected: ${n}`,
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
@@ -49,6 +52,7 @@ const STR = {
     rendering: 'Рендеринг', done: 'Готово', bright: 'Яркость',
     offAct: 'Выключить подсветку', apps: (n) => `${n} прил.`, profStarted: (p, n) => `${p}: запущено ${n} из ${n}`, started: (a) => `Запущено: ${a}`,
     comment: 'Комментарий', shout: 'С кухни', meters: 'м', profiles: ['Игры', 'Разработка'],
+    shutAct: 'Выключить ПК', files: (n) => `${n} файлов`, selected: (n) => `Выбрано: ${n}`,
   },
 };
 
@@ -228,8 +232,8 @@ function bannerPaint(ctx, msg, k) {
   });
 }
 // the home screen's profile cards with apps in them (the screenshot has none yet)
-function profPaint(ctx, n, S) {
-  [[50, n], [306, 2]].forEach(([x, c]) => { ctx.fillStyle = '#17161C'; ctx.fillRect(x, 911, 180, 25); text(ctx, S.apps(c), x + 3, 928, font(15.5, 600, UI), '#8E8D93'); });
+function profPaint(ctx, counts, S) {
+  [[50, counts[0]], [306, counts[1]]].forEach(([x, c]) => { ctx.fillStyle = '#17161C'; ctx.fillRect(x, 911, 180, 25); text(ctx, S.apps(c), x + 3, 928, font(15.5, 600, UI), '#8E8D93'); });
 }
 // a plain app window on the PC (shapes only, no logos): browser, music, chat or code
 function appWin(ctx, x, y, w, h, kind, k, l) {
@@ -261,6 +265,77 @@ function folderIcon(ctx, x, y, s) {
 function fileIcon(ctx, x, y) {
   ctx.fillStyle = '#E9ECF3'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 30, y); ctx.lineTo(x + 42, y + 12); ctx.lineTo(x + 42, y + 52); ctx.lineTo(x, y + 52); ctx.fill();
   ctx.fillStyle = C.cyan; ctx.fillRect(x + 8, y + 22, 26, 5); ctx.fillStyle = '#9fa3b3'; ctx.fillRect(x + 8, y + 32, 22, 4); ctx.fillRect(x + 8, y + 40, 18, 4);
+}
+// a photo with a per-index tint, so a grid of them does not look like one picture repeated
+function photoN(ctx, x, y, w, h, i) {
+  photo(ctx, x, y, w, h);
+  const hues = ['rgba(0,220,255,0.18)', 'rgba(155,92,255,0.22)', 'rgba(255,154,60,0.2)', 'rgba(60,224,122,0.18)', 'rgba(255,77,154,0.18)'];
+  ctx.fillStyle = hues[(i * 3) % 5]; rrect(ctx, x, y, w, h, Math.min(w, h) * 0.08); ctx.fill();
+}
+// files with batch = n: pick n photos (the app's picker takes up to 20), they leave for the PC in a stream, a grid lands
+function batchBehaviour(s, S) {
+  const d = s.d, n = s.batch, cardAt = 0.6, tapAt = s.tapAt ?? 1.4, p0 = tapAt + 0.5, p1 = p0 + 1.8, fly0 = p1 + 0.4, fly1 = Math.min(fly0 + 1.6, d - 1.6);
+  const sel = (l) => Math.round(n * E.inOutCubic(prog(l, p0, p1)));
+  const grid = (ctx, l, a) => withAlpha(ctx, a, () => {
+    ctx.fillStyle = 'rgba(7,7,11,0.92)'; ctx.fillRect(0, 170, SW, 1000);
+    for (let i = 0; i < n; i++) {
+      const c = i % 4, r = Math.floor(i / 4), x = 26 + c * 137, y = 210 + r * 150;
+      photoN(ctx, x, y, 128, 140, i);
+      if (i < sel(l)) { ctx.fillStyle = C.cyan; ctx.beginPath(); ctx.arc(x + 108, y + 20, 14, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#07070B'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x + 101, y + 20); ctx.lineTo(x + 106, y + 26); ctx.lineTo(x + 116, y + 14); ctx.stroke(); }
+    }
+  });
+  const ticks = []; for (let k = 1; k <= 8; k++) ticks.push([p0 + (p1 - p0) * k / 8, 'photos selected', 'tick', { gain: 0.35 }]);
+  return {
+    screen: s.screen || 'files', pulses: [fly0], hiAt: tapAt,
+    cards: [{ at: cardAt, out: tapAt + 0.4, still: 'files', rect: [38, 272, 524, 86], tx: 50, ty: 1060, tw: 720, press: tapAt }],
+    taps: [{ at: tapAt, x: 172, y: 314 }],
+    phone: (ctx, l) => {
+      const a = ease(l, tapAt + 0.2, tapAt + 0.5) * (1 - ease(l, fly0 + 0.2, fly0 + 0.6));
+      if (a > 0.01) grid(ctx, l, a);
+      bannerPaint(ctx, S.selected(sel(l)), ease(l, p0, p0 + 0.3) * (1 - ease(l, fly0 + 0.2, fly0 + 0.6)));
+    },
+    hits: [[cardAt, 'card: Photos', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap Photos', 'click'], ...ticks,
+      [fly0 + 0.3, 'photos travel', 'whoosh', { len: 1.2, from: 700, to: 3200, gain: 0.6 }], [fly1, 'photos land on PC', 'bell', { pitch: 'E6', gain: 0.6 }]],
+    monitor: (ctx, l) => {
+      const a = 1 - ease(l, d - 0.4, d); if (l < fly0 + 0.4 || a <= 0) return;
+      withAlpha(ctx, a, () => {
+        ctx.fillStyle = 'rgba(6,6,12,0.75)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+        const m = Math.min(n, Math.floor(n * prog(l, fly0 + 0.4, fly1)) + (l >= fly1 ? n : 0));
+        for (let i = 0; i < Math.min(m, n); i++) { const c = i % 7, r = Math.floor(i / 7); photoN(ctx, SCR.x + 30 + c * 56, SCR.y + 22 + r * 50, 50, 42, i); }
+        text(ctx, `${S.folder} · ${S.files(Math.min(m, n))}`, SCR.x + SCR.w / 2, SCR.y + 222, font(17, 700, UI), '#d8dbe6', 'center');
+      });
+    },
+    world: (ctx, l) => {
+      for (let j = 0; j < 6; j++) {
+        const a0 = fly0 + j * 0.2, a1 = a0 + 1.0; if (l <= a0 || l >= a1 + 0.05) continue;
+        const k = E.inOutCubic(prog(l, a0, a1)), [x, y] = netPoint(1 - k), sc = lerp(1, 0.5, k);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(0.2 * Math.sin(k * 6 + j)); ctx.shadowColor = rgba(C.cyan, 0.6); ctx.shadowBlur = 24;
+        photoN(ctx, -60 * sc, -45 * sc, 120 * sc, 90 * sc, j); ctx.restore();
+      }
+    },
+  };
+}
+// a checklist over the dimmed phone (Free vs Pro): items [{ t, pro }] pop at 0.5 + k * gap
+function listBehaviour(s) {
+  const d = s.d, items = s.items || [], gap = s.gap ?? 0.5;
+  return {
+    screen: s.screen || 'home', cards: [], taps: [], pulses: [],
+    phoneDim: (l) => ease(l, -0.3, 0.4) * (1 - ease(l, d - 0.6, d)),
+    hits: items.map((it, k) => [0.5 + k * gap, 'item', 'pop', { pitch: ['C5', 'D5', 'E5', 'G5', 'A5', 'C6'][k % 6], gain: 0.5 }]),
+    world: (ctx, l) => {
+      const out = E.inCubic(prog(l, d - 0.75, d - 0.38));
+      items.forEach((it, k) => {
+        const pk = springU(l, 0.5 + k * gap, SPRING.snappy); if (pk <= 0.01) return;
+        const y = 800 + k * 152, x = X0 + (1 - clamp(pk)) * 60 - out * 80, col = it.pro ? C.violet : C.cyan;
+        withAlpha(ctx, clamp(pk * 2) * (1 - out), () => {
+          rrect(ctx, x, y, W - 2 * X0, 128, 34); ctx.fillStyle = 'rgba(20,21,32,0.94)'; ctx.fill(); ctx.strokeStyle = rgba(col, 0.6); ctx.lineWidth = 3; ctx.stroke();
+          ctx.strokeStyle = col; ctx.lineWidth = 9; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x + 42, y + 66); ctx.lineTo(x + 62, y + 86); ctx.lineTo(x + 96, y + 44); ctx.stroke(); ctx.lineCap = 'butt';
+          text(ctx, it.t, x + 132, y + 82, font(M.fitSize(ctx, it.t, 700, UI, W - 2 * X0 - 170, 54), 700, UI), C.white);
+        });
+      });
+    },
+  };
 }
 // touchpad gestures (as the app has them): two-finger scroll, two-finger tap = right click, hold to drag
 function gestureBehaviour(s) {
@@ -581,6 +656,7 @@ function typeBehaviour(s, S) {
       };
     }
     case 'files': {
+      if (s.batch) return batchBehaviour(s, S);
       const cardAt = 0.8, tapAt = s.tapAt ?? 2.0, fly0 = s.flyAt ?? tapAt + 0.2, fly1 = Math.min(fly0 + 1.4, d - 1.6);
       const pickAt = fly0 - 1.1;
       return {
@@ -693,16 +769,19 @@ function typeBehaviour(s, S) {
     }
     case 'sched': {
       const cardAt = 0.8, clockAt = s.clockAt ?? 3.0, from = s.from || '18:59', to = s.clock || '19:00', hex = s.hex || '#FF4D9A';
-      const off = s.act === 'off', act = off ? S.offAct : S.schedAct;   // off: the real "Turn Off Lighting" action
+      const off = s.act === 'off', shut = s.act === 'shut', act = shut ? S.shutAct : off ? S.offAct : S.schedAct;   // off: the real "Turn Off Lighting" action
       return {
         screen: s.screen || 'auto', taps: [], pulses: [clockAt],
         cards: [{ at: cardAt, out: d - 1.0, still: 'auto', rect: [22, 436, 548, 258], tx: 40, ty: 980, tw: 700 }],
         phone: (ctx) => schedPaint(ctx, to, S, act), phoneOn: 'auto', cardPaint: (ctx) => schedPaint(ctx, to, S, act),
         hits: [[cardAt, 'card: schedule', 'pop', { pitch: 'E5', gain: 0.8 }], [clockAt, `${to} on PC`, 'tick'],
-          off ? [clockAt + 0.15, 'lights off', 'thud', { pitch: 120, to: 60, gain: 0.5 }] : [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
-        state: off ? (l) => ({ violet: 1, unlit: ease(l, clockAt + 0.1, clockAt + 0.9, E.inOutCubic) })
+          shut ? [clockAt + 0.15, 'PC powers off', 'thud', { pitch: 140, to: 50, gain: 0.8 }]
+          : off ? [clockAt + 0.15, 'lights off', 'thud', { pitch: 120, to: 60, gain: 0.5 }] : [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
+        state: shut ? (l) => ({ violet: 1, unlit: s.unlit ? 1 : 0, off: ease(l, clockAt + 0.2, clockAt + 0.7, E.inOutCubic) })
+          : off ? (l) => ({ violet: 1, unlit: ease(l, clockAt + 0.1, clockAt + 0.9, E.inOutCubic) })
           : (l) => (l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),
-        backGlow: off ? (l) => 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)) : (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
+        backGlow: shut ? (l) => (s.unlit ? 0 : 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)))
+          : off ? (l) => 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)) : (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
         monitor: (ctx, l) => {
           const ck = ease(l, 0.5, 1.0) * (1 - ease(l, d - 0.4, d));
           if (ck <= 0) return;
@@ -767,13 +846,14 @@ function typeBehaviour(s, S) {
     }
     case 'profile': {                                   // tap a profile on Home: its apps open on the PC, the banner counts them
       const cardAt = s.cardAt ?? 0.6, tapAt = s.tapAt ?? 1.8, n = s.apps ?? 3, open = [0, 1, 2].map((k) => tapAt + 0.5 + k * 0.4);
-      const kinds = ['browser', 'music', 'chat'];
+      const p = s.prof ?? 0, counts = p ? [3, n] : [n, 2];   // prof 1: the Developer card
+      const kinds = p ? ['code', 'browser', 'chat'] : ['browser', 'music', 'chat'];
       return {
         screen: 'home', hiAt: tapAt,
         cards: [{ at: cardAt, out: d - 1.0, still: 'home', rect: [24, 806, 544, 156], tx: 40, ty: 1040, tw: 700, press: tapAt }],
-        taps: [{ at: tapAt, x: 150, y: 885, send: true }],
-        phone: (ctx, l) => { profPaint(ctx, n, S); bannerPaint(ctx, S.profStarted(S.profiles[0], n), springU(l, open[2] + 0.1, SPRING.snappy) * (1 - ease(l, d - 0.5, d))); },
-        phoneOn: 'home', cardPaint: (ctx) => profPaint(ctx, n, S),
+        taps: [{ at: tapAt, x: p ? 406 : 150, y: 885, send: true }],
+        phone: (ctx, l) => { profPaint(ctx, counts, S); bannerPaint(ctx, S.profStarted(S.profiles[p], n), springU(l, open[2] + 0.1, SPRING.snappy) * (1 - ease(l, d - 0.5, d))); },
+        phoneOn: 'home', cardPaint: (ctx) => profPaint(ctx, counts, S),
         hits: [[cardAt, 'card: profiles', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap profile', 'click'],
           ...open.map((a, k) => [a, `app ${k + 1} opens`, 'pop', { pitch: ['C5', 'E5', 'G5'][k], gain: 0.6 }]), [open[2] + 0.1, 'banner', 'blip', { pitch: 'A5', gain: 0.5 }]],
         monitor: (ctx, l) => open.forEach((a, k) => { const kk = springU(l, a, SPRING.snappy) * (1 - ease(l, d - 0.4, d)); if (kk > 0.01) appWin(ctx, SCR.x + 22 + k * 74, SCR.y + 18 + k * 30, 260, 150, kinds[k], kk, l); }),
@@ -791,6 +871,7 @@ function typeBehaviour(s, S) {
       };
     }
     case 'step': return { ...none, screen: s.screen };
+    case 'list': return listBehaviour(s);
     case 'oldway': {
       const n = (s.steps || []).length;
       const hits = [];

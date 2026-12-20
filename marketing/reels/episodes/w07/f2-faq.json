@@ -1,0 +1,81 @@
+{
+ "id": "w07-f2-faq",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "bubble": "comment",
+   "screen": "home",
+   "l1": {
+    "en": "Does it work",
+    "ru": "А с любым ПК"
+   },
+   "l2": {
+    "en": "with any PC?",
+    "ru": "работает?"
+   },
+   "say": {
+    "en": "Does it work with any PC?",
+    "ru": "А с любым ПК работает?"
+   }
+  },
+  {
+   "type": "title",
+   "d": 4,
+   "tag": {
+    "en": "ANSWER",
+    "ru": "ОТВЕТ"
+   },
+   "screen": "home",
+   "l1": {
+    "en": "With",
+    "ru": "С ПК"
+   },
+   "l2": {
+    "en": "Windows PCs",
+    "ru": "на Windows"
+   },
+   "hi2": true,
+   "say": {
+    "en": "With Windows PCs.",
+    "ru": "С ПК на Виндоус."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 8,
+   "values": {
+    "cpu": 34,
+    "gpu": 22,
+    "ram": 48,
+    "temp": 52
+   },
+   "tag": {
+    "en": "HOME WI-FI",
+    "ru": "ДОМАШНИЙ WI-FI"
+   },
+   "l1": {
+    "en": "iPhone + PC",
+    "ru": "iPhone + ПК"
+   },
+   "l2": {
+    "en": "on home Wi-Fi",
+    "ru": "по домашнему Wi-Fi"
+   },
+   "hi2": true,
+   "say": {
+    "en": "The app is on your iPhone, and they talk over your home Wi-Fi.",
+    "ru": "Приложение — на айфоне, связь — по домашнему вай-фаю."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

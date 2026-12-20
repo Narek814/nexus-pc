@@ -1,0 +1,74 @@
+{
+ "id": "w07-k1-type",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "screen": "keyboard",
+   "l1": {
+    "en": "Need to type",
+    "ru": "Напечатать"
+   },
+   "l2": {
+    "en": "on your PC?",
+    "ru": "на ПК?"
+   },
+   "say": {
+    "en": "Need to type something on your PC?",
+    "ru": "Нужно что-то напечатать на ПК?"
+   }
+  },
+  {
+   "type": "keyboard",
+   "d": 7,
+   "msg": {
+    "en": "weather tomorrow",
+    "ru": "погода на завтра"
+   },
+   "tag": {
+    "en": "KEYBOARD",
+    "ru": "КЛАВИАТУРА"
+   },
+   "l1": {
+    "en": "Type it",
+    "ru": "Печатай"
+   },
+   "l2": {
+    "en": "from your phone",
+    "ru": "с телефона"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Type it right from your phone.",
+    "ru": "Печатай прямо с телефона."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "keyboard",
+   "l1": {
+    "en": "Without leaving",
+    "ru": "Не вставая"
+   },
+   "l2": {
+    "en": "the couch",
+    "ru": "с дивана"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Without leaving the couch.",
+    "ru": "Не вставая с дивана."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}
