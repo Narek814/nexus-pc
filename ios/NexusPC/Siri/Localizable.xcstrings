@@ -872,6 +872,13 @@
         }
       }
     },
+    "power.customDelay": {"comment": "Shutdown dialog: open the custom delay picker", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Choose Time…"}}, "ru": {"stringUnit": {"state": "translated", "value": "Выбрать время…"}}}},
+    "power.customDelay.title": {"comment": "Custom shutdown delay sheet: title", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Shut Down In"}}, "ru": {"stringUnit": {"state": "translated", "value": "Выключить через"}}}},
+    "power.customDelay.hours": {"comment": "Custom shutdown delay sheet: hours wheel (VoiceOver)", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Hours"}}, "ru": {"stringUnit": {"state": "translated", "value": "Часы"}}}},
+    "power.customDelay.minutes": {"comment": "Custom shutdown delay sheet: minutes wheel (VoiceOver)", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Minutes"}}, "ru": {"stringUnit": {"state": "translated", "value": "Минуты"}}}},
+    "power.customDelay.hoursUnit": {"comment": "Custom shutdown delay sheet: unit next to the hours wheel", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "h"}}, "ru": {"stringUnit": {"state": "translated", "value": "ч"}}}},
+    "power.customDelay.minutesUnit": {"comment": "Custom shutdown delay sheet: unit next to the minutes wheel", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "min"}}, "ru": {"stringUnit": {"state": "translated", "value": "мин"}}}},
+    "power.customDelay.hint %@": {"comment": "Custom shutdown delay sheet: resulting local time, e.g. 14:57", "extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "PC will shut down at %@"}}, "ru": {"stringUnit": {"state": "translated", "value": "ПК выключится в %@"}}}},
     "power.restart.now": {
       "extractionState": "manual",
       "localizations": {
