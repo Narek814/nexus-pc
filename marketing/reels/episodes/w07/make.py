@@ -47,7 +47,7 @@ E['x1-batch'] = ep('x1-batch', [
 E['d1-day'] = ep('d1-day', [
     {'type': 'title', 'd': 4, 'talk': 1, 'screen': 'home',
      'l1': L('One day with', 'Один день'), 'l2': L('Nexus PC', 'с Nexus PC'), 'hi2': True},
-    {'type': 'profile', 'd': 5, 'talk': 1, 'prof': 1, 'pro': True, 'tapAt': 1.2, 'cardAt': 0.2, 'tag': L('09:00', '09:00'),
+    {'type': 'profile', 'd': 5, 'talk': 1, 'prof': 1, 'tapAt': 1.2, 'cardAt': 0.2, 'tag': L('09:00', '09:00'),
      'l1': L('Morning —', 'Утро —'), 'l2': L('a profile', 'профиль'), 'hi2': True},
     {'type': 'files', 'd': 5, 'talk': 1, 'tapAt': 0.9, 'tag': L('14:00', '14:00'),
      'l1': L('Afternoon —', 'День —'), 'l2': L('photos', 'фото'), 'hi2': True},
@@ -59,7 +59,7 @@ E['d1-day'] = ep('d1-day', [
 E['p2-work'] = ep('p2-work', [
     {'type': 'title', 'd': 4, 'talk': 1, 'screen': 'home',
      'l1': L('Starting', 'Садишься'), 'l2': L('work?', 'работать?')},
-    {'type': 'profile', 'd': 10, 'talk': 1, 'prof': 1, 'pro': True, 'tapAt': L('@tap|1.8', '@касание|1.8'), 'tag': L('PROFILES', 'ПРОФИЛИ'),
+    {'type': 'profile', 'd': 10, 'talk': 1, 'prof': 1, 'tapAt': L('@tap|1.8', '@касание|1.8'), 'tag': L('PROFILES', 'ПРОФИЛИ'),
      'l1': L('One tap —', 'Одно касание —'), 'l2': L('ready to work', 'всё для работы'), 'hi2': True},
 ])
 FREE = L(['Shut down, restart, sleep', 'Monitoring', 'Touchpad & keyboard', 'File transfer', 'Launch apps'],

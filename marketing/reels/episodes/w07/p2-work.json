@@ -23,7 +23,6 @@
    "type": "profile",
    "d": 10,
    "prof": 1,
-   "pro": true,
    "tapAt": {
     "en": "@tap|1.8",
     "ru": "@касание|1.8"
