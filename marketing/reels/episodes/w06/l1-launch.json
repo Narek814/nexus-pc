@@ -1,0 +1,62 @@
+{
+ "id": "w06-l1-launch",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "apps",
+   "l1": {
+    "en": "Need an app",
+    "ru": "Нужна программа"
+   },
+   "l2": {
+    "en": "on your PC?",
+    "ru": "на ПК?"
+   },
+   "say": {
+    "en": "Need an app on your PC?",
+    "ru": "Нужна программа на ПК?"
+   }
+  },
+  {
+   "type": "launch",
+   "d": 8,
+   "row": 1,
+   "app": {
+    "en": "Music",
+    "ru": "Музыка"
+   },
+   "kind": "music",
+   "tapAt": {
+    "en": "@one|2",
+    "ru": "@одно|2"
+   },
+   "tag": {
+    "en": "APPS",
+    "ru": "ПРОГРАММЫ"
+   },
+   "l1": {
+    "en": "Open it",
+    "ru": "Запусти"
+   },
+   "l2": {
+    "en": "from your phone",
+    "ru": "с телефона"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Open it from your phone. One tap.",
+    "ru": "Запусти её с телефона. Одно касание."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

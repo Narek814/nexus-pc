@@ -1,0 +1,76 @@
+{
+ "id": "w06-r1-mood",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "rgb",
+   "d": 8,
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "colors": [
+    {
+     "at": 0.6,
+     "hex": "#00DCFF"
+    },
+    {
+     "at": 1.6,
+     "hex": "#9B5CFF"
+    },
+    {
+     "at": 2.6,
+     "hex": "#FF4D9A"
+    },
+    {
+     "at": 3.6,
+     "hex": "#3CE07A"
+    },
+    {
+     "at": 4.6,
+     "hex": "#FF9A3C"
+    }
+   ],
+   "l1": {
+    "en": "Pick a color",
+    "ru": "Выбери цвет"
+   },
+   "l2": {
+    "en": "for your mood",
+    "ru": "под настроение"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Pick a color for your mood.",
+    "ru": "Выбери цвет под настроение."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "rgb",
+   "l1": {
+    "en": "Which one",
+    "ru": "А твой —"
+   },
+   "l2": {
+    "en": "is yours?",
+    "ru": "какой?"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Which one is yours?",
+    "ru": "А твой — какой?"
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

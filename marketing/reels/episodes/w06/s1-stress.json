@@ -1,0 +1,96 @@
+{
+ "id": "w06-s1-stress",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "heat": true,
+   "screen": "home",
+   "l1": {
+    "en": "Stress test",
+    "ru": "Идёт"
+   },
+   "l2": {
+    "en": "running",
+    "ru": "стресс-тест"
+   },
+   "say": {
+    "en": "Stress test running.",
+    "ru": "Идёт стресс-тест."
+   }
+  },
+  {
+   "type": "monitor",
+   "d": 9,
+   "values": {
+    "cpu": 71,
+    "gpu": 64,
+    "ram": 58,
+    "temp": 68
+   },
+   "valuesTo": {
+    "cpu": 100,
+    "gpu": 99,
+    "ram": 74,
+    "temp": 92
+   },
+   "dropAt": {
+    "en": "@live|2",
+    "ru": "@температурой|2"
+   },
+   "tag": {
+    "en": "MONITORING",
+    "ru": "МОНИТОРИНГ"
+   },
+   "l1": {
+    "en": "Watch it live",
+    "ru": "Следи вживую"
+   },
+   "l2": {
+    "en": "from the couch",
+    "ru": "с дивана"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Watch the temps live from the couch.",
+    "ru": "Следи за температурой с дивана."
+   }
+  },
+  {
+   "type": "power",
+   "d": 6,
+   "cool": true,
+   "tapAt": {
+    "en": "@shut+0.3|2",
+    "ru": "@выключи|2"
+   },
+   "cardAt": 0.3,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "Too hot?",
+    "ru": "Горячо?"
+   },
+   "l2": {
+    "en": "Shut it down",
+    "ru": "Выключи"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Too hot? Shut it down.",
+    "ru": "Слишком горячо? Выключи."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

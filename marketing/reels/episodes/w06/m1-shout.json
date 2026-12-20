@@ -1,0 +1,71 @@
+{
+ "id": "w06-m1-shout",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "bubble": "shout",
+   "game": true,
+   "screen": "home",
+   "l1": {
+    "en": "Turn off",
+    "ru": "Выключи"
+   },
+   "l2": {
+    "en": "the computer!",
+    "ru": "компьютер!"
+   },
+   "say": {
+    "en": "Turn off the computer!",
+    "ru": "Выключи компьютер!"
+   }
+  },
+  {
+   "type": "power",
+   "d": 5,
+   "game": "cont",
+   "tapAt": 1.0,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "One tap.",
+    "ru": "Одно касание."
+   },
+   "hi2": true,
+   "say": {
+    "en": "One tap.",
+    "ru": "Одно касание."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "Done —",
+    "ru": "Готово —"
+   },
+   "l2": {
+    "en": "without getting up",
+    "ru": "не вставая"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Done — without getting up.",
+    "ru": "Готово — не вставая."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

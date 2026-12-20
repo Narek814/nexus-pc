@@ -1,0 +1,56 @@
+{
+ "id": "w06-p1-profile",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "Gaming",
+    "ru": "Вечер"
+   },
+   "l2": {
+    "en": "night?",
+    "ru": "игр?"
+   },
+   "say": {
+    "en": "Gaming night?",
+    "ru": "Вечер игр?"
+   }
+  },
+  {
+   "type": "profile",
+   "d": 9,
+   "tapAt": {
+    "en": "@tap|1.8",
+    "ru": "@касание|1.8"
+   },
+   "tag": {
+    "en": "PROFILES",
+    "ru": "ПРОФИЛИ"
+   },
+   "l1": {
+    "en": "One tap —",
+    "ru": "Одно касание —"
+   },
+   "l2": {
+    "en": "all apps open",
+    "ru": "всё открыто"
+   },
+   "hi2": true,
+   "say": {
+    "en": "One tap on a profile — all your apps open on the PC.",
+    "ru": "Одно касание по профилю — и все программы открываются на ПК."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

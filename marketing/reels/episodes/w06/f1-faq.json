@@ -1,0 +1,76 @@
+{
+ "id": "w06-f1-faq",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "bubble": "comment",
+   "screen": "home",
+   "l1": {
+    "en": "Does it work",
+    "ru": "Работает"
+   },
+   "l2": {
+    "en": "over the internet?",
+    "ru": "через интернет?"
+   },
+   "say": {
+    "en": "Does it work over the internet?",
+    "ru": "Работает через интернет?"
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "tag": {
+    "en": "ANSWER",
+    "ru": "ОТВЕТ"
+   },
+   "l1": {
+    "en": "No —",
+    "ru": "Нет —"
+   },
+   "l2": {
+    "en": "home Wi-Fi only",
+    "ru": "только дома по Wi-Fi"
+   },
+   "hi2": true,
+   "say": {
+    "en": "No — only on your home Wi-Fi.",
+    "ru": "Нет — только дома по вай-фаю."
+   }
+  },
+  {
+   "type": "power",
+   "d": 6,
+   "tapAt": 1.4,
+   "cardAt": 0.3,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "From any room —",
+    "ru": "Из любой комнаты —"
+   },
+   "l2": {
+    "en": "one tap",
+    "ru": "одно касание"
+   },
+   "hi2": true,
+   "say": {
+    "en": "From any room at home, it's one tap.",
+    "ru": "Зато из любой комнаты — одно касание."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

@@ -16,7 +16,11 @@
 // render {from, to, end?} a render progress window on the PC (100 % shows Done); values on any scene: the phone's
 // monitor screen shows them; extraHits [[beat, sfx, opts]]. monitor: valuesTo + dropAt (load falls, PC calms).
 // rgb: dim {at, ap} drags Brightness to 0 % and applies (lights out). title: bright (lights up), dark (lights out),
-// asleep (PC asleep). quiz: choices[] pop at at[] (voice), a 3-2-1 on the monitor. files: pic 'cat'.
+// asleep (PC asleep). quiz: choices[] pop at at[] (voice), a 3-2-1 on the monitor. files: pic 'cat' | 'doc'.
+// bubble 'comment' | 'shout': l1/l2 in a speech bubble instead of the headline. count [[beat, n, label]] a counter on
+// the monitor. walk {m}: footprints to the PC and back with metres. touchpad gesture 'scroll' | 'right' | 'drag'.
+// monitor: valuesTo hotter than values = the load climbs. sched act 'off': Turn Off Lighting, the lights go out.
+// profile: tap the Gaming profile on Home, 3 app windows open, banner. launch {row, app, kind}: ▶ in Apps.
 //   end  end card
 // Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
 // a tap on the phone, the tapped area enlarged on a card, and the screen it opens. own:false drops a type's own
@@ -34,6 +38,8 @@ const STR = {
     install1: 'Install Nexus PC', install2: 'on your PC and iPhone', lightsOff: 'Lighting off',
     upd1: 'Updates are ready', upd2: 'Restart to finish installing', upd3: 'Restart now', schedAct: 'Set Lighting Color',
     rendering: 'Rendering', done: 'Done', bright: 'Brightness',
+    offAct: 'Turn Off Lighting', apps: (n) => `${n} apps`, profStarted: (p, n) => `${p}: started ${n} of ${n}`, started: (a) => `Started: ${a}`,
+    comment: 'Comment', shout: 'From the kitchen', meters: 'm', profiles: ['Gaming', 'Developer'],
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
@@ -41,6 +47,8 @@ const STR = {
     install1: 'Установи Nexus PC', install2: 'на ПК и iPhone', lightsOff: 'Подсветка выкл.',
     upd1: 'Обновления готовы', upd2: 'Перезагрузите, чтобы завершить', upd3: 'Перезагрузить', schedAct: 'Цвет подсветки',
     rendering: 'Рендеринг', done: 'Готово', bright: 'Яркость',
+    offAct: 'Выключить подсветку', apps: (n) => `${n} прил.`, profStarted: (p, n) => `${p}: запущено ${n} из ${n}`, started: (a) => `Запущено: ${a}`,
+    comment: 'Комментарий', shout: 'С кухни', meters: 'м', profiles: ['Игры', 'Разработка'],
   },
 };
 
@@ -70,6 +78,8 @@ function behaviour(s, S) {
   if (s.game) { const own = s.type === 'monitor' ? null : b.monitor, gp = gamePaint(s); b.monitor = (ctx, l, st) => { gp(ctx, l); if (own) own(ctx, l, st); }; }
   if (s.render) { const own = s.type === 'monitor' ? null : b.monitor, rp = renderPaint(s, S, b.renderEnd); b.monitor = (ctx, l, st) => { rp(ctx, l); if (own) own(ctx, l, st); }; }
   if (s.values && s.type !== 'monitor') { b.phone = (ctx) => ringsPaint(ctx, s.values); b.phoneOn = 'monitor'; }
+  if (s.count) { const own = b.monitor, cp = countPaint(s); b.monitor = (ctx, l, st) => { if (own) own(ctx, l, st); cp(ctx, l); }; b.hits = [...(b.hits || []), ...s.count.map(([l, n], k) => [l, `count ${n}`, n === 0 ? 'bell' : 'pop', n === 0 ? { pitch: 'E6', gain: 0.6 } : { pitch: ['C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6'][k % 7], gain: 0.6 }])]; }
+  if (s.walk) { b.under = walkPaint(s, S); b.hits = [...(b.hits || []), ...[0.6, 1.4, 2.2, 3.0, 3.8, 4.6].filter((x) => x < s.d - 1).map((x) => [x, 'step', 'tok', { gain: 0.35 }])]; }
   if (s.extraHits) b.hits = [...(b.hits || []), ...s.extraHits.map(([l, sfx, o], k) => [l, `extra ${k + 1}`, sfx, o])];
   if (s.dialog) { const own = b.monitor, dp = dialogPaint(s, S, b.offAt); b.monitor = (ctx, l, st) => { if (own) own(ctx, l, st); dp(ctx, l); }; }
   if (s.own === false) { b.cards = []; b.taps = []; b.hits = (b.hits || []).filter((h) => !/^(card|tap)/.test(h[1])); }
@@ -196,7 +206,186 @@ function catPic(ctx, x, y, w, h) {
   [-1, 1].forEach((sgn) => [-0.08, 0.08].forEach((dy) => { ctx.beginPath(); ctx.moveTo(cx + sgn * r * 0.3, cy + r * (0.32 + dy)); ctx.lineTo(cx + sgn * r * 1.15, cy + r * (0.26 + dy * 2.2)); ctx.stroke(); }));
   ctx.restore();
 }
-const pic = (s) => (s.pic === 'cat' ? catPic : photo);
+// a paper sheet (nothing readable): a heading bar, grey lines, a stamp
+function docPic(ctx, x, y, w, h) {
+  ctx.save(); rrect(ctx, x, y, w, h, Math.min(w, h) * 0.05); ctx.clip();
+  ctx.fillStyle = '#F4F1EA'; ctx.fillRect(x, y, w, h);
+  const m = w * 0.1; ctx.fillStyle = '#2B2D3A'; ctx.fillRect(x + m, y + h * 0.1, w * 0.45, h * 0.07);
+  ctx.fillStyle = '#B9BCC8'; for (let k = 0; k < 6; k++) ctx.fillRect(x + m, y + h * (0.27 + k * 0.1), (w - 2 * m) * (k % 3 === 2 ? 0.6 : 1), h * 0.035);
+  ctx.strokeStyle = '#00B8D9'; ctx.lineWidth = Math.max(2, w * 0.012); ctx.beginPath(); ctx.arc(x + w - m - h * 0.1, y + h * 0.8, h * 0.09, 0, TAU); ctx.stroke();
+  ctx.restore();
+}
+const pic = (s) => (s.pic === 'cat' ? catPic : s.pic === 'doc' ? docPic : photo);
+// the app's top banner (as in the screenshots: dark pill, violet → cyan rim), k = 0..1 entrance
+function bannerPaint(ctx, msg, k) {
+  if (k <= 0.01) return;
+  const f = font(19, 600, UI), w = layout(ctx, msg, f).width + 60, h = 54, x = 296 - w / 2, y = 100 - (1 - clamp(k)) * 50;
+  withAlpha(ctx, clamp(k), () => {
+    rrect(ctx, x, y, w, h, 27); ctx.fillStyle = '#0B0B10'; ctx.fill();
+    const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, '#9B5CFF'); g.addColorStop(1, '#00DCFF');
+    ctx.strokeStyle = g; ctx.lineWidth = 2.5; ctx.stroke();
+    text(ctx, msg, 296, y + 34, f, C.white, 'center');
+  });
+}
+// the home screen's profile cards with apps in them (the screenshot has none yet)
+function profPaint(ctx, n, S) {
+  [[50, n], [306, 2]].forEach(([x, c]) => { ctx.fillStyle = '#17161C'; ctx.fillRect(x, 911, 180, 25); text(ctx, S.apps(c), x + 3, 928, font(15.5, 600, UI), '#8E8D93'); });
+}
+// a plain app window on the PC (shapes only, no logos): browser, music, chat or code
+function appWin(ctx, x, y, w, h, kind, k, l) {
+  withAlpha(ctx, clamp(k * 1.5), () => {
+    const z = 0.82 + 0.18 * clamp(k, 0, 1.1);
+    ctx.save(); ctx.translate(x + w / 2, y + h / 2); ctx.scale(z, z); ctx.translate(-w / 2, -h / 2);
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 18; rrect(ctx, 0, 0, w, h, 9); ctx.fillStyle = '#1b1d28'; ctx.fill(); ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#2a2d3b'; ctx.fillRect(0, 9, w, 13); rrect(ctx, 0, 0, w, 22, 9); ctx.fill();
+    ['#FF5F57', '#FEBC2E', '#28C840'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(w - 14 - i * 14, 11, 3.5, 0, TAU); ctx.fill(); });
+    const cx = 14, cy = 34, cw = w - 28, ch = h - 46;
+    if (kind === 'music') {
+      for (let i = 0; i < 14; i++) { const bh = ch * (0.25 + 0.6 * Math.abs(Math.sin(l * 3 + i * 0.9))) * 0.75; ctx.fillStyle = i % 2 ? C.cyan : C.violet; rrect(ctx, cx + i * (cw / 14) + 2, cy + ch * 0.8 - bh, cw / 14 - 5, bh, 3); ctx.fill(); }
+      rrect(ctx, cx, cy + ch * 0.88, cw, 5, 3); ctx.fillStyle = '#3a3d4c'; ctx.fill(); rrect(ctx, cx, cy + ch * 0.88, cw * (0.3 + 0.02 * l), 5, 3); ctx.fillStyle = C.cyan; ctx.fill();
+    } else if (kind === 'browser') {
+      rrect(ctx, cx, cy, cw, 14, 7); ctx.fillStyle = '#2f3242'; ctx.fill();
+      ctx.fillStyle = '#3a3e52'; ctx.fillRect(cx, cy + 24, cw * 0.62, ch - 30); ctx.fillStyle = '#2f3242'; ctx.fillRect(cx + cw * 0.66, cy + 24, cw * 0.34, (ch - 30) * 0.45); ctx.fillRect(cx + cw * 0.66, cy + 24 + (ch - 30) * 0.55, cw * 0.34, (ch - 30) * 0.45);
+    } else if (kind === 'chat') {
+      [[0, 0.55, '#2f3242'], [1, 0.45, C.violet], [2, 0.6, '#2f3242'], [3, 0.35, C.violet]].forEach(([r, ww, c]) => { ctx.fillStyle = c; rrect(ctx, r % 2 ? cx + cw * (1 - ww) : cx, cy + r * (ch / 4.2), cw * ww, ch / 5.6, 7); ctx.fill(); });
+    } else {
+      ['#9B5CFF', '#00DCFF', '#8a8d99', '#FF9A3C', '#00DCFF', '#8a8d99'].forEach((c, r) => { ctx.fillStyle = c; ctx.fillRect(cx + (r % 3) * 12, cy + r * (ch / 6.4), cw * [0.5, 0.7, 0.4, 0.6, 0.55, 0.3][r], 6); });
+    }
+    ctx.restore();
+  });
+}
+function folderIcon(ctx, x, y, s) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = '#E9B949'; rrect(ctx, 0, 0, 26, 10, 3); ctx.fill(); rrect(ctx, 0, 6, 60, 44, 5); ctx.fillStyle = '#F6C85A'; ctx.fill(); ctx.restore();
+}
+function fileIcon(ctx, x, y) {
+  ctx.fillStyle = '#E9ECF3'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 30, y); ctx.lineTo(x + 42, y + 12); ctx.lineTo(x + 42, y + 52); ctx.lineTo(x, y + 52); ctx.fill();
+  ctx.fillStyle = C.cyan; ctx.fillRect(x + 8, y + 22, 26, 5); ctx.fillStyle = '#9fa3b3'; ctx.fillRect(x + 8, y + 32, 22, 4); ctx.fillRect(x + 8, y + 40, 18, 4);
+}
+// touchpad gestures (as the app has them): two-finger scroll, two-finger tap = right click, hold to drag
+function gestureBehaviour(s) {
+  const d = s.d, g = s.gesture;
+  const dot = (ctx, x, y, a, hold = 0) => withAlpha(ctx, a, () => {
+    ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.beginPath(); ctx.arc(x, y, 34 + 6 * hold, 0, TAU); ctx.fill();
+    ctx.strokeStyle = hold > 0.05 ? rgba(C.cyan, 0.95) : 'rgba(255,255,255,0.7)'; ctx.lineWidth = 3 + 3 * hold; ctx.stroke();
+  });
+  const fade = (l) => ease(l, 0, 0.5) * (1 - ease(l, d - 0.3, d));
+  if (g === 'scroll') {
+    const sw = [[0.8, 1.8], [2.2, 3.2], [3.6, 4.6]].filter(([, b]) => b < d - 0.5);
+    const sp = (l) => sw.reduce((acc, [a, b]) => acc + E.inOutCubic(prog(l, a, b)), 0);
+    return {
+      screen: s.screen || 'touchpad', cards: [], taps: [], pulses: sw.map(([a]) => a),
+      hits: sw.map(([a], k) => [a, `scroll ${k + 1}`, 'whoosh', { len: 0.5, from: 1600, to: 600, gain: 0.45 }]),
+      phone: (ctx, l) => {
+        const cur = sw.find(([a, b]) => l >= a - 0.3 && l <= b + 0.25); if (!cur) return;
+        const k = E.inOutCubic(prog(l, cur[0], cur[1])), a = ease(l, cur[0] - 0.3, cur[0]) * (1 - ease(l, cur[1], cur[1] + 0.25)), y = 580 - 300 * k;
+        dot(ctx, 236, y, a); dot(ctx, 356, y + 12, a);
+      },
+      monitor: (ctx, l) => {
+        const a = fade(l); if (a <= 0) return;
+        const off = sp(l) * 120;
+        withAlpha(ctx, a, () => {
+          const x = SCR.x + 70, w = SCR.w - 140, y0 = SCR.y + 14, h = SCR.h - 34;
+          ctx.fillStyle = '#E9ECF3'; ctx.fillRect(x, y0, w, h);
+          ctx.save(); ctx.beginPath(); ctx.rect(x, y0, w, h); ctx.clip();
+          for (let k = 0; k < 30; k++) { const y = y0 + 24 + k * 28 - off, hd = k % 6 === 0; ctx.fillStyle = hd ? '#2B2D3A' : '#B9BCC8'; ctx.fillRect(x + 22, y, (hd ? 0.5 : k % 3 === 2 ? 0.65 : 0.9) * (w - 44), hd ? 12 : 8); }
+          ctx.restore();
+          ctx.fillStyle = '#9fa3b3'; rrect(ctx, x + w - 9, y0 + 8 + off * 0.3, 5, 50, 3); ctx.fill();
+        });
+      },
+    };
+  }
+  if (g === 'right') {
+    const at = s.at ?? 1.4;
+    return {
+      screen: s.screen || 'touchpad', cards: [], taps: [], pulses: [at], hits: [[at, 'two-finger tap', 'click'], [at + 0.1, 'menu', 'pop', { pitch: 'D5', gain: 0.55 }]],
+      phone: (ctx, l) => {
+        if (l < at - 0.5 || l > at + 0.9) return;
+        const a = ease(l, at - 0.5, at - 0.2) * (1 - ease(l, at + 0.4, at + 0.8));
+        dot(ctx, 246, 420, a); dot(ctx, 346, 432, a); tap(ctx, 246, 420, l, at); tap(ctx, 346, 432, l, at);
+      },
+      monitor: (ctx, l) => {
+        const a = fade(l); if (a <= 0) return;
+        const cx = SCR.x + 150, cy = SCR.y + 60;
+        withAlpha(ctx, a, () => {
+          const mk = springU(l, at + 0.08, SPRING.snappy);
+          if (mk > 0.01) withAlpha(ctx, clamp(mk * 2), () => {
+            const w = 190, h = 150 * clamp(mk, 0, 1);
+            ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 16; rrect(ctx, cx + 8, cy + 8, w, h, 9); ctx.fillStyle = '#262836'; ctx.fill(); ctx.restore();
+            for (let k = 0; k < 4; k++) {
+              const y = cy + 22 + k * 34; if (y + 20 > cy + 8 + h) break;
+              if (k === 1) { rrect(ctx, cx + 14, y - 8, w - 12, 30, 7); ctx.fillStyle = rgba(C.cyan, 0.25); ctx.fill(); }
+              ctx.fillStyle = k === 1 ? '#e8eaf2' : '#9fa3b3'; ctx.fillRect(cx + 28, y + 3, [92, 120, 76, 104][k], 9);
+            }
+          });
+          cursor(ctx, cx, cy, 1 + 0.25 * bump(l, at, 0.3));
+        });
+      },
+    };
+  }
+  const h0 = s.at ?? 0.8, m0 = h0 + 0.9, m1 = Math.min(m0 + 1.8, d - 0.9);
+  const fk = (l) => E.inOutCubic(prog(l, m0, m1));
+  return {
+    screen: s.screen || 'touchpad', cards: [], taps: [], pulses: [h0],
+    hits: [[h0 + 0.45, 'hold', 'tick'], [m0, 'drag', 'whoosh', { len: 0.7, from: 500, to: 1500, gain: 0.45 }], [m1, 'drop', 'pop', { pitch: 'E5', gain: 0.7 }]],
+    phone: (ctx, l) => {
+      if (l < h0 - 0.3 || l > m1 + 0.5) return;
+      const a = ease(l, h0 - 0.3, h0) * (1 - ease(l, m1 + 0.1, m1 + 0.4)), k = fk(l);
+      dot(ctx, lerp(160, 430, k), lerp(540, 300, k), a, ease(l, h0, h0 + 0.45));
+    },
+    monitor: (ctx, l) => {
+      const a = fade(l); if (a <= 0) return;
+      withAlpha(ctx, a, () => {
+        const fx = SCR.x + SCR.w - 120, fy = SCR.y + 56;
+        folderIcon(ctx, fx, fy, 1.3 + 0.2 * bump(l, m1, 0.4));
+        const k = fk(l), x = lerp(SCR.x + 70, fx + 18, k), y = lerp(SCR.y + 140, fy + 8, k);
+        const held = ease(l, h0, h0 + 0.45);
+        if (l < m1 + 0.1) { ctx.save(); ctx.translate(x, y); ctx.scale(1 + 0.12 * held, 1 + 0.12 * held); fileIcon(ctx, 0, 0); ctx.restore(); }
+        cursor(ctx, x + 24, y + 30, 1);
+      });
+    },
+  };
+}
+// a big counter on the monitor: steps [[beat, n, label?]]; 0 turns green
+function countPaint(s) {
+  const st = s.count, d = s.d;
+  return (ctx, l) => {
+    let cur = null; st.forEach((x) => { if (l >= x[0]) cur = x; });
+    if (!cur || l > d + 0.2) return;
+    const k = springU(l, cur[0], SPRING.bouncy), a = 1 - ease(l, d - 0.3, d + 0.2), zero = cur[1] === 0;
+    withAlpha(ctx, a, () => {
+      ctx.fillStyle = 'rgba(6,6,12,0.7)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+      ctx.save(); ctx.translate(SCR.x + SCR.w / 2, SCR.y + (cur[2] ? 150 : 175)); ctx.scale(clamp(k, 0, 1.3), clamp(k, 0, 1.3));
+      text(ctx, `${cur[1]}`, 0, 0, font(150, 900, DISPLAY), zero ? '#3CE07A' : C.white, 'center'); ctx.restore();
+      if (cur[2]) text(ctx, cur[2], SCR.x + SCR.w / 2, SCR.y + 214, font(24, 700, UI), zero ? '#3CE07A' : C.cyan, 'center', 1);
+    });
+  };
+}
+// the way to the PC and back on foot: footprints from the bottom left to the PC, then back, metres counting
+function walkPaint(s, S) {
+  const d = s.d, total = s.walk.m ?? 12;
+  const A = [150, 1880], B = [110, 1250], Cc = [330, 620], Dd = [690, 450];
+  const pt = (t) => { const m = 1 - t, f = (i) => m ** 3 * A[i] + 3 * m * m * t * B[i] + 3 * m * t * t * Cc[i] + t ** 3 * Dd[i]; return [f(0), f(1)]; };
+  return (ctx, l) => {
+    if (l < 0 || l > d + 0.5) return;
+    const p = E.inOutSine(prog(l, 0.4, d - 1.0)), a = 1 - ease(l, d - 0.4, d + 0.3);
+    const there = Math.min(1, p * 2), back = Math.max(0, p * 2 - 1);
+    withAlpha(ctx, a, () => {
+      const N = 26;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N; if (t > there) break;
+        const [x, y] = pt(t), [x2, y2] = pt(Math.min(1, t + 0.01)), ang = Math.atan2(y2 - y, x2 - x), side = k % 2 ? 1 : -1;
+        const fadeBack = back > 0 && t > 1 - back ? 0.35 : 1;
+        ctx.save(); ctx.translate(x - Math.sin(ang) * 14 * side, y + Math.cos(ang) * 14 * side); ctx.rotate(ang + Math.PI / 2);
+        ctx.fillStyle = rgba(C.cyan, 0.55 * fadeBack); ctx.beginPath(); ctx.ellipse(0, 0, 8, 14, 0, 0, TAU); ctx.fill(); ctx.restore();
+      }
+      const [hx, hy] = pt(back > 0 ? 1 - back : there);
+      glow(ctx, hx, hy, 60, rgba(C.cyan, 0.7), 1);
+      const m = Math.round(total * p);
+      text(ctx, `${m} ${S.meters}`, hx + 40, hy + 18, font(58, 900, DISPLAY), C.cyan);
+    });
+  };
+}
 // the RGB screen's brightness row redrawn at a value (0..100): label, track, knob (same geometry as the real screen)
 function brightPaint(ctx, v, S) {
   ctx.fillStyle = '#1F1E20'; ctx.fillRect(50, 410, 230, 36); ctx.fillRect(50, 448, 498, 44);
@@ -220,11 +409,11 @@ function ringsPaint(ctx, v) {
   });
 }
 // the schedule rule on the phone: the time pill reads the scene's clock; the action is the lighting colour
-function schedPaint(ctx, clock, S) {
+function schedPaint(ctx, clock, S, act) {
   rrect(ctx, 441, 538, 97, 54, 27); ctx.fillStyle = '#363539'; ctx.fill();
   text(ctx, clock, 489.5, 575, font(30, 600, UI), C.white, 'center');
   ctx.fillStyle = '#272628'; ctx.fillRect(44, 952, 340, 48);
-  text(ctx, S.schedAct, 55, 986, font(27, 700, UI), C.white);
+  text(ctx, act || S.schedAct, 55, 986, font(M.fitSize(ctx, act || S.schedAct, 700, UI, 330, 27), 700, UI), C.white);
 }
 function typeBehaviour(s, S) {
   const d = s.d;
@@ -288,16 +477,16 @@ function typeBehaviour(s, S) {
     case 'monitor': {
       const v0 = s.values || { cpu: 5, gpu: 0, ram: 44, temp: 45 }, v1 = s.valuesTo, dropAt = s.dropAt ?? 3.0;
       const vAt = (l) => (v1 ? Object.fromEntries(Object.keys(v0).map((k) => [k, Math.round(lerp(v0[k], v1[k], ease(l, dropAt, dropAt + 1.2, E.inOutCubic)))])) : v0);
-      const v = v0;
+      const up = !!v1 && v1.temp > v0.temp;               // valuesTo hotter than values: the load climbs, the PC heats up
       return {
         renderEnd: dropAt,
-        state: s.calm || v1 ? (l) => ({ heat: 1 - ease(l, v1 ? dropAt : 1.8, v1 ? dropAt + 1.4 : 4.2, E.inOutCubic) }) : undefined,
+        state: up ? (l) => ({ heat: ease(l, dropAt, dropAt + 1.4, E.inOutCubic) }) : s.calm || v1 ? (l) => ({ heat: 1 - ease(l, v1 ? dropAt : 1.8, v1 ? dropAt + 1.4 : 4.2, E.inOutCubic) }) : undefined,
         screen: s.screen || 'monitor', taps: [], pulses: [0.4],
         cards: [{ at: 1.0, out: d - 1.0, still: 'monitor', rect: [18, 228, 556, 166], tx: 40, ty: 1000, tw: 760 }],
         // values given: the phone shows them too (otherwise the real screenshot's own numbers stay)
         ...(s.values ? { phone: (ctx, l) => ringsPaint(ctx, vAt(l)), phoneOn: 'monitor', cardPaint: (ctx, l) => ringsPaint(ctx, vAt(l)) } : {}),
         hits: [[1.0, 'card: rings', 'pop', { pitch: 'G5', gain: 0.8 }], [2.4, 'GPU tag on PC', 'blip', { pitch: 'E6', gain: 0.7 }],
-          ...(v1 ? [[dropAt, 'load drops', 'whoosh', { len: 0.8, from: 1400, to: 300, gain: 0.5 }], [dropAt + 1.3, 'idle', 'bell', { pitch: 'E6', gain: 0.5 }]] : [])],
+          ...(up ? [[dropAt, 'load climbs', 'whoosh', { len: 1.0, from: 300, to: 1600, gain: 0.5 }], [dropAt + 1.3, 'hot', 'tick']] : v1 ? [[dropAt, 'load drops', 'whoosh', { len: 0.8, from: 1400, to: 300, gain: 0.5 }], [dropAt + 1.3, 'idle', 'bell', { pitch: 'E6', gain: 0.5 }]] : [])],
         monitor: (ctx, l) => {
           const m = ease(l, 0.6, 1.6) * (1 - ease(l, d - 0.6, d));
           if (m <= 0) return;
@@ -327,6 +516,7 @@ function typeBehaviour(s, S) {
       };
     }
     case 'touchpad': {
+      if (s.gesture) return gestureBehaviour(s);
       const t1 = Math.min(1.2, d * 0.35), t2 = Math.min(2.2, d * 0.65);
       const finger = (l) => {
         const k = prog(l, 0.3, d - 0.4);
@@ -503,14 +693,16 @@ function typeBehaviour(s, S) {
     }
     case 'sched': {
       const cardAt = 0.8, clockAt = s.clockAt ?? 3.0, from = s.from || '18:59', to = s.clock || '19:00', hex = s.hex || '#FF4D9A';
+      const off = s.act === 'off', act = off ? S.offAct : S.schedAct;   // off: the real "Turn Off Lighting" action
       return {
         screen: s.screen || 'auto', taps: [], pulses: [clockAt],
         cards: [{ at: cardAt, out: d - 1.0, still: 'auto', rect: [22, 436, 548, 258], tx: 40, ty: 980, tw: 700 }],
-        phone: (ctx) => schedPaint(ctx, to, S), phoneOn: 'auto', cardPaint: (ctx) => schedPaint(ctx, to, S),
+        phone: (ctx) => schedPaint(ctx, to, S, act), phoneOn: 'auto', cardPaint: (ctx) => schedPaint(ctx, to, S, act),
         hits: [[cardAt, 'card: schedule', 'pop', { pitch: 'E5', gain: 0.8 }], [clockAt, `${to} on PC`, 'tick'],
-          [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
-        state: (l) => (l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),
-        backGlow: (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
+          off ? [clockAt + 0.15, 'lights off', 'thud', { pitch: 120, to: 60, gain: 0.5 }] : [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
+        state: off ? (l) => ({ violet: 1, unlit: ease(l, clockAt + 0.1, clockAt + 0.9, E.inOutCubic) })
+          : (l) => (l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),
+        backGlow: off ? (l) => 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)) : (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
         monitor: (ctx, l) => {
           const ck = ease(l, 0.5, 1.0) * (1 - ease(l, d - 0.4, d));
           if (ck <= 0) return;
@@ -571,6 +763,31 @@ function typeBehaviour(s, S) {
           glow(ctx, x, y, 40, rgba(C.cyan, 0.9), 1 - k * 0.4);
           ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 6, 0, TAU); ctx.fill();
         },
+      };
+    }
+    case 'profile': {                                   // tap a profile on Home: its apps open on the PC, the banner counts them
+      const cardAt = s.cardAt ?? 0.6, tapAt = s.tapAt ?? 1.8, n = s.apps ?? 3, open = [0, 1, 2].map((k) => tapAt + 0.5 + k * 0.4);
+      const kinds = ['browser', 'music', 'chat'];
+      return {
+        screen: 'home', hiAt: tapAt,
+        cards: [{ at: cardAt, out: d - 1.0, still: 'home', rect: [24, 806, 544, 156], tx: 40, ty: 1040, tw: 700, press: tapAt }],
+        taps: [{ at: tapAt, x: 150, y: 885, send: true }],
+        phone: (ctx, l) => { profPaint(ctx, n, S); bannerPaint(ctx, S.profStarted(S.profiles[0], n), springU(l, open[2] + 0.1, SPRING.snappy) * (1 - ease(l, d - 0.5, d))); },
+        phoneOn: 'home', cardPaint: (ctx) => profPaint(ctx, n, S),
+        hits: [[cardAt, 'card: profiles', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap profile', 'click'],
+          ...open.map((a, k) => [a, `app ${k + 1} opens`, 'pop', { pitch: ['C5', 'E5', 'G5'][k], gain: 0.6 }]), [open[2] + 0.1, 'banner', 'blip', { pitch: 'A5', gain: 0.5 }]],
+        monitor: (ctx, l) => open.forEach((a, k) => { const kk = springU(l, a, SPRING.snappy) * (1 - ease(l, d - 0.4, d)); if (kk > 0.01) appWin(ctx, SCR.x + 22 + k * 74, SCR.y + 18 + k * 30, 260, 150, kinds[k], kk, l); }),
+      };
+    }
+    case 'launch': {                                    // tap ▶ on a program in Apps: it opens on the PC, the banner says so
+      const row = s.row ?? 1, cardAt = s.cardAt ?? 0.6, tapAt = s.tapAt ?? 1.8, ry = 200 + row * 82.2, openAt = tapAt + 0.6;
+      return {
+        screen: 'apps', hiAt: tapAt,
+        cards: [{ at: cardAt, out: d - 1.0, still: 'apps', rect: [14, ry - 8, 564, 86], tx: 40, ty: 1080, tw: 720, press: tapAt }],
+        taps: [{ at: tapAt, x: 526, y: ry + 35, send: true }],
+        phone: (ctx, l) => bannerPaint(ctx, S.started(s.app), springU(l, openAt, SPRING.snappy) * (1 - ease(l, d - 0.5, d))), phoneOn: 'apps',
+        hits: [[cardAt, 'card: app', 'pop', { pitch: 'E5', gain: 0.8 }], [tapAt, 'tap play', 'click'], [openAt, 'app opens', 'pop', { pitch: 'G5', gain: 0.7 }]],
+        monitor: (ctx, l) => { const k = springU(l, openAt, SPRING.snappy) * (1 - ease(l, d - 0.4, d)); if (k > 0.01) appWin(ctx, SCR.x + 64, SCR.y + 26, 320, 190, s.kind || 'music', k, l); },
       };
     }
     case 'step': return { ...none, screen: s.screen };
@@ -1018,6 +1235,7 @@ export function reel(SPEC) {
     if (sc.n || sc.tag || sc.pro) withAlpha(ctx, clamp(lk) * (1 - out), () => drawLabel(ctx, sc, 492 - (1 - lk) * 30 - out * 40, sc.type === 'oldway'));
     if (sc.type === 'oldway') return drawSteps(ctx, u, i);
     if (sc.type === 'quiz') return drawQuiz(ctx, u, i);
+    if (sc.bubble) return drawBubble(ctx, u, i);
     const size = headSize(ctx, sc), f = font(size, 900, DISPLAY), track = -0.02 * size;
     [sc.l1, sc.l2].filter(Boolean).forEach((line, li) => {
       const L = layout(ctx, line, f, track);
@@ -1095,6 +1313,26 @@ export function reel(SPEC) {
     });
   }
 
+  // a comment bubble (question from the comments) or a shout from another room, instead of a headline
+  function drawBubble(ctx, u, i) {
+    const sc = SPEC.scenes[i], b0 = SC[i], b1 = SC[i + 1], shout = sc.bubble === 'shout';
+    const k = springU(u, b0 + 0.1, SPRING.bouncy), out = E.inCubic(prog(u, b1 - 0.75, b1 - 0.38));
+    if (k <= 0.01) return;
+    const lines = [sc.l1, sc.l2].filter(Boolean), maxw = W - 2 * X0 - 90;
+    const sz = Math.min(...lines.map((l) => M.fitSize(ctx, l, 900, DISPLAY, maxw, 104))), f = font(sz, 900, DISPLAY);
+    const w = Math.min(W - 2 * X0, Math.max(...lines.map((l) => layout(ctx, l, f).width)) + 90), h = 96 + lines.length * sz * 1.02 + 24;
+    const x = X0, y = 440, shake = shout ? 9 * Math.sin(u * 41) * (1 - ease(u, b0 + 0.3, b0 + 1.6)) : 0;
+    withAlpha(ctx, clamp(k * 2) * (1 - out), () => {
+      ctx.save(); ctx.translate(x + 60 + shake - out * 60, y + h); ctx.scale(clamp(k, 0, 1.12), clamp(k, 0, 1.12)); ctx.rotate((1 - clamp(k)) * -0.08); ctx.translate(-60, -h);
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 40;
+      ctx.fillStyle = shout ? C.red : '#F2F3F7'; rrect(ctx, 0, 0, w, h, 44); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(56, h - 6); ctx.lineTo(42, h + 46); ctx.lineTo(112, h - 6); ctx.fill(); ctx.restore();
+      text(ctx, shout ? S.shout : S.comment, 44, 62, font(32, 700, UI), shout ? 'rgba(255,255,255,0.85)' : '#6b6f80', 'left', 1);
+      lines.forEach((ln, li) => text(ctx, ln, 44, 96 + sz * 0.82 + li * sz * 1.02, f, shout ? C.white : '#0B0C12'));
+      ctx.restore();
+    });
+  }
+
   // ---------------- end card
   function drawEnd(ctx, u, IMG) {
     if (END < 0 || u < T_END - 0.7) return;
@@ -1135,7 +1373,7 @@ export function reel(SPEC) {
   }
 
   const A = SPEC.assets || '../../engine/assets';
-  const shots = ['home', 'control', 'pc', 'monitor', 'touchpad', 'keyboard', 'files', 'rgb', 'auto', 'autos', 'autos_menu', 'auto_night', 'home_shut', 'home_sleep'];
+  const shots = ['home', 'control', 'pc', 'monitor', 'touchpad', 'keyboard', 'files', 'rgb', 'auto', 'autos', 'autos_menu', 'auto_night', 'home_shut', 'home_sleep', 'apps'];
   const dir = SPEC.lang === 'ru' ? 'screens/ru' : 'screens';
   M.film({
     fonts: [font(100, 900, DISPLAY), font(40, 600, UI), font(40, 700, UI)],
@@ -1144,6 +1382,7 @@ export function reel(SPEC) {
     draw(ctx, u, t, IMG) {
       const st = pcState(u);
       backdrop(ctx, u, st);
+      each((b, i, b0) => { if (b.under) b.under(ctx, u - b0); });
       drawPC(ctx, u);
       drawNet(ctx, u);
       drawPhone(ctx, u, IMG);

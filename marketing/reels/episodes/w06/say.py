@@ -1,0 +1,26 @@
+# Voice lines of week 6 (one phrase per speaking scene), shared by make.py.
+SAY = {
+ 'f1-faq': (['Does it work over the internet?', 'No — only on your home Wi-Fi.', "From any room at home, it's one tap."],
+            ['Работает через интернет?', 'Нет — только дома по вай-фаю.', 'Зато из любой комнаты — одно касание.']),
+ 'c1-count': (['How many times a night do you get up to your PC?', 'Pause from the couch.', 'Shut down from bed.', 'Zero.'],
+              ['Сколько раз за вечер ты встаёшь к ПК?', 'Пауза — с дивана.', 'Выключение — из кровати.', 'Ноль.']),
+ 'm1-shout': (['Turn off the computer!', 'One tap.', 'Done — without getting up.'],
+              ['Выключи компьютер!', 'Одно касание.', 'Готово — не вставая.']),
+ 's1-stress': (['Stress test running.', 'Watch the temps live from the couch.', 'Too hot? Shut it down.'],
+               ['Идёт стресс-тест.', 'Следи за температурой с дивана.', 'Слишком горячо? Выключи.']),
+ 'g1-gestures': (['Three touchpad tricks.', 'Two fingers to scroll.', 'Two-finger tap — right click.', 'Hold to drag.'],
+                 ['Три жеста тачпада.', 'Два пальца — прокрутка.', 'Касание двумя — правый клик.', 'Удержание — перетаскивание.']),
+ 'r1-mood': (['Pick a color for your mood.', 'Which one is yours?'],
+             ['Выбери цвет под настроение.', 'А твой — какой?']),
+ 'w1-doc': (['Need a paper on your PC?', "Snap it — and it's on the PC.", 'Over your home Wi-Fi.'],
+            ['Нужен документ на ПК?', 'Сфоткай — и он уже там.', 'По домашнему вай-фаю.']),
+ 'b1-before': (['Before: twelve meters to the PC and back.', 'After: zero.'],
+               ['До: двенадцать метров до ПК и обратно.', 'После: ноль.']),
+ 'a2-auto': (['Lights still on at night?', 'Set it once. At eleven, they go off by themselves.'],
+             ['Подсветка горит всю ночь?', 'Настрой один раз. В двадцать три ноль-ноль она гаснет сама.']),
+ 'p1-profile': (['Gaming night?', 'One tap on a profile — all your apps open on the PC.'],
+                ['Вечер игр?', 'Одно касание по профилю — и все программы открываются на ПК.']),
+ 'l1-launch': (['Need an app on your PC?', 'Open it from your phone. One tap.'],
+               ['Нужна программа на ПК?', 'Запусти её с телефона. Одно касание.']),
+}
+END = {'en': 'Nexus PC. On the App Store.', 'ru': 'Нексус Пи-Си. Ссылка в профиле.'}

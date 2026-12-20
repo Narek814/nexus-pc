@@ -1,0 +1,63 @@
+{
+ "id": "w06-a2-auto",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "mood": "night",
+   "bright": true,
+   "screen": "auto",
+   "l1": {
+    "en": "Lights still on",
+    "ru": "Подсветка горит"
+   },
+   "l2": {
+    "en": "at night?",
+    "ru": "всю ночь?"
+   },
+   "say": {
+    "en": "Lights still on at night?",
+    "ru": "Подсветка горит всю ночь?"
+   }
+  },
+  {
+   "type": "sched",
+   "d": 10,
+   "mood": "night",
+   "pro": true,
+   "act": "off",
+   "from": "22:59",
+   "clock": "23:00",
+   "clockAt": {
+    "en": "@eleven|5",
+    "ru": "@двадцать|5"
+   },
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "l1": {
+    "en": "Set it once —",
+    "ru": "Настрой раз —"
+   },
+   "l2": {
+    "en": "off at 23:00",
+    "ru": "гаснет в 23:00"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Set it once. At eleven, they go off by themselves.",
+    "ru": "Настрой один раз. В двадцать три ноль-ноль она гаснет сама."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

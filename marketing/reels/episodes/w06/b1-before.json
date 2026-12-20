@@ -1,0 +1,57 @@
+{
+ "id": "w06-b1-before",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 8,
+   "walk": {
+    "m": 12
+   },
+   "screen": "home",
+   "tag": {
+    "en": "BEFORE",
+    "ru": "ДО"
+   },
+   "l1": {
+    "en": "To the PC",
+    "ru": "До ПК"
+   },
+   "l2": {
+    "en": "and back",
+    "ru": "и обратно"
+   },
+   "say": {
+    "en": "Before: twelve meters to the PC and back.",
+    "ru": "До: двенадцать метров до ПК и обратно."
+   }
+  },
+  {
+   "type": "power",
+   "d": 6,
+   "tapAt": 1.0,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "AFTER",
+    "ru": "ПОСЛЕ"
+   },
+   "l1": {
+    "en": "0 meters",
+    "ru": "0 метров"
+   },
+   "hi2": true,
+   "say": {
+    "en": "After: zero.",
+    "ru": "После: ноль."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

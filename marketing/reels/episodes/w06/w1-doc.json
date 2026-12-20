@@ -1,0 +1,76 @@
+{
+ "id": "w06-w1-doc",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "files",
+   "l1": {
+    "en": "Need a paper",
+    "ru": "Нужен документ"
+   },
+   "l2": {
+    "en": "on your PC?",
+    "ru": "на ПК?"
+   },
+   "say": {
+    "en": "Need a paper on your PC?",
+    "ru": "Нужен документ на ПК?"
+   }
+  },
+  {
+   "type": "files",
+   "d": 7,
+   "pick": true,
+   "pic": "doc",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Snap it —",
+    "ru": "Сфоткай —"
+   },
+   "l2": {
+    "en": "it's on the PC",
+    "ru": "и он уже там"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Snap it — and it's on the PC.",
+    "ru": "Сфоткай — и он уже там."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "files",
+   "tag": {
+    "en": "FILES",
+    "ru": "ФАЙЛЫ"
+   },
+   "l1": {
+    "en": "Over",
+    "ru": "По домашнему"
+   },
+   "l2": {
+    "en": "home Wi-Fi",
+    "ru": "Wi-Fi"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Over your home Wi-Fi.",
+    "ru": "По домашнему вай-фаю."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

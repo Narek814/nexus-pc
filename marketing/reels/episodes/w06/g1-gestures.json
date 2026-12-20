@@ -1,0 +1,101 @@
+{
+ "id": "w06-g1-gestures",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "touchpad",
+   "l1": {
+    "en": "Three touchpad",
+    "ru": "Три жеста"
+   },
+   "l2": {
+    "en": "tricks",
+    "ru": "тачпада"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Three touchpad tricks.",
+    "ru": "Три жеста тачпада."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 6,
+   "gesture": "scroll",
+   "n": "1",
+   "tag": {
+    "en": "SCROLL",
+    "ru": "ПРОКРУТКА"
+   },
+   "l1": {
+    "en": "Two fingers",
+    "ru": "Два пальца —"
+   },
+   "l2": {
+    "en": "to scroll",
+    "ru": "прокрутка"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Two fingers to scroll.",
+    "ru": "Два пальца — прокрутка."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 5,
+   "gesture": "right",
+   "n": "2",
+   "tag": {
+    "en": "RIGHT CLICK",
+    "ru": "ПРАВЫЙ КЛИК"
+   },
+   "l1": {
+    "en": "Two-finger tap —",
+    "ru": "Касание двумя —"
+   },
+   "l2": {
+    "en": "right click",
+    "ru": "правый клик"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Two-finger tap — right click.",
+    "ru": "Касание двумя — правый клик."
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 6,
+   "gesture": "drag",
+   "n": "3",
+   "tag": {
+    "en": "DRAG",
+    "ru": "ПЕРЕТАСКИВАНИЕ"
+   },
+   "l1": {
+    "en": "Hold",
+    "ru": "Удержание —"
+   },
+   "l2": {
+    "en": "to drag",
+    "ru": "перетаскивание"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Hold to drag.",
+    "ru": "Удержание — перетаскивание."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

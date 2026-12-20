@@ -1,0 +1,179 @@
+{
+ "id": "w06-c1-count",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 8,
+   "movie": true,
+   "screen": "home",
+   "count": {
+    "en": [
+     [
+      0.6,
+      1,
+      "PAUSE"
+     ],
+     [
+      1.4,
+      2,
+      "VOLUME"
+     ],
+     [
+      2.2,
+      3,
+      "NEXT"
+     ],
+     [
+      3.0000000000000004,
+      4,
+      "PAUSE"
+     ],
+     [
+      3.8000000000000003,
+      5,
+      "VOLUME"
+     ],
+     [
+      4.6,
+      6,
+      "LOCK"
+     ],
+     [
+      5.4,
+      7,
+      "SHUT DOWN"
+     ]
+    ],
+    "ru": [
+     [
+      0.6,
+      1,
+      "ПАУЗА"
+     ],
+     [
+      1.4,
+      2,
+      "ГРОМКОСТЬ"
+     ],
+     [
+      2.2,
+      3,
+      "ДАЛЬШЕ"
+     ],
+     [
+      3.0000000000000004,
+      4,
+      "ПАУЗА"
+     ],
+     [
+      3.8000000000000003,
+      5,
+      "ГРОМКОСТЬ"
+     ],
+     [
+      4.6,
+      6,
+      "БЛОКИРОВКА"
+     ],
+     [
+      5.4,
+      7,
+      "ВЫКЛЮЧИТЬ"
+     ]
+    ]
+   },
+   "l1": {
+    "en": "How many times",
+    "ru": "Сколько раз"
+   },
+   "l2": {
+    "en": "do you get up?",
+    "ru": "встаёшь к ПК?"
+   },
+   "say": {
+    "en": "How many times a night do you get up to your PC?",
+    "ru": "Сколько раз за вечер ты встаёшь к ПК?"
+   }
+  },
+  {
+   "type": "touchpad",
+   "d": 5,
+   "movie": "cont",
+   "tag": {
+    "en": "TOUCHPAD",
+    "ru": "ТАЧПАД"
+   },
+   "l1": {
+    "en": "Pause —",
+    "ru": "Пауза —"
+   },
+   "l2": {
+    "en": "from the couch",
+    "ru": "с дивана"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Pause from the couch.",
+    "ru": "Пауза — с дивана."
+   }
+  },
+  {
+   "type": "power",
+   "d": 6,
+   "mood": "night",
+   "tapAt": 1.2,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "Shut down —",
+    "ru": "Выключение —"
+   },
+   "l2": {
+    "en": "from bed",
+    "ru": "из кровати"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Shut down from bed.",
+    "ru": "Выключение — из кровати."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "home",
+   "count": [
+    [
+     0.8,
+     0,
+     ""
+    ]
+   ],
+   "l1": {
+    "en": "Got up:",
+    "ru": "Встал:"
+   },
+   "l2": {
+    "en": "0 times",
+    "ru": "0 раз"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Zero.",
+    "ru": "Ноль."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}
