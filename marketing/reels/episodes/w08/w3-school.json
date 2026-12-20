@@ -1,0 +1,83 @@
+{
+ "id": "w08-w3-school",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "game": true,
+   "screen": "auto",
+   "l1": {
+    "en": "School night —",
+    "ru": "Завтра в школу,"
+   },
+   "l2": {
+    "en": "PC still on?",
+    "ru": "а ПК включён?"
+   },
+   "say": {
+    "en": "School night, and the PC is still on?",
+    "ru": "Завтра в школу, а ПК всё ещё включён?"
+   }
+  },
+  {
+   "type": "sched",
+   "d": 8,
+   "mood": "night",
+   "pro": true,
+   "act": "shut",
+   "from": "21:59",
+   "clock": "22:00",
+   "clockAt": {
+    "en": "@ten|2.5",
+    "ru": "@десять|2.5"
+   },
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "l1": {
+    "en": "22:00 —",
+    "ru": "22:00 —"
+   },
+   "l2": {
+    "en": "PC shuts down",
+    "ru": "ПК выключается"
+   },
+   "hi2": true,
+   "say": {
+    "en": "At ten, it shuts down by itself.",
+    "ru": "В десять он выключится сам."
+   }
+  },
+  {
+   "type": "title",
+   "d": 4,
+   "mood": "night",
+   "asleep": true,
+   "screen": "auto",
+   "l1": {
+    "en": "Set it",
+    "ru": "Настрой"
+   },
+   "l2": {
+    "en": "once",
+    "ru": "один раз"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Set it once.",
+    "ru": "Настрой один раз."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

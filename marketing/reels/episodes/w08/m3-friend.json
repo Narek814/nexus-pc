@@ -1,0 +1,79 @@
+{
+ "id": "w08-m3-friend",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "bubble": "comment",
+   "movie": true,
+   "screen": "home",
+   "l1": {
+    "en": "How do you turn it off",
+    "ru": "Как ты выключаешь ПК"
+   },
+   "l2": {
+    "en": "from the couch?",
+    "ru": "с дивана?"
+   },
+   "say": {
+    "en": "Wait, how do you turn off your PC from the couch?",
+    "ru": "Стоп, как ты выключаешь ПК с дивана?"
+   }
+  },
+  {
+   "type": "power",
+   "d": 6,
+   "movie": "cont",
+   "tapAt": 1.2,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "From my phone.",
+    "ru": "С телефона."
+   },
+   "l2": {
+    "en": "One tap.",
+    "ru": "Одно касание."
+   },
+   "hi2": true,
+   "say": {
+    "en": "From my phone. One tap.",
+    "ru": "С телефона. Одно касание."
+   }
+  },
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "tag": {
+    "en": "FREE",
+    "ru": "БЕСПЛАТНО"
+   },
+   "l1": {
+    "en": "And it's",
+    "ru": "И это"
+   },
+   "l2": {
+    "en": "free",
+    "ru": "бесплатно"
+   },
+   "hi2": true,
+   "say": {
+    "en": "And it's free.",
+    "ru": "И это бесплатно."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

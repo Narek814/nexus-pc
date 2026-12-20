@@ -1,0 +1,97 @@
+{
+ "id": "w08-p3-party",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "rgb",
+   "l1": {
+    "en": "Friends",
+    "ru": "Друзья"
+   },
+   "l2": {
+    "en": "coming over?",
+    "ru": "в гостях?"
+   },
+   "say": {
+    "en": "Friends coming over?",
+    "ru": "Друзья в гостях?"
+   }
+  },
+  {
+   "type": "rgb",
+   "d": 9,
+   "pro": true,
+   "tag": {
+    "en": "RGB",
+    "ru": "ПОДСВЕТКА"
+   },
+   "colors": [
+    {
+     "at": 0.6,
+     "hex": "#FF4D9A"
+    },
+    {
+     "at": 1.6,
+     "hex": "#00DCFF"
+    },
+    {
+     "at": 2.6,
+     "hex": "#9B5CFF"
+    },
+    {
+     "at": 3.6,
+     "hex": "#3CE07A"
+    },
+    {
+     "at": 4.6,
+     "hex": "#FF9A3C"
+    },
+    {
+     "at": 5.6,
+     "hex": "#FF4D9A"
+    }
+   ],
+   "l1": {
+    "en": "Any color —",
+    "ru": "Любой цвет —"
+   },
+   "l2": {
+    "en": "from your phone",
+    "ru": "с телефона"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Change the lights from your phone — any color.",
+    "ru": "Меняй подсветку с телефона — любой цвет."
+   }
+  },
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "rgb",
+   "l1": {
+    "en": "The party's",
+    "ru": "Вечеринка"
+   },
+   "l2": {
+    "en": "ready",
+    "ru": "готова"
+   },
+   "hi2": true,
+   "say": {
+    "en": "The party's ready.",
+    "ru": "Вечеринка готова."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

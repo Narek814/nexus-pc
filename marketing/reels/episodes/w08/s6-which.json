@@ -1,0 +1,78 @@
+{
+ "id": "w08-s6-which",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "Sleep",
+    "ru": "Сон"
+   },
+   "l2": {
+    "en": "or shut down?",
+    "ru": "или выключение?"
+   },
+   "say": {
+    "en": "Sleep or shut down?",
+    "ru": "Сон или выключение?"
+   }
+  },
+  {
+   "type": "sleep",
+   "d": 6,
+   "tapAt": 1.2,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "SLEEP",
+    "ru": "СОН"
+   },
+   "l1": {
+    "en": "Sleep —",
+    "ru": "Сон —"
+   },
+   "l2": {
+    "en": "a short break",
+    "ru": "на перерыв"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Sleep — for a short break.",
+    "ru": "Сон — на короткий перерыв."
+   }
+  },
+  {
+   "type": "power",
+   "d": 9,
+   "mood": "night",
+   "tapAt": 1.2,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "Shut down —",
+    "ru": "Выключение —"
+   },
+   "l2": {
+    "en": "for the night",
+    "ru": "на ночь"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Shut down — for the night. Both from your phone.",
+    "ru": "Выключение — на ночь. И то и другое — с телефона."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

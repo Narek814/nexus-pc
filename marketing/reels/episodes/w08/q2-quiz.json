@@ -1,0 +1,90 @@
+{
+ "id": "w08-q2-quiz",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "What can your phone",
+    "ru": "Что телефон умеет"
+   },
+   "l2": {
+    "en": "do with your PC?",
+    "ru": "с твоим ПК?"
+   },
+   "hi2": true,
+   "say": {
+    "en": "What can your phone do with your PC?",
+    "ru": "Что телефон умеет с твоим ПК?"
+   }
+  },
+  {
+   "type": "quiz",
+   "d": 8,
+   "l1": {
+    "en": "Your guess?",
+    "ru": "Твой вариант?"
+   },
+   "choices": {
+    "en": [
+     "Sleep timer",
+     "RGB lights",
+     "Typing"
+    ],
+    "ru": [
+     "Таймер сна",
+     "Подсветка",
+     "Печать"
+    ]
+   },
+   "at": {
+    "en": [
+     "@sleep|0.8",
+     "@lights|2.2",
+     "@typing|3.4"
+    ],
+    "ru": [
+     "@таймер|0.8",
+     "@подсветку|2.2",
+     "@печатать|3.4"
+    ]
+   },
+   "say": {
+    "en": "A sleep timer? Lights? Typing?",
+    "ru": "Таймер сна? Подсветку? Печатать?"
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "tag": {
+    "en": "ANSWER",
+    "ru": "ОТВЕТ"
+   },
+   "screen": "home",
+   "l1": {
+    "en": "All three —",
+    "ru": "Всё это —"
+   },
+   "l2": {
+    "en": "Nexus PC",
+    "ru": "Nexus PC"
+   },
+   "hi2": true,
+   "say": {
+    "en": "All three — with Nexus PC.",
+    "ru": "Всё это — с Нексус Пи-Си."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

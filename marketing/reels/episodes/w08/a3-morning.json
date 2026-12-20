@@ -1,0 +1,79 @@
+{
+ "id": "w08-a3-morning",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "auto",
+   "l1": {
+    "en": "Wake up",
+    "ru": "Проснуться"
+   },
+   "l2": {
+    "en": "with your room?",
+    "ru": "вместе с комнатой?"
+   },
+   "say": {
+    "en": "Want your room to wake up with you?",
+    "ru": "Хочешь, чтобы комната просыпалась с тобой?"
+   }
+  },
+  {
+   "type": "sched",
+   "d": 8,
+   "pro": true,
+   "unlit": true,
+   "from": "06:59",
+   "clock": "07:00",
+   "hex": "#FF9A3C",
+   "clockAt": {
+    "en": "@seven|2.5",
+    "ru": "@семь|2.5"
+   },
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "l1": {
+    "en": "07:00 —",
+    "ru": "07:00 —"
+   },
+   "l2": {
+    "en": "warm light",
+    "ru": "тёплый свет"
+   },
+   "hi2": true,
+   "say": {
+    "en": "At seven, the lights turn warm.",
+    "ru": "В семь подсветка становится тёплой."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "auto",
+   "l1": {
+    "en": "Every morning",
+    "ru": "Каждое утро"
+   },
+   "l2": {
+    "en": "on its own",
+    "ru": "само"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Every morning, on their own.",
+    "ru": "Каждое утро — сама."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

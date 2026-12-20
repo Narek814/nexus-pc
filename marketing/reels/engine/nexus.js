@@ -21,7 +21,7 @@
 // the monitor. walk {m}: footprints to the PC and back with metres. touchpad gesture 'scroll' | 'right' | 'drag'.
 // monitor: valuesTo hotter than values = the load climbs. sched act 'off': Turn Off Lighting, the lights go out.
 // profile: tap the Gaming profile on Home, 3 app windows open, banner. launch {row, app, kind}: ▶ in Apps.
-// profile prof 1: the Developer card. sched act 'shut': Shut Down PC, the PC powers off (unlit: lights already out).
+// profile prof 1: the Developer card. sched unlit (colour act): dark until the clock. sched act 'shut': Shut Down PC, the PC powers off (unlit: lights already out).
 // files batch n: n photos picked (counter banner), a stream flies to the PC, a grid lands. list items [{t, pro}]: checklist.
 //   end  end card
 // Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
@@ -779,7 +779,8 @@ function typeBehaviour(s, S) {
           : off ? [clockAt + 0.15, 'lights off', 'thud', { pitch: 120, to: 60, gain: 0.5 }] : [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
         state: shut ? (l) => ({ violet: 1, unlit: s.unlit ? 1 : 0, off: ease(l, clockAt + 0.2, clockAt + 0.7, E.inOutCubic) })
           : off ? (l) => ({ violet: 1, unlit: ease(l, clockAt + 0.1, clockAt + 0.9, E.inOutCubic) })
-          : (l) => (l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),
+          : (l) => ({ ...(s.unlit ? { unlit: 1 - ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),   // unlit: lights come on at the clock
+            ...(l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}) }),
         backGlow: shut ? (l) => (s.unlit ? 0 : 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)))
           : off ? (l) => 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)) : (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
         monitor: (ctx, l) => {
@@ -1383,12 +1384,14 @@ export function reel(SPEC) {
     (sc.choices || []).forEach((c, k) => {
       const pk = springU(u, b0 + at[k], SPRING.bouncy);
       if (pk <= 0.01) return;
-      const y = 680 + k * 178, w = 300, h = 140;
+      const sz = M.fitSize(ctx, c, 900, DISPLAY, W - 2 * X0 - 100, 104);      // long choices: the pill grows, the type shrinks to fit
+      ctx.font = font(sz, 900, DISPLAY);
+      const y = 680 + k * 178, w = Math.max(300, ctx.measureText(c).width + 100), h = 140;
       withAlpha(ctx, clamp(pk * 2) * (1 - out), () => {
         ctx.save(); ctx.translate(X0 + w / 2 - out * 80, y + h / 2); ctx.scale(clamp(pk, 0, 1.2), clamp(pk, 0, 1.2));
         rrect(ctx, -w / 2, -h / 2, w, h, 36); ctx.fillStyle = '#161824'; ctx.fill();
         ctx.strokeStyle = [C.cyan, C.violet, C.orange][k % 3]; ctx.lineWidth = 5; ctx.stroke();
-        text(ctx, c, 0, 38, font(104, 900, DISPLAY), C.white, 'center');
+        text(ctx, c, 0, sz * 0.365, font(sz, 900, DISPLAY), C.white, 'center');
         ctx.restore();
       });
     });
