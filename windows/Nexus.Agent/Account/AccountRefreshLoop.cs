@@ -11,7 +11,8 @@ namespace Nexus.Agent.Account;
 /// long delay, because the PC may sleep; a pause that starts in the future (the clock was set back) does not hold.
 /// It does not go through AccountRefreshLimiter, so the phone's account.refresh is never refused because of it.
 /// After a request with an unknown outcome (the loop's or the phone's) it repeats every ~5 minutes while the server
-/// still accepts the old refresh token, whatever the plan state is.
+/// still accepts the old refresh token, whatever the plan state is. An answer lost just before the service stopped is
+/// not remembered, so a signed-in PC also refreshes once 1-5 minutes after every start, even with a fresh token.
 /// </summary>
 internal sealed partial class AccountRefreshLoop : BackgroundService
 {
@@ -25,6 +26,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger _log;
     private readonly Func<double> _random;
+    private readonly DateTimeOffset _startedAt;
     private DateTimeOffset _pausedAt;
     private TimeSpan _pause;
     private int _failures;
@@ -40,6 +42,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
         _time = time;
         _log = log;
         _random = random ?? Random.Shared.NextDouble;
+        _startedAt = time.GetUtcNow();
         Pause(TimeSpan.FromMinutes(1 + (4 * _random()))); // not all PCs at once after a power cut or an update
     }
 
@@ -67,7 +70,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
             {
                 return;
             }
-            await client.SaveUnsavedAsync(cancellationToken).ConfigureAwait(false); // whatever the pause is
+            await client.SettleFileAsync(cancellationToken).ConfigureAwait(false); // whatever the pause is
             var repeat = client.RepeatExpected;
             if (repeat && !_repeatPlanned)
             {
@@ -78,7 +81,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
             {
                 return;
             }
-            if (!repeat && !IsDue())
+            if (!repeat && client.Answered && !IsDue())
             {
                 _failures = 0; // the token is fresh again (sign-in or the phone's account.refresh)
                 return;
@@ -97,6 +100,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
             Pause(result.Outcome switch
             {
                 RefreshOutcome.Updated or RefreshOutcome.Rejected => TimeSpan.FromHours(11 + _random()),
+                RefreshOutcome.RateLimited when !client.Answered && NextStartPause() is { } soon => soon,
                 RefreshOutcome.RateLimited => TimeSpan.FromSeconds(Math.Max(result.RetryAfter, 300)) + TimeSpan.FromMinutes(10 * _random()),
                 RefreshOutcome.Offline => NextFailurePause(),
                 _ => TimeSpan.FromMinutes(60), // Revoked, SignedOut, NotSignedIn: nothing is sent until the next sign-in
@@ -144,6 +148,17 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
 
     /// <summary>5 minutes ±20 %: up to three repeats fit into the server's window (<see cref="AccountClient.RepeatWindow"/>).</summary>
     private TimeSpan NextRepeatPause() => Spread(FailurePauses[0]);
+
+    /// <summary>
+    /// The first refresh after a start was rate limited: an answer lost before the start may still be repeated, so again
+    /// in ~5 minutes; null once that would be later than the server's window counted from the start.
+    /// </summary>
+    private TimeSpan? NextStartPause()
+    {
+        var pause = NextRepeatPause();
+        var running = _time.GetUtcNow() - _startedAt;
+        return running >= TimeSpan.Zero && running + pause <= AccountClient.RepeatWindow ? pause : null;
+    }
 
     private TimeSpan Spread(TimeSpan pause) => pause * (0.8 + (0.4 * _random()));
 

@@ -22,7 +22,7 @@ public sealed class AccountRefreshLoopTests : IDisposable
     private readonly AccountClientTests.BusyProtector _protector = new();
     private readonly RefreshTokenStore _store;
     private readonly FakeAccountServer _fake;
-    private readonly AccountClient _client;
+    private AccountClient _client;
     private string _serverPlan = "pro";
     private double _random = 0.5;
     /// <summary>Minutes since the start of the test; moved by <see cref="Move"/> only, not by clock changes.</summary>
@@ -39,8 +39,19 @@ public sealed class AccountRefreshLoopTests : IDisposable
         _store = new RefreshTokenStore(_dir, _protector);
         _fake = new FakeAccountServer(Issue) { PendingPolls = 0 };
         // No retries inside one refresh: every pc-token request is one attempt of the loop.
-        _client = new AccountClient(AccountServerConfig.ForTests(new Uri("https://accounts.test/"), FakeAccountServer.AnonKey), _fake, key, _pcId, "PC",
+        _client = NewClient();
+    }
+
+    private AccountClient NewClient() =>
+        new(AccountServerConfig.ForTests(new Uri("https://accounts.test/"), FakeAccountServer.AnonKey), _fake, new AccountClientTests.TestKey(_ecdsa), _pcId, "PC",
             _tracker, _store, _time, _log, [], (action, ok, error) => _audit.Add($"{action} {ok} {error}"));
+
+    /// <summary>The service restarts: only what is on disk is left.</summary>
+    private AccountRefreshLoop Restart()
+    {
+        _client.Dispose();
+        _client = NewClient();
+        return NewLoop();
     }
 
     public void Dispose()
@@ -176,12 +187,106 @@ public sealed class AccountRefreshLoopTests : IDisposable
         Assert.Equal(EntitlementState.Active, _tracker.Current.State);
     }
 
-    [Fact]
-    public async Task Fresh_token_at_service_start_is_not_renewed()
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    [InlineData(0.999)]
+    public async Task Fresh_token_at_service_start_is_renewed_once_and_then_as_usual(double random)
     {
         await SignInAsync();
         Pass(3600);
-        Assert.Empty(await Move(NewLoop(), 9 * Hour));
+        _random = random;
+        var loop = Restart();
+        var first = Assert.Single(await Move(loop, 10 * Hour));
+        Assert.Equal((int)Math.Ceiling(1 + (4 * random)), first);
+        Assert.InRange(Assert.Single(await Move(loop, 3 * Hour)) - first, 11 * Hour, 12 * Hour);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refresh_after_a_start_is_not_needed_after_the_phone_or_a_new_sign_in(bool signIn)
+    {
+        await SignInAsync();
+        var loop = Restart();
+        Assert.Empty(await Move(loop, 1));
+        if (signIn)
+        {
+            await SignInAsync();
+        }
+        else
+        {
+            Assert.Equal(RefreshOutcome.Updated, (await _client.RefreshAsync(CancellationToken.None)).Outcome);
+        }
+        Assert.Empty(await Move(loop, 10 * Hour));
+    }
+
+    [Fact]
+    public async Task Refresh_after_a_start_without_a_connection_is_repeated_as_usual()
+    {
+        await SignInAsync();
+        var loop = Restart();
+        _fake.NoNetwork = true;
+        Assert.Equal([3, 8, 23, 83, 143], await Move(loop, 150)); // 5, 15, 60, 60 minutes, though the token is fresh
+        _fake.NoNetwork = false;
+        Assert.Equal([203], await Move(loop, 10 * Hour));
+    }
+
+    [Fact]
+    public async Task Rate_limit_after_a_start_is_repeated_soon_but_only_for_15_minutes()
+    {
+        await SignInAsync();
+        var loop = Restart();
+        _fake.TokenError = "rate.limited";
+        _fake.TokenRetryAfter = 3600;
+        // Another 5 minutes after 13 would end later than 15 minutes after the start: the server's hour + 5 minutes.
+        Assert.Equal([3, 8, 13, 13 + 65], await Move(loop, 100));
+        _fake.TokenError = null;
+        Assert.Equal([13 + 130], await Move(loop, 2 * Hour));
+    }
+
+    [Theory]
+    [InlineData("bad.request")]
+    [InlineData("revoked")]
+    [InlineData("reuse.detected")]
+    public async Task Any_answer_ends_the_refresh_after_a_start(string error)
+    {
+        await SignInAsync();
+        var loop = Restart();
+        _fake.TokenError = error;
+        Assert.Equal([3], await Move(loop, 11 * Hour));
+    }
+
+    [Fact]
+    public async Task Answer_lost_before_a_restart_is_repeated_and_the_sign_in_stays()
+    {
+        await SignInAsync();
+        var old = _store.Load()!;
+        _fake.LoseTokenAnswers = 1;
+        Assert.Equal(RefreshOutcome.Offline, (await _client.RefreshAsync(CancellationToken.None)).Outcome); // the phone, with a fresh token
+        var loop = Restart();
+        Assert.Equal([3], await Move(loop, Hour));
+        Assert.Equal(_fake.Rotations[old], _store.Load());
+        Assert.True(_client.SignedIn);
+        Assert.Equal("pro", _tracker.Current.Plan);
+        AccountClientTests.AssertNoSecrets(_fake, _log, _audit);
+    }
+
+    [Fact]
+    public async Task Erased_file_is_deleted_by_the_first_tick_after_it_is_free()
+    {
+        await SignInAsync();
+        var loop = NewLoop();
+        Assert.Single(await Move(loop, 11 * Hour)); // a long pause
+        using (new AccountClientTests.BusyFile(_store.FilePath))
+        {
+            await _client.UnlinkAsync(CancellationToken.None);
+            Assert.Empty(await Move(loop, 5));
+        }
+        Assert.True(File.Exists(_store.FilePath));
+        Assert.Empty(await Move(loop, 1));
+        Assert.False(File.Exists(_store.FilePath));
+        Assert.Empty(await Move(loop, 24 * Hour));
     }
 
     [Theory]
@@ -295,6 +400,7 @@ public sealed class AccountRefreshLoopTests : IDisposable
     [InlineData(true)]
     public async Task Without_a_client_or_a_sign_in_nothing_is_sent(bool withClient)
     {
+        Assert.False(_client.Answered); // as after a service start
         var loop = NewLoop(() => withClient ? _client : null);
         await Move(loop, 3 * 24 * Hour);
         Assert.Empty(_fake.Requests);

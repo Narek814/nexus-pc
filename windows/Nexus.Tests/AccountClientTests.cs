@@ -74,6 +74,8 @@ internal sealed class FakeAccountServer : HttpMessageHandler
     public List<string> Issued { get; } = [];
     /// <summary>Runs after pc-token rotated the refresh token and before its answer leaves: holds or breaks the answer.</summary>
     public Func<Task>? BeforeTokenAnswer { get; set; }
+    /// <summary>Like <see cref="TokenError"/>, but answered after <see cref="BeforeTokenAnswer"/>.</summary>
+    public string? TokenErrorAfterHold { get; set; }
 
     /// <summary>As after a finished sign-in; returns the refresh token the PC would have on disk.</summary>
     public string SignedInAs(byte[] spki)
@@ -185,6 +187,10 @@ internal sealed class FakeAccountServer : HttpMessageHandler
                 if (BeforeTokenAnswer is { } before)
                 {
                     await before().WaitAsync(cancellationToken); // a cancelled request loses the answer, as on a real connection
+                }
+                if (TokenErrorAfterHold is { } late)
+                {
+                    return Answer(HttpStatusCode.Unauthorized, new JsonObject { ["error"] = late });
                 }
                 if (LoseTokenAnswers > 0)
                 {
@@ -955,9 +961,9 @@ public sealed partial class AccountClientTests
 
         protector.Failures = 1;
         var requests = fake.Requests.Count;
-        await client.SaveUnsavedAsync(CancellationToken.None);
+        await client.SettleFileAsync(CancellationToken.None);
         Assert.Equal(onDisk, _store.Load());
-        await client.SaveUnsavedAsync(CancellationToken.None);
+        await client.SettleFileAsync(CancellationToken.None);
         Assert.Equal(fake.CurrentRefresh, _store.Load());
         Assert.Equal(requests, fake.Requests.Count);
         AssertNoSecrets(fake);
@@ -983,7 +989,7 @@ public sealed partial class AccountClientTests
         Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
         Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
         Assert.False(client.SignedIn);
-        await client.SaveUnsavedAsync(CancellationToken.None);
+        await client.SettleFileAsync(CancellationToken.None);
         Assert.Null(_store.Load());
         Assert.Equal("free", _tracker.Current.Plan);
 
@@ -994,7 +1000,7 @@ public sealed partial class AccountClientTests
         Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
         _time.Now = _time.Now.AddSeconds(5);
         Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
-        await client.SaveUnsavedAsync(CancellationToken.None);
+        await client.SettleFileAsync(CancellationToken.None);
         Assert.Equal(fake.CurrentRefresh, _store.Load());
         client.Dispose();
     }
@@ -1170,12 +1176,14 @@ public sealed partial class AccountClientTests
     public async Task File_that_cannot_be_deleted_still_means_signed_out(string error, string plan)
     {
         var (client, fake) = await SignedInAsync();
-        // File.Delete of a directory throws UnauthorizedAccessException on every OS, so Delete never gets to account.dat.
-        var blocker = Directory.CreateDirectory(_store.FilePath + ".tmp");
-        fake.TokenError = error;
-        await client.RefreshAsync(CancellationToken.None);
-        fake.TokenError = null;
-        Assert.True(File.Exists(_store.FilePath));
+        var (rotated, release) = HoldTokenAnswer(fake);
+        fake.TokenErrorAfterHold = error;
+        var refresh = client.RefreshAsync(CancellationToken.None); // reads the file before it becomes busy
+        await rotated.WaitAsync(Patience);
+        var busy = new BusyFile(_store.FilePath);
+        release.SetResult();
+        await refresh.WaitAsync(Patience);
+        fake.TokenErrorAfterHold = null;
         Assert.Contains(_log.Lines, l => l.Contains("Could not delete the account file (UnauthorizedAccessException)", StringComparison.Ordinal));
         Assert.Equal(plan, _tracker.Current.Plan);
         Assert.False(client.SignedIn);
@@ -1185,7 +1193,8 @@ public sealed partial class AccountClientTests
         Assert.Equal(RefreshOutcome.NotSignedIn, (await client.RefreshAsync(CancellationToken.None)).Outcome);
         Assert.Equal(1, TokenRequests(fake));
 
-        blocker.Delete();
+        busy.Dispose();
+        Assert.True(File.Exists(_store.FilePath));
         Assert.Equal(RefreshOutcome.NotSignedIn, (await client.RefreshAsync(CancellationToken.None)).Outcome); // deletes it now
         Assert.False(File.Exists(_store.FilePath));
 
@@ -1201,18 +1210,225 @@ public sealed partial class AccountClientTests
     public async Task New_sign_in_ends_the_undeleted_state_and_keeps_its_own_file()
     {
         var (client, fake) = await SignedInAsync();
-        var blocker = Directory.CreateDirectory(_store.FilePath + ".tmp");
-        fake.TokenError = "revoked";
-        await client.RefreshAsync(CancellationToken.None);
-        fake.TokenError = null;
+        var busy = new BusyFile(_store.FilePath);
+        await client.UnlinkAsync(CancellationToken.None);
         fake.PendingPolls = 0;
         Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
-        blocker.Delete();
+        busy.Dispose();
         _time.Now = _time.Now.AddSeconds(5);
         Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
         Assert.Equal(fake.CurrentRefresh, _store.Load());
-        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        await client.SettleFileAsync(CancellationToken.None); // the postponed deletion is over
         Assert.Equal(fake.CurrentRefresh, _store.Load());
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        client.Dispose();
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+    }
+}
+
+/// <summary>PRO-SYNC-3C: unlink and sign-in while account.dat is busy, a restart, and races over the state in memory.</summary>
+public sealed partial class AccountClientTests
+{
+    /// <summary>
+    /// account.dat can be neither read, replaced nor deleted: a directory stands in its place (opening, replacing and
+    /// File.Delete fail on every OS). Dispose puts the file back, as when another program lets it go.
+    /// </summary>
+    internal sealed class BusyFile : IDisposable
+    {
+        private readonly string _path;
+
+        public BusyFile(string path)
+        {
+            _path = path;
+            File.Move(path, path + ".aside");
+            Directory.CreateDirectory(path);
+        }
+
+        public void Dispose()
+        {
+            Directory.Delete(_path);
+            File.Move(_path + ".aside", _path);
+        }
+    }
+
+    [Fact]
+    public async Task Unlink_with_a_busy_file_stays_after_a_restart()
+    {
+        var (client, _) = await SignedInAsync();
+        var blocker = Directory.CreateDirectory(_store.FilePath + ".tmp");
+        await client.UnlinkAsync(CancellationToken.None);
+        blocker.Delete();
+        client.Dispose();
+        Assert.Null(_store.Load());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unlink_of_an_unreadable_file_is_free_and_deletes_it_when_it_can(bool byTheLoop)
+    {
+        var (client, fake) = await SignedInAsync();
+        var busy = new BusyFile(_store.FilePath);
+        Assert.Null(_store.Load()); // as if there were no sign-in
+        var reply = await client.UnlinkAsync(CancellationToken.None);
+        Assert.True(reply.Ok);
+        Assert.Equal("free", reply.Data!["plan"]!.GetValue<string>());
+        Assert.False(reply.Data["linked"]!.GetValue<bool>());
+        await client.SettleFileAsync(CancellationToken.None); // still busy
+        busy.Dispose();
+        Assert.NotNull(_store.Load()); // readable again, yet the PC is not signed in
+        Assert.False(client.SignedIn);
+        if (byTheLoop)
+        {
+            await client.SettleFileAsync(CancellationToken.None);
+            Assert.False(File.Exists(_store.FilePath));
+        }
+        client.Dispose();
+        Assert.False(File.Exists(_store.FilePath));
+        Assert.Equal("free", _tracker.Current.Plan);
+        Assert.Equal(0, TokenRequests(fake));
+        AssertNoSecrets(fake);
+    }
+
+    [Fact]
+    public async Task Unlink_after_reuse_detected_is_free_at_once()
+    {
+        var (client, fake) = await SignedInAsync();
+        fake.TokenError = "reuse.detected";
+        await client.RefreshAsync(CancellationToken.None);
+        Assert.Equal("pro", _tracker.Current.Plan);
+        Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
+        Assert.Equal("free", _tracker.Current.Plan);
+        client.Dispose();
+    }
+
+    [Fact]
+    public void Delete_removes_each_file_even_if_the_other_stays()
+    {
+        _store.Save("one");
+        var temp = Directory.CreateDirectory(_store.FilePath + ".tmp");
+        Assert.Throws<UnauthorizedAccessException>(_store.Delete);
+        Assert.False(File.Exists(_store.FilePath));
+        temp.Delete();
+
+        _store.Save("two");
+        File.WriteAllText(_store.FilePath + ".tmp", "half");
+        using (new BusyFile(_store.FilePath))
+        {
+            Assert.Throws<UnauthorizedAccessException>(_store.Delete);
+            Assert.False(File.Exists(_store.FilePath + ".tmp"));
+        }
+        _store.Delete();
+        Assert.False(File.Exists(_store.FilePath));
+    }
+
+    private async Task<string> SignInAgainAsync(AccountClient client, FakeAccountServer fake)
+    {
+        fake.PendingPolls = 0;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        var status = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.True(status["state"]!.GetValue<string>() != "ok" || status["linked"]!.GetValue<bool>());
+        return status["state"]!.GetValue<string>();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task Sign_in_while_the_file_is_busy_keeps_the_new_token(int failures)
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        var old = _store.Load();
+        protector.Failures = failures;
+        Assert.Equal("ok", await SignInAgainAsync(client, fake));
+        Assert.True(client.SignedIn);
+        Assert.Equal("pro", _tracker.Current.Plan);
+        Assert.NotEqual(old, _store.Load()); // the previous sign-in cannot come back after a crash
+        await client.SettleFileAsync(CancellationToken.None);
+        if (failures <= 3)
+        {
+            Assert.Equal(fake.CurrentRefresh, _store.Load());
+        }
+        await client.SettleFileAsync(CancellationToken.None);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        AssertNoSecrets(fake);
+        client.Dispose();
+    }
+
+    /// <summary>All operations start together on their own threads.</summary>
+    private static async Task RaceAsync(params Func<Task>[] operations)
+    {
+        using var start = new Barrier(operations.Length);
+        await Task.WhenAll(operations.Select(operation => Task.Factory.StartNew(
+            async () =>
+            {
+                start.SignalAndWait();
+                Thread.SpinWait(Random.Shared.Next(0, 20_000));
+                await operation();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap())).WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Race_a_new_sign_in_survives_what_was_left_of_the_old_one(bool undeleted)
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        var loop = new AccountRefreshLoop(() => client, _tracker, _time, _log, () => 0.5);
+        for (var i = 0; i < 60; i++)
+        {
+            fake.PendingPolls = 0;
+            var state = "";
+            if (undeleted)
+            {
+                using (new BusyFile(_store.FilePath)) // free again only now, with the deletion still due
+                {
+                    await client.UnlinkAsync(CancellationToken.None);
+                    Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+                }
+            }
+            else
+            {
+                protector.Failures = 3;
+                await client.RefreshAsync(CancellationToken.None);
+                Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+            }
+            Assert.NotEqual(fake.CurrentRefresh, undeleted ? null : _store.Load());
+            Assert.True(File.Exists(_store.FilePath));
+            _time.Now = _time.Now.AddSeconds(5);
+            await RaceAsync(
+                async () => state = (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>(),
+                () => loop.TickAsync(CancellationToken.None),
+                () => client.SettleFileAsync(CancellationToken.None),
+                () => client.RefreshAsync(CancellationToken.None));
+            Assert.Equal("ok", state);
+            Assert.True(client.SignedIn, "lost at " + i);
+            Assert.Equal(fake.CurrentRefresh, _store.Load());
+        }
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Race_unlink_is_final()
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        var loop = new AccountRefreshLoop(() => client, _tracker, _time, _log, () => 0.5);
+        for (var i = 0; i < 60; i++)
+        {
+            Assert.Equal("ok", await SignInAgainAsync(client, fake));
+            protector.Failures = 3;
+            await client.RefreshAsync(CancellationToken.None);
+            await RaceAsync(
+                () => client.UnlinkAsync(CancellationToken.None),
+                () => loop.TickAsync(CancellationToken.None),
+                () => client.SettleFileAsync(CancellationToken.None),
+                () => client.RefreshAsync(CancellationToken.None),
+                () => client.LoginStatusAsync(CancellationToken.None));
+            Assert.False(client.SignedIn, "back at " + i);
+            Assert.False(File.Exists(_store.FilePath));
+            Assert.Equal("free", _tracker.Current.Plan);
+        }
         client.Dispose();
     }
 }

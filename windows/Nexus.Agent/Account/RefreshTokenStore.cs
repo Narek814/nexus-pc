@@ -249,9 +249,16 @@ internal sealed class RefreshTokenStore(string dataDirectory, IRefreshProtector 
         File.Move(temp, FilePath, overwrite: true);
     }
 
+    /// <summary>Both files, the one in use first; a failure with one does not keep the other. Throws if any of them stays.</summary>
     public void Delete()
     {
-        File.Delete(TempPath);
-        File.Delete(FilePath);
+        try
+        {
+            File.Delete(FilePath);
+        }
+        finally
+        {
+            File.Delete(TempPath);
+        }
     }
 }
