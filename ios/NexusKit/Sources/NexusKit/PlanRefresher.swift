@@ -13,6 +13,7 @@ public final class PlanRefresher {
     }
 
     private struct PlanPair: Equatable {
+        let pcId: String
         let account: AccountPlan
         let pc: String?
     }
@@ -81,7 +82,7 @@ public final class PlanRefresher {
         // `EntitlementState.none` in full: a bare `.none` would be `nil` of the Optional.
         guard let accountPlan, hello.plan != accountPlan.rawValue,
               hello.entitlementState != EntitlementState.none else { return false }
-        guard let lastPair, lastPair.pair == PlanPair(account: accountPlan, pc: hello.plan) else { return true }
+        guard let lastPair, lastPair.pair == PlanPair(pcId: hello.pcId, account: accountPlan, pc: hello.plan) else { return true }
         return now().timeIntervalSince(lastPair.date) >= Self.samePairInterval
     }
 
@@ -125,6 +126,6 @@ public final class PlanRefresher {
 
     private func remember(hello: AgentHello, accountPlan: AccountPlan?) {
         guard let accountPlan else { return }
-        lastPair = (PlanPair(account: accountPlan, pc: hello.plan), now())
+        lastPair = (PlanPair(pcId: hello.pcId, account: accountPlan, pc: hello.plan), now())
     }
 }

@@ -125,7 +125,14 @@ final class PCController {
         await LiveActivities.endExpired()
         do {
             let connection = try await ensureConnection()
-            try await load(using: connection)
+            do {
+                try await load(using: connection)
+            } catch let error as NexusError where error.code == "auth.required" {
+                // Authentication expired (1 h): reconnect once, as in `fetch` and `run`.
+                self.connection?.close()
+                self.connection = nil
+                try await load(using: ensureConnection())
+            }
             state = .online
             refreshCount += 1
         } catch {

@@ -39,8 +39,9 @@ final class PlanRefresherTests: XCTestCase {
     }
 
     private func hello(_ plan: String, _ state: String, features: [String] = [],
-                       capabilities: [String] = ["system.hello", "account.refresh"]) -> AgentHello {
-        AgentHello(result: ["capabilities": capabilities, "plan": plan, "features": features, "entitlementState": state])
+                       capabilities: [String] = ["system.hello", "account.refresh"],
+                       pcId: String = "pc-1") -> AgentHello {
+        AgentHello(result: ["pcId": pcId, "capabilities": capabilities, "plan": plan, "features": features, "entitlementState": state])
     }
 
     private var pro: AgentHello { hello("pro", "active", features: ["rgb"]) }
@@ -123,6 +124,14 @@ final class PlanRefresherTests: XCTestCase {
         let refresher = pc.makeRefresher()
         _ = await refresher.run(.connected, hello: free, accountPlan: .pro)
         _ = await refresher.run(.connected, hello: pro, accountPlan: .free)
+        XCTAssertEqual(pc.sends, 2)
+    }
+
+    func testSamePairOnAnotherPcIsSentAtOnce() async {
+        let pc = FakePC([.success(free), .success(free)])
+        let refresher = pc.makeRefresher()
+        _ = await refresher.run(.connected, hello: free, accountPlan: .pro)
+        _ = await refresher.run(.connected, hello: hello("free", "expired", pcId: "pc-2"), accountPlan: .pro)
         XCTAssertEqual(pc.sends, 2)
     }
 
