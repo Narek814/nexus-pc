@@ -12,6 +12,19 @@ on:
         type: string
         required: false
         default: ''
+    # Not inherited automatically: without them the agent is built with the account client off.
+    secrets:
+      NEXUS_ACCOUNT_URL:
+        required: false
+      NEXUS_ACCOUNT_ANON_KEY:
+        required: false
+  # A release installer to try before publication: nothing is published, the result is the NexusPC-Setup artifact.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Installer version X.Y.Z for a test build without publication, e.g. 0.4.0'
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -101,6 +114,16 @@ jobs:
       # push/PR: 0.2.<run_number>; pages.yml passes an explicit version (its run_number is another counter).
       NEXUS_VERSION: ${{ inputs.version || format('0.2.{0}', github.run_number) }}
     steps:
+      - name: Version and account server settings of a release build
+        if: ${{ inputs.version }}
+        shell: pwsh
+        env:
+          NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+          NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
+        run: |
+          if ($env:NEXUS_VERSION -cnotmatch '\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z') { throw 'version must be X.Y.Z' }
+          # Empty values would silently turn the account client off: no sign-in and no Pro on the PC.
+          if (-not $env:NEXUS_ACCOUNT_URL -or -not $env:NEXUS_ACCOUNT_ANON_KEY) { throw 'NEXUS_ACCOUNT_URL or NEXUS_ACCOUNT_ANON_KEY is empty: this installer would have no account sign-in' }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:

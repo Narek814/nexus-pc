@@ -281,11 +281,15 @@ internal sealed class CommandDispatcher(AgentServices services)
 
     private readonly AccountRefreshLimiter _refreshLimiter = new(services.Time);
 
+    /// <summary>How long account.refresh waits for the account server (tests shorten it).</summary>
+    internal TimeSpan AccountRefreshWait { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// account.refresh: the service asks pc-token (E4-4) when the PC is signed in to an account; the new token goes
     /// through EntitlementTracker. Without a server, without a sign-in or without connection it answers the current
     /// local state. One call a minute per PC (shared by all devices) and one at a time; otherwise rate.limited with
-    /// retryAfter (also when the server itself asks to wait).
+    /// retryAfter (also when the server itself asks to wait). A slow server is waited for no longer than
+    /// <see cref="AccountRefreshWait"/>: then the current state is the answer and the exchange goes on without the phone.
     /// </summary>
     private async Task<HandlerResult> AccountRefreshAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -295,10 +299,26 @@ internal sealed class CommandDispatcher(AgentServices services)
         }
         try
         {
-            if (services.Account is { } account
-                && await account.RefreshAsync(cancellationToken).ConfigureAwait(false) is { Outcome: Nexus.Agent.Account.RefreshOutcome.RateLimited } limited)
+            if (services.Account is { } account)
             {
-                return Fail(id, ErrorCodes.RateLimited, "Too many plan refreshes, try again later.", new JsonObject { ["retryAfter"] = limited.RetryAfter });
+                var exchange = account.RefreshAsync(cancellationToken);
+                try
+                {
+                    if (await exchange.WaitAsync(AccountRefreshWait, services.Time, cancellationToken).ConfigureAwait(false)
+                        is { Outcome: Nexus.Agent.Account.RefreshOutcome.RateLimited } limited)
+                    {
+                        return Fail(id, ErrorCodes.RateLimited, "Too many plan refreshes, try again later.", new JsonObject { ["retryAfter"] = limited.RetryAfter });
+                    }
+                }
+                catch (TimeoutException)
+                {
+                    _ = account.ObserveAsync(exchange);
+                }
+                catch (OperationCanceledException)
+                {
+                    _ = account.ObserveAsync(exchange); // the phone left or the service is stopping
+                    throw;
+                }
             }
             return Ok(id, PlanFields(services.Entitlements.Current));
         }
