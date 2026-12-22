@@ -37,8 +37,8 @@ jobs:
           done
 
   # The whole CI workflow: every test job and the "installer" job (same pinned OpenRGB, check that payload.zip
-  # has no PawnIO/, KnownDLLs imports check, install/upgrade/uninstall/purge). No secrets are passed, so the
-  # account client of the agent stays off (see docs/SITE.md).
+  # has no PawnIO/, KnownDLLs imports check, install/upgrade/uninstall/purge). Only the two
+  # account server settings are passed (both are public values inside the agent); ci.yml fails if they are empty.
   ci:
     name: CI
     needs: check-version
@@ -46,6 +46,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ inputs.version }}
+    secrets:
+      NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+      NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
     permissions:
       contents: read
 
