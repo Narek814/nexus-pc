@@ -205,10 +205,12 @@ struct ProContent: View {
 
     private var features: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            feature("pro.feature.profiles.title")
             feature("pro.feature.files.title")
             feature("pro.feature.rgb.title")
             feature("pro.feature.automations.title")
             feature("pro.feature.monitoring.title")
+            feature("pro.feature.screen.video.title")
             feature("pro.feature.noads.title")
         }
     }
