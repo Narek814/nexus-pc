@@ -25,6 +25,8 @@ internal static class AgentPaths
     public const int UntrustedDataEventId = 1001;
     /// <summary>E4-3a: the PC key could not be opened; phones cannot connect until it can.</summary>
     public const int KeyUnavailableEventId = 1002;
+    /// <summary>SVC-EXIT-1: a background service failed; the agent stops with a non-zero code.</summary>
+    public const int BackgroundFailureEventId = 1003;
 
     /// <summary>
     /// Creates the data directory readable only by SYSTEM and Administrators (Windows) or the
