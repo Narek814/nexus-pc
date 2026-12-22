@@ -17,6 +17,7 @@ namespace Nexus.Agent.Server;
 internal sealed class CommandDispatcher(AgentServices services)
 {
     private readonly InputAuditThrottle _inputAudit = new(services.Time);
+    private readonly BeginAuditThrottle _begun = new(services.Time);
 
     /// <summary>Commands the agent handles itself.</summary>
     public static readonly IReadOnlyList<string> Implemented =
@@ -67,8 +68,18 @@ internal sealed class CommandDispatcher(AgentServices services)
         if (validation.Command is not { } command)
         {
             var error = validation.Error!;
-            services.Audit.Record(client.DeviceId, TryReadType(json) ?? "?", ok: false, error.Code, session.Remote);
+            services.Audit.Record(client.DeviceId, TryReadType(json) ?? "?", ok: false, error.Code, session.Remote, useReserve: false, refused: true);
             return Fail(TryReadId(json), error.Code, error.Message);
+        }
+
+        var type = command.Spec.Type;
+        var recorded = AuditPolicy.RequiresRecord(type, command.Payload);
+        if (recorded && !TryBegin(command, client.DeviceId, session.Remote))
+        {
+            // Owner decision (AUDIT-FULL-1): no record, no action. The connection stays.
+            return Fail(command.Envelope.Id, ErrorCodes.Internal, services.Audit.IsOutOfSpace
+                ? "Команда не выполнена: на диске ПК нет места для журнала действий. Освободите место на ПК."
+                : "Команда не выполнена: ПК не может записать её в журнал действий.");
         }
 
         HandlerResult result;
@@ -88,14 +99,37 @@ internal sealed class CommandDispatcher(AgentServices services)
         }
 
         var deviceId = session.CurrentClient().DeviceId ?? client.DeviceId;
-        if (!result.Ok || !IsHighFrequency(command.Spec.Type) || _inputAudit.ShouldRecord(deviceId, command.Spec.Type))
+        if (!result.Ok || !IsHighFrequency(type) || _inputAudit.ShouldRecord(deviceId, type))
         {
             // A touchpad sends dozens of events a second: successful input is recorded at most once a minute
             // per device, so it cannot push older entries out of the rotating log. Failures are always recorded.
-            services.Audit.Record(deviceId, command.Spec.Type, result.Ok, result.ErrorCode, session.Remote);
+            // The command has already run: a failed write changes neither the answer nor the connection.
+            services.Audit.Record(deviceId, type, result.Ok, result.ErrorCode, session.Remote, command.Envelope.Id,
+                useReserve: recorded && !IsHighFrequency(type) && type != "pair.request");
         }
         RecordHistory(command, result, deviceId);
         return result;
+    }
+
+    /// <summary>Writes the line before the action; a high-frequency command needs one a minute per device and type.</summary>
+    private bool TryBegin(ValidatedCommand command, string? deviceId, string remote)
+    {
+        var type = command.Spec.Type;
+        if (!IsHighFrequency(type))
+        {
+            // pair.request comes from an unauthenticated client: it must not use up the reserve.
+            return services.Audit.TryBegin(deviceId, type, command.Envelope.Id, remote, useReserve: type != "pair.request");
+        }
+        if (!_begun.NeedsRecord(deviceId, type))
+        {
+            return true;
+        }
+        if (!services.Audit.TryBegin(deviceId, type, command.Envelope.Id, remote))
+        {
+            return false;
+        }
+        _begun.Recorded(deviceId, type);
+        return true;
     }
 
     private async Task<HandlerResult> RunAsync(ValidatedCommand command, ConnectionSession session, CancellationToken cancellationToken)
@@ -680,8 +714,9 @@ internal sealed class CommandDispatcher(AgentServices services)
                 ? value.GetString()
                 : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: JsonElement throws this for a lone surrogate ("\ud800").
             return null;
         }
     }
@@ -722,6 +757,33 @@ internal sealed class AccountRefreshLimiter(TimeProvider time)
         lock (_lock)
         {
             _busy = false;
+        }
+    }
+}
+
+/// <summary>A high-frequency command needs a new "begin" line unless one was written in the last minute for this device and type.</summary>
+internal sealed class BeginAuditThrottle(TimeProvider time)
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+    private readonly Dictionary<(string Device, string Type), DateTimeOffset> _last = [];
+    private readonly Lock _lock = new();
+
+    public bool NeedsRecord(string? deviceId, string type)
+    {
+        var now = time.GetUtcNow();
+        lock (_lock)
+        {
+            // A clock set back needs a new line.
+            return !_last.TryGetValue((deviceId ?? "", type), out var last) || now < last || now - last >= Interval;
+        }
+    }
+
+    /// <summary>Only after the line was really written.</summary>
+    public void Recorded(string? deviceId, string type)
+    {
+        lock (_lock)
+        {
+            _last[(deviceId ?? "", type)] = time.GetUtcNow();
         }
     }
 }

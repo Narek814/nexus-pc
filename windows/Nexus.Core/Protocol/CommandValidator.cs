@@ -45,10 +45,12 @@ public sealed class CommandValidator
         var parsed = EnvelopeParser.Parse(json);
         return parsed.Envelope is null
             ? new ValidationResult(null, parsed.Error)
-            : Validate(parsed.Envelope, client);
+            : Validate(parsed.Envelope, client, parsed.HasInvalidPayloadText);
     }
 
-    public ValidationResult Validate(RequestEnvelope envelope, ClientContext client)
+    public ValidationResult Validate(RequestEnvelope envelope, ClientContext client) => Validate(envelope, client, invalidPayloadText: false);
+
+    private ValidationResult Validate(RequestEnvelope envelope, ClientContext client, bool invalidPayloadText)
     {
         ArgumentNullException.ThrowIfNull(envelope);
         ArgumentNullException.ThrowIfNull(client);
@@ -92,9 +94,24 @@ public sealed class CommandValidator
             return ValidationResult.Fail(ErrorCodes.ConfirmationRequired, $"'{spec.Type}' requires confirmation.");
         }
 
-        var payload = spec.ParsePayload(envelope.Payload);
+        if (invalidPayloadText)
+        {
+            return InvalidText();
+        }
+        PayloadResult payload;
+        try
+        {
+            payload = spec.ParsePayload(envelope.Payload);
+        }
+        catch (InvalidOperationException)
+        {
+            // JsonElement throws this for a lone surrogate ("\ud800") in a name or a string.
+            return InvalidText();
+        }
         return payload.Value is null
             ? ValidationResult.Fail(ErrorCodes.InvalidPayload, payload.Error ?? "Invalid payload.")
             : new ValidationResult(new ValidatedCommand(envelope, spec, payload.Value), null);
     }
+
+    private static ValidationResult InvalidText() => ValidationResult.Fail(ErrorCodes.InvalidPayload, "Payload contains invalid text.");
 }

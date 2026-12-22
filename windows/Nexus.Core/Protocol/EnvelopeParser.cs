@@ -21,6 +21,8 @@ public static partial class EnvelopeParser
         AllowDuplicateProperties = false,
     };
 
+    private static readonly JsonDocumentOptions AllowingDuplicates = DocumentOptions with { AllowDuplicateProperties = true };
+
     public static ParseResult Parse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -30,9 +32,20 @@ public static partial class EnvelopeParser
         }
 
         JsonDocument document;
+        var invalidName = false;
         try
         {
-            document = JsonDocument.Parse(json, DocumentOptions);
+            try
+            {
+                document = JsonDocument.Parse(json, DocumentOptions);
+            }
+            catch (InvalidOperationException)
+            {
+                // The duplicate check reads every name, at any depth, and JsonElement throws this for a lone surrogate
+                // ("\ud800"). Parsed again only to tell a bad envelope from a bad payload: it is refused either way.
+                document = JsonDocument.Parse(json, AllowingDuplicates);
+                invalidName = true;
+            }
         }
         catch (JsonException)
         {
@@ -41,7 +54,15 @@ public static partial class EnvelopeParser
 
         using (document)
         {
-            return ParseRoot(document.RootElement);
+            try
+            {
+                return ParseRoot(document.RootElement) with { HasInvalidPayloadText = invalidName };
+            }
+            catch (InvalidOperationException)
+            {
+                // JsonElement throws this for a lone surrogate ("\ud800") in a name or a string.
+                return Fail(ErrorCodes.Malformed, "Message contains invalid text.");
+            }
         }
     }
 
@@ -142,5 +163,11 @@ public static partial class EnvelopeParser
 
 public sealed record ParseResult(RequestEnvelope? Envelope, ProtocolError? Error)
 {
+    /// <summary>
+    /// The envelope can be read, but a name in its payload cannot. Such a request must never run: the validator
+    /// refuses it with command.invalidPayload, after its other checks.
+    /// </summary>
+    public bool HasInvalidPayloadText { get; init; }
+
     public bool IsSuccess => Envelope is not null;
 }

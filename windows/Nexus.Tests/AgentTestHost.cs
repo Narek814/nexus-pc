@@ -68,7 +68,8 @@ internal sealed class AgentTestHost : IAsyncDisposable
         IReadOnlyList<IPAddress>? bindAddresses = null, Nexus.Monitoring.IMetricsSource? metrics = null, int? openRgbPort = null,
         Nexus.Core.Security.IConnectionOwnerSource? openRgbOwners = null,
         Nexus.Core.Entitlements.EntitlementTrust? entitlementTrust = null, Nexus.Core.Entitlements.IEntitlementClock? entitlementClock = null,
-        Nexus.Agent.Account.AccountServerConfig? accountServer = null, HttpMessageHandler? accountHandler = null)
+        Nexus.Agent.Account.AccountServerConfig? accountServer = null, HttpMessageHandler? accountHandler = null,
+        Nexus.Agent.Storage.IAuditFiles? auditFiles = null, Action<string>? eventLog = null, TimeProvider? time = null)
     {
         dataDirectory ??= Path.Combine(Path.GetTempPath(), "nexus-test-" + Guid.NewGuid().ToString("N"));
         TrustTestAccount();
@@ -99,13 +100,16 @@ internal sealed class AgentTestHost : IAsyncDisposable
             AccountHttpHandler = accountHandler is null ? null : () => accountHandler,
             RefreshProtector = accountServer is null ? null : new XorProtector(),
             AccountRetryPauses = [],
+            AuditFiles = auditFiles,
+            EventLog = eventLog,
+            Time = time ?? TimeProvider.System,
             // The machine CNG key is never touched by tests: a key file next to the data directory (same path on every
             // restart in a test) keeps pcId stable; DeleteDirectory removes it.
             DeviceKeyFactory = () => FileDeviceKey.OpenOrCreate(dataDirectory),
             DeviceKeyPauses = [],
         });
         await app.StartAsync();
-        return new AgentTestHost(app, dataDirectory, power, sessionPipe);
+        return new AgentTestHost(app, dataDirectory, power, sessionPipe) { ClientTime = time };
     }
 
     /// <summary>
@@ -128,7 +132,10 @@ internal sealed class AgentTestHost : IAsyncDisposable
     }
 
     public Task<NexusClient> ConnectAsync(string? fingerprint = null, Action<System.Net.WebSockets.ClientWebSocketOptions>? configure = null, string host = "127.0.0.1") =>
-        NexusClient.ConnectAsync(host, Port, fingerprint ?? Fingerprint, CancellationToken.None, configure: configure);
+        NexusClient.ConnectAsync(host, Port, fingerprint ?? Fingerprint, CancellationToken.None, ClientTime, configure);
+
+    /// <summary>The phone's clock: the agent's when a test moves it.</summary>
+    private TimeProvider? ClientTime { get; init; }
 
     /// <summary>Runs the whole pairing ceremony: admin opens, device submits, admin approves.</summary>
     public async Task<(Guid DeviceId, ECDsa Key, JsonObject Response)> PairAsync(NexusClient client, string name = "Test iPhone", bool approve = true)

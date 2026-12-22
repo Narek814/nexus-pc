@@ -136,7 +136,7 @@ public sealed class DataDirectoryRepair(IDataFileSystem fs, IRepairConsole conso
 
     private static readonly string[] KnownTopLevel =
     [
-        "config.json", "devices.json", "audit.log", "audit.log.1", "history.log", "history.log.1", "automations.json",
+        "config.json", "devices.json", "audit.log", "audit.log.1", "audit.log.reserve", "history.log", "history.log.1", "automations.json",
         "rgb.json", "agent-dev.pfx", "OpenRGB",
         "config.json.tmp", "devices.json.tmp", "automations.json.tmp", "rgb.json.tmp",
     ];
