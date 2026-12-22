@@ -23,10 +23,24 @@ internal sealed class MemoryEntitlementStore : IEntitlementStore
     public EntitlementRecord? Saved { get; set; }
     public int Saves { get; private set; }
 
+    /// <summary>Every call of Save, failed ones included.</summary>
+    public int Attempts { get; private set; }
+
+    /// <summary>While set, every Save throws it (see <see cref="Error"/>).</summary>
+    public Exception? Failure { get; set; }
+
+    /// <summary>What the file store throws: disk full, file held by an antivirus. Like the real one, the message has the path.</summary>
+    public static Exception Error(Type type) => (Exception)Activator.CreateInstance(type, @"C:\ProgramData\NexusPC\entitlement.json.tmp")!;
+
     public EntitlementRecord? Load() => Saved;
 
     public void Save(EntitlementRecord record)
     {
+        Attempts++;
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
         Saved = record;
         Saves++;
     }
@@ -258,5 +272,195 @@ public class EntitlementTrackerTests
         clock.Pass(1); // 00:00:00 UTC
         Assert.True(t.TryUseFileBytes(FreeLimit, PlanPolicy.FreeFileBytesPerDay, out _));
         Assert.Equal(FreeLimit, t.Record.FileBytes);
+    }
+
+    // ---- ENT-SAVE-1: entitlement.json cannot be written ----
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void Failing_saves_do_not_break_the_plan_checks(Type error)
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        Assert.Null(t.SaveError);
+        store.Failure = MemoryEntitlementStore.Error(error);
+        var attempts = store.Attempts;
+
+        // Each call comes when a save is due, so each one meets the failure itself.
+        clock.Pass((long)EntitlementTracker.SaveInterval.TotalSeconds);
+        t.Tick();
+        Assert.Equal(++attempts, store.Attempts);
+        Assert.Equal(error.Name, t.SaveError);
+
+        clock.Pass(60);
+        var status = t.Current;
+        Assert.Equal(++attempts, store.Attempts);
+        Assert.Equal((EntitlementState.Active, "pro"), (status.State, status.Plan));
+
+        clock.Pass(60);
+        Assert.True(t.TryUseFileBytes(1000, PlanPolicy.FreeFileBytesPerDay, out _));
+        Assert.Equal(++attempts, store.Attempts);
+        Assert.Equal(1000, t.Record.FileBytes);
+
+        t.Flush();
+        Assert.Equal(++attempts, store.Attempts);
+        Assert.Equal(error.Name, t.SaveError);
+        Assert.Equal((EntitlementState.Active, "pro"), (t.Current.State, t.Current.Plan));
+    }
+
+    [Fact]
+    public void Failed_save_is_tried_again_once_a_minute_and_after_success_every_10_minutes()
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        store.Failure = MemoryEntitlementStore.Error(typeof(IOException));
+        clock.Pass(600);
+        t.Tick();
+        Assert.NotNull(t.SaveError);
+        var attempts = store.Attempts;
+
+        for (var second = 1; second <= 59; second++)
+        {
+            clock.Pass(1);
+            _ = t.Current;
+            _ = t.Current;
+        }
+        Assert.Equal(attempts, store.Attempts);
+        clock.Pass(1); // 60 s after the failed try
+        for (var i = 0; i < 100; i++)
+        {
+            _ = t.Current;
+        }
+        Assert.Equal(attempts + 1, store.Attempts);
+
+        Assert.True(t.TryUseFileBytes(5000, PlanPolicy.FreeFileBytesPerDay, out _));
+        store.Failure = null;
+        clock.Pass(60);
+        t.Tick();
+        Assert.Null(t.SaveError);
+        Assert.Equal(attempts + 2, store.Attempts);
+        Assert.Equal((clock.Wall, 720_000L, 5000L), (store.Saved!.LastSeen, store.Saved.UptimeMs, store.Saved.FileBytes)); // nothing was lost
+
+        clock.Pass(599);
+        _ = t.Current;
+        Assert.Equal(attempts + 2, store.Attempts);
+        clock.Pass(1);
+        _ = t.Current;
+        Assert.Equal(attempts + 3, store.Attempts);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void Revocation_counts_at_once_and_reaches_the_file_when_saving_works_again(Type error)
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        var token = Token(doc, pc, clock.Wall);
+        Assert.True(t.Accept(token).Ok);
+        store.Failure = MemoryEntitlementStore.Error(error);
+        t.MarkRevoked();
+        Assert.Equal((EntitlementState.Revoked, "free"), (t.Current.State, t.Current.Plan));
+        Assert.Equal(EntitlementTracker.StaleReason, t.Accept(token).Reason);
+        Assert.False(store.Saved!.Revoked);
+
+        store.Failure = null;
+        clock.Mono += EntitlementTracker.SaveRetryInterval; // nothing else changed: the failed save itself is repeated
+        t.Tick();
+        Assert.Null(t.SaveError);
+        Assert.True(store.Saved!.Revoked);
+        Assert.Null(store.Saved.Token);
+        Assert.Equal(EntitlementTracker.StaleReason, t.Accept(token).Reason);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void Clock_rollback_counts_at_once_and_reaches_the_file_when_saving_works_again(Type error)
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        clock.Pass(86_400 + 3600);
+        Assert.Equal(EntitlementState.Grace, t.Current.State);
+        store.Failure = MemoryEntitlementStore.Error(error);
+        clock.Wall -= 86_400;
+        Assert.Equal(EntitlementState.Expired, t.Current.State);
+        clock.Wall += 86_400; // the right time again does not bring the grace back
+        Assert.Equal(EntitlementState.Expired, t.Current.State);
+        Assert.False(store.Saved!.ClockRolledBack);
+
+        store.Failure = null;
+        clock.Pass(60);
+        t.Tick();
+        Assert.Null(t.SaveError);
+        Assert.True(store.Saved!.ClockRolledBack);
+        Assert.Equal(EntitlementState.Expired, t.Current.State);
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void New_token_counts_at_once_and_reaches_the_file_when_saving_works_again(Type error)
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        var old = Token(doc, pc, clock.Wall);
+        Assert.True(t.Accept(old).Ok);
+        store.Failure = MemoryEntitlementStore.Error(error);
+        clock.Pass(3600);
+        var iat = clock.Wall;
+        var fresh = Token(doc, pc, iat);
+        Assert.True(t.Accept(fresh).Ok);
+        Assert.Equal((EntitlementState.Active, DateTimeOffset.FromUnixTimeSeconds(iat + 86_400)), (t.Current.State, t.Current.ValidUntil));
+        Assert.Equal(EntitlementTracker.StaleReason, t.Accept(old).Reason);
+        Assert.Equal(old, store.Saved!.Token);
+
+        store.Failure = null;
+        clock.Pass(60);
+        t.Tick();
+        Assert.Null(t.SaveError);
+        Assert.Equal((fresh, iat), (store.Saved!.Token, store.Saved.MaxIat));
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    public void Failed_save_in_the_constructor_does_not_throw_and_the_rollback_mark_counts(Type error)
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        clock.Pass(86_400 + 3600);
+        Assert.Equal(EntitlementState.Grace, t.Current.State); // LastSeen saved
+        clock.Wall -= 7200;
+        store.Failure = MemoryEntitlementStore.Error(error);
+
+        var restarted = new EntitlementTracker(new EntitlementVerifier(EntitlementVerifierTests.TestTrust(doc)), pc, store, clock);
+        Assert.Equal(error.Name, restarted.SaveError);
+        Assert.Equal(EntitlementState.Expired, restarted.Current.State);
+
+        store.Failure = null;
+        clock.Pass(60);
+        restarted.Tick();
+        Assert.Null(restarted.SaveError);
+        Assert.True(store.Saved!.ClockRolledBack);
+    }
+
+    [Fact]
+    public void Grace_and_expiry_run_on_while_saving_fails()
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        store.Failure = MemoryEntitlementStore.Error(typeof(IOException));
+        clock.Pass(86_401);
+        Assert.Equal((EntitlementState.Grace, "pro"), (t.Current.State, t.Current.Plan));
+        clock.Pass(604_800);
+        Assert.Equal((EntitlementState.Expired, "free"), (t.Current.State, t.Current.Plan));
+        Assert.NotNull(t.SaveError);
     }
 }

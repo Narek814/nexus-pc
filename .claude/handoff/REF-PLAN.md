@@ -277,6 +277,7 @@ LiveAgentTests: account.refresh → plan free, состояние none; втор
    - После возврата денег ПК на связи переходит на Free не позже чем через 14 часов; льгота 7 дней не действует.
    Новый подраздел «Исправлено»:
    - Потерянный ответ сервера (сон, выключение, обрыв сети) больше не выводит ПК из аккаунта.
+   - Служба больше не останавливается, если не удалось записать файл с тарифом (нет места на диске, файл занят).
 2. agent-0.4.0.md:
    - Release notes (EN): «The PC now keeps its plan up to date on its own: every 10–14 hours and right after a purchase in the
      iPhone app. You don't need to sign in on the PC again after buying, renewing or getting a refund.»
@@ -358,7 +359,7 @@ LiveAgentTests: account.refresh → plan free, состояние none; втор
 ## 8. Вне задачи
 
 1. `SECURITY.md:61` и `COMMERCIAL_PLAN` обещают закрепление ключей промежуточных CA, в коде его нет (`AgentHost.cs:285` — обычный `SocketsHttpHandler`). До продаж: сделать или исправить текст.
-2. Сбой записи `entitlement.json` (полный диск, файл занят антивирусом): `EntitlementTracker.Tick()` и `Current` бросают `IOException`, проверки плана падают, а необработанное исключение в `EntitlementLoop` останавливает службу (проверено запуском с хранилищем, которое бросает исключение).
+2. Сбой записи `entitlement.json` останавливал службу и ломал проверки плана. **Исправлено: ENT-SAVE-1, 2026-12-22** (`EntitlementTracker`, `EntitlementLoop`, `EntitlementFileStore`).
 3. Часы ПК врут больше чем на 5 минут → `request.stale`, токен не обновляется, причина нигде не показана.
 4. Потерянный ответ `pc-login-poll` требует начать вход ПК заново.
 5. Приложение перечитывает аккаунт при запуске и на экранах аккаунта, но не при возврате из фона.

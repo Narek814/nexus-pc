@@ -25,20 +25,20 @@ internal sealed class EntitlementFileStore(string dataDirectory) : IEntitlementS
 
     public string FilePath { get; } = Path.Combine(dataDirectory, FileName);
 
-    /// <summary>Set when the last load found a file with foreign access and deleted it (logged by the caller).</summary>
+    /// <summary>Set when the last load found a file with foreign access: not read, deleted if possible (logged by the caller).</summary>
     public bool DiscardedUntrusted { get; private set; }
 
     public EntitlementRecord? Load()
     {
         DiscardedUntrusted = false;
-        File.Delete(FilePath + ".tmp");
+        TryDelete(FilePath + ".tmp");
         if (!File.Exists(FilePath))
         {
             return null;
         }
         if (!IsTrusted(FilePath))
         {
-            File.Delete(FilePath);
+            TryDelete(FilePath);
             DiscardedUntrusted = true;
             return null;
         }
@@ -54,6 +54,18 @@ internal sealed class EntitlementFileStore(string dataDirectory) : IEntitlementS
         catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
         {
             return null;
+        }
+    }
+
+    /// <summary>For <see cref="Load"/>: a file that cannot be deleted (in use, access refused) must not stop the service from starting.</summary>
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

@@ -53,6 +53,7 @@ public interface IEntitlementStore
     /// <summary>Null when there is no trustworthy file (missing, foreign access entries, unreadable).</summary>
     EntitlementRecord? Load();
 
+    /// <summary>May throw (disk full, file in use): the tracker keeps the state in memory and tries again.</summary>
     void Save(EntitlementRecord record);
 }
 
@@ -83,6 +84,8 @@ public sealed class EntitlementTracker
     public const long RollbackToleranceSeconds = 300;
     public const string StaleReason = "stale";
     public static readonly TimeSpan SaveInterval = TimeSpan.FromMinutes(10);
+    /// <summary>After a failed save the next periodic try comes no sooner than this, however often the state is read.</summary>
+    public static readonly TimeSpan SaveRetryInterval = TimeSpan.FromMinutes(1);
 
     private readonly EntitlementVerifier _verifier;
     private readonly Guid _pcId;
@@ -92,7 +95,8 @@ public sealed class EntitlementTracker
     private EntitlementRecord _record;
     private EntitlementToken? _token;
     private TimeSpan _lastMonotonic;
-    private TimeSpan _lastSaved;
+    private TimeSpan _lastSaveAttempt;
+    private string? _saveError;
     private bool _dirty;
 
     public EntitlementTracker(EntitlementVerifier verifier, Guid pcId, IEntitlementStore store, IEntitlementClock clock)
@@ -101,7 +105,7 @@ public sealed class EntitlementTracker
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _pcId = pcId;
-        _lastMonotonic = _lastSaved = clock.Monotonic;
+        _lastMonotonic = _lastSaveAttempt = clock.Monotonic;
         var wall = clock.UtcNow.ToUnixTimeSeconds();
         _record = store.Load() ?? new EntitlementRecord { LastSeen = wall };
         if (_record.Token is { } stored)
@@ -124,6 +128,18 @@ public sealed class EntitlementTracker
 
     public bool Enforced => _verifier.Trust.IsConfigured;
 
+    /// <summary>Type name of the exception while the state cannot be saved (it stays in force in memory); null = saving works.</summary>
+    public string? SaveError
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _saveError;
+            }
+        }
+    }
+
     public EntitlementStatus Current
     {
         get
@@ -136,7 +152,10 @@ public sealed class EntitlementTracker
         }
     }
 
-    /// <summary>Periodic: accumulates uptime, detects clock rollback, saves at most every <see cref="SaveInterval"/>.</summary>
+    /// <summary>
+    /// Periodic: accumulates uptime, detects clock rollback, saves at most every <see cref="SaveInterval"/>
+    /// (<see cref="SaveRetryInterval"/> after a failed save).
+    /// </summary>
     public void Tick()
     {
         lock (_lock)
@@ -264,17 +283,29 @@ public sealed class EntitlementTracker
             _record = _record with { LastSeen = wall };
             _dirty = true;
         }
-        if (_dirty && monotonic - _lastSaved >= SaveInterval)
+        if (_dirty && monotonic - _lastSaveAttempt >= (_saveError is null ? SaveInterval : SaveRetryInterval))
         {
             Save();
         }
     }
 
+    /// <summary>Never throws: after a failure the state stays in force in memory and <see cref="Advance"/> tries again.</summary>
     private void Save()
     {
-        _store.Save(_record);
-        _lastSaved = _lastMonotonic;
-        _dirty = false;
+        _lastSaveAttempt = _lastMonotonic;
+        try
+        {
+            _store.Save(_record);
+            _saveError = null;
+            _dirty = false;
+        }
+#pragma warning disable CA1031 // A storage failure must never break the plan checks or stop the agent.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            _saveError = ex.GetType().Name;
+            _dirty = true;
+        }
     }
 
     private EntitlementStatus Compute()

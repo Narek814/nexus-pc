@@ -219,7 +219,7 @@ internal static class AgentHost
         builder.Services.AddSingleton(services);
         builder.Services.AddSingleton<LocalServices>(services);
         builder.Services.AddSingleton(_ => new AdminService(services));
-        builder.Services.AddHostedService(_ => new EntitlementLoop(services.Entitlements));
+        builder.Services.AddHostedService(sp => new EntitlementLoop(services.Entitlements, sp.GetRequiredService<ILogger<EntitlementLoop>>()));
         AddLocalServices(builder.Services, options, services, options.TrayPath ?? config.TrayPath);
 
         var app = builder.Build();
