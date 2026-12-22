@@ -205,6 +205,7 @@ struct ProContent: View {
 
     private var features: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            feature("pro.feature.profiles.title")
             feature("pro.feature.files.title")
             feature("pro.feature.rgb.title")
             feature("pro.feature.automations.title")
