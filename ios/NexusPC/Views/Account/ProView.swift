@@ -210,6 +210,7 @@ struct ProContent: View {
             feature("pro.feature.rgb.title")
             feature("pro.feature.automations.title")
             feature("pro.feature.monitoring.title")
+            feature("pro.feature.screen.video.title")
             feature("pro.feature.noads.title")
         }
     }
