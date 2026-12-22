@@ -227,7 +227,7 @@ A1 ─ «Создать аккаунт» → форма → A2 (ждём пис�
 │ │ GAMING-PC   [Этот iPhone │ │ StatusPill «Сопряжён с этим iPhone»,
 │ │             сопряжён]    │ │ только если pcId совпадает с локальным
 │ │ Привязан: 3 нояб. 2026   │ │ type.callout
-│ │ Последний вход: сегодня  │ │ last_seen_at; null → «—»
+│ │ Был на связи: сегодня    │ │ last_seen_at; null → «—»
 │ └──────────────────────────┘ │ нажатие → карточка ПК
 │ ...                          │
 │ Аккаунт не даёт доступа к ПК:│ type.caption, постоянная сноска
@@ -480,7 +480,7 @@ A5 (есть новые)                       A8a Уведомления
 | `devices.section.account` | PCs in Account | ПК в аккаунте | A8 |
 | `devices.pairedHere` | Paired with this iPhone | Сопряжён с этим iPhone | A8 |
 | `devices.added` | Linked: %@ | Привязан: %@ | A8 |
-| `devices.lastSeen` | Last sign-in: %@ | Последний вход: %@ | A8 |
+| `devices.lastSeen` | Last seen: %@ | Был на связи: %@ | A8 |
 | `devices.noAccess` | An account doesn't give access to a PC. You can control a PC only after pairing with its QR code. | Аккаунт не даёт доступа к ПК. Управлять ПК можно только после сопряжения по QR-коду. | A8 |
 | `devices.empty.title` | No PCs in your account yet | В аккаунте пока нет ПК | A8 |
 | `devices.empty.body` | Sign in on the PC: N icon → Account. | Войдите на ПК: значок N → Аккаунт. | A8 |
