@@ -111,6 +111,13 @@ struct RootTabView: View {
         .onChange(of: account?.snapshot?.plan == .pro) { _, isPro in
             if isPro { showingLaunchPaywall = false }
         }
+        // PRO-SYNC-2: the PC refreshes its Pro rights when they differ from the account's.
+        .onChange(of: account?.snapshot?.plan, initial: true) { _, plan in
+            controller.setAccountPlan(plan)
+        }
+        .onChange(of: account?.planConfirmations) {
+            controller.purchaseConfirmed()
+        }
         .onOpenURL { url in
             // Owner decision IOS-PAYWALL-LINKS: only pairing and sign-in links cancel or close the offer.
             let dismisses = LaunchPaywallGate.linkDismissesPaywall(url)

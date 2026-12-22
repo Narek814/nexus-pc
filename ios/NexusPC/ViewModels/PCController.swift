@@ -78,6 +78,9 @@ final class PCController {
 
     private var connection: NexusConnection?
     private var connecting = false
+    /// Plan of the signed-in account; `nil` when signed out or not loaded yet.
+    private var accountPlan: AccountPlan?
+    private var planSync = PlanSync()
 
     init() {
         pc = PairingStore.load().first
@@ -87,6 +90,7 @@ final class PCController {
 
     func paired(_ newPC: PairedPC) {
         pc = newPC
+        planSync.reset() // a run for the previous pairing must not hold back the new one
         deviceKeyFingerprint = Self.keyFingerprint(for: newPC)
         connection?.close()
         connection = nil
@@ -101,6 +105,7 @@ final class PCController {
         connection = nil
         PairingStore.forget(pc)
         self.pc = nil
+        planSync.reset()
         deviceKeyFingerprint = nil
         status = nil
         hello = nil
@@ -124,8 +129,68 @@ final class PCController {
             let connection = try await ensureConnection()
             try await load(using: connection)
             state = .online
+            Task { await syncPlan() } // on its own: the answer may take almost a minute
         } catch {
             drop(error)
+        }
+    }
+
+    // MARK: - Pro rights on the PC (PRO-SYNC-2, rules in `PlanSync`)
+
+    /// The account plan became known, changed, or is gone (`nil`, signed out).
+    func setAccountPlan(_ plan: AccountPlan?) {
+        accountPlan = plan
+        Task { await syncPlan() }
+    }
+
+    /// The server answered a purchase or a restore (`AccountModel.planConfirmations`).
+    func purchaseConfirmed() {
+        planSync.confirm()
+        Task { await syncPlan() }
+    }
+
+    /// Asks the PC to refresh its rights when its plan differs from the account's. In the background: a failure
+    /// never reaches the banner, `lastError`, Diagnostics or the "Try Again" pause.
+    /// `refresh()` starts this again after a reload; equal plans end it in `begin`, before any network use.
+    func syncPlan() async {
+        guard state == .online, let pcId = pc?.pcId,
+              let run = planSync.begin(pcId: pcId, accountPlan: accountPlan, hello: hello, now: Date()) else {
+            return
+        }
+        // `forget()` and `paired()` drop the run, so a current run also means the same PC after every `await`.
+        while planSync.isCurrent(run), let pc {
+            let answer = await askForPlan(pc, run: run)
+            switch planSync.received(answer, run: run, accountPlan: accountPlan, now: Date()) {
+            case .stop:
+                return
+            case .reload:
+                await refresh()
+                // The main connection may have expired (sign-in lasts 1 h) and `refresh()` closed it: this reload is
+                // ours, so reconnect once instead of leaving the app offline.
+                if state != .online { await refresh() }
+                return
+            case let .wait(seconds):
+                try? await Task.sleep(for: .seconds(seconds))
+                guard planSync.resume(run: run, accountPlan: accountPlan, hello: hello, isOnline: state == .online) else {
+                    return
+                }
+            }
+        }
+    }
+
+    /// One `account.refresh` on its own connection: the agent runs the requests of one connection in turn, so on
+    /// the main one a slow answer would hold up everything else.
+    private func askForPlan(_ pc: PairedPC, run: Int) async -> PlanSync.Answer {
+        do {
+            let connection = try await PCSession.connect(pc)
+            defer { connection.close() }
+            guard planSync.isCurrent(run) else {
+                return .connectionFailed // the PC was forgotten or replaced meanwhile: this answer is ignored
+            }
+            let result = try await connection.request(PlanSync.command, timeout: 60).unwrap()
+            return .plan(result["plan"] as? String)
+        } catch {
+            return PlanSync.Answer(error: error)
         }
     }
 

@@ -31,12 +31,14 @@ public struct SubscriptionRow: Decodable, Equatable, Sendable {
 }
 
 /// The plan shown on A5, decided the same way as the server (`entitlement_for_pc`, docs/BACKEND.md):
-/// Pro if some subscription is `active` or `canceled` and `current_period_end > now` (strictly; no date → not Pro).
-/// Everything else, including `refunded`, `revoked` and `expired`, is Free.
+/// Pro if some subscription is `active`, `canceled` or `grace` and `current_period_end > now` (strictly; no date →
+/// not Pro). Everything else, including `billing_retry`, `refunded`, `revoked` and `expired`, is Free.
 public enum AccountPlanResolver {
+    private static let paidStatuses: Set<String> = ["active", "canceled", "grace"]
+
     public static func plan(for rows: [SubscriptionRow], now: Date) -> AccountPlan {
         let paid = rows.contains { row in
-            guard row.status == "active" || row.status == "canceled", let end = row.currentPeriodEnd else { return false }
+            guard paidStatuses.contains(row.status), let end = row.currentPeriodEnd else { return false }
             return end > now
         }
         return paid ? .pro : .free

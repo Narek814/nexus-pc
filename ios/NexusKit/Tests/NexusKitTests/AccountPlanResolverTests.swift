@@ -19,6 +19,16 @@ final class AccountPlanResolverTests: XCTestCase {
         XCTAssertEqual(plan([SubscriptionRow(status: "canceled", currentPeriodEnd: future)]), .pro)
     }
 
+    func testGraceIsProOnlyWithFutureEnd() {
+        XCTAssertEqual(plan([SubscriptionRow(status: "grace", currentPeriodEnd: future)]), .pro)
+        XCTAssertEqual(plan([SubscriptionRow(status: "grace", currentPeriodEnd: past)]), .free)
+        XCTAssertEqual(plan([SubscriptionRow(status: "grace", currentPeriodEnd: nil)]), .free)
+    }
+
+    func testBillingRetryIsFree() {
+        XCTAssertEqual(plan([SubscriptionRow(status: "billing_retry", currentPeriodEnd: future)]), .free)
+    }
+
     func testPeriodEndEqualToNowIsFree() {
         XCTAssertEqual(plan([SubscriptionRow(status: "active", currentPeriodEnd: now)]), .free)
     }

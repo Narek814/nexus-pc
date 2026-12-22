@@ -52,6 +52,8 @@ final class AccountModel {
 
     // MARK: A5 Account
     private(set) var snapshot: AccountSnapshot?
+    /// Server answers to a purchase or a restore so far; `RootTabView` then lets the PC refresh its rights.
+    private(set) var planConfirmations = 0
     private(set) var hasLoaded = false
     private(set) var isLoadingAccount = false
     /// Last refresh failed for lack of internet: `snapshot` (if any) is the last known one.
@@ -1204,6 +1206,7 @@ final class AccountModel {
             snapshot = AccountSnapshot(email: current.email, signInMethod: current.signInMethod, plan: entitlement.plan,
                                        totpEnabled: current.totpEnabled, fetchedAt: Date())
         }
+        planConfirmations += 1
         await refresh()
     }
 
