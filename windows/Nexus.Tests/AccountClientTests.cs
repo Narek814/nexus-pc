@@ -86,6 +86,8 @@ internal sealed class FakeAccountServer : HttpMessageHandler
     public bool Down { get; set; }
     /// <summary>Replaces the pc-token answer (the request itself is processed).</summary>
     public Func<JsonObject, HttpContent>? TokenContent { get; set; }
+    /// <summary>Answers every function instead of the server (a gateway in front of it); nothing is processed.</summary>
+    public Func<HttpResponseMessage>? Gateway { get; set; }
     /// <summary>While set, pc-token requests are processed but their answers wait for it.</summary>
     public TaskCompletionSource? HoldTokenAnswers { get; set; }
     /// <summary>Released once for every pc-token request processed.</summary>
@@ -209,6 +211,10 @@ internal sealed class FakeAccountServer : HttpMessageHandler
             key.ImportSubjectPublicKeyInfo(_spki!, out _);
             Assert.True(key.VerifyData(Encoding.ASCII.GetBytes(signed), FromB64u(body["sig"]!.GetValue<string>()),
                 HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation), "bad signature for " + function);
+        }
+        if (Gateway is { } gateway)
+        {
+            return gateway();
         }
         switch (function)
         {
@@ -831,6 +837,166 @@ public sealed partial class AccountClientTests : IDisposable
         Directory.Delete(blocker);
         Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
         Assert.Null(_store.Load());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unlink_with_an_account_dat_that_cannot_be_read_now_goes_free_and_never_leaves_it_silently(bool deletionFails)
+    {
+        var (client, _) = await SignedInAsync();
+        var blocker = deletionFails ? BlockAccountFile() : null;
+        using (new FileStream(_store.FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Null(_store.Load());
+            var reply = await client.UnlinkAsync(CancellationToken.None);
+            Assert.Equal("free", _tracker.Current.Plan);
+            // Windows does not delete a file held without FileShare.Delete; elsewhere the deletion succeeds.
+            var kept = deletionFails || OperatingSystem.IsWindows();
+            Assert.Equal(kept, File.Exists(_store.FilePath));
+            Assert.Equal((!kept, kept ? "internal" : null), (reply.Ok, reply.Error));
+            Assert.Contains(kept ? "account.unlink False internal" : "account.unlink True ", _audit);
+        }
+
+        if (blocker is not null)
+        {
+            Directory.Delete(blocker);
+        }
+        Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
+        Assert.False(File.Exists(_store.FilePath));
+    }
+
+    [Fact]
+    public async Task Unlink_of_a_pc_that_was_never_linked_succeeds_and_keeps_the_plain_free_plan()
+    {
+        var (client, fake) = Create();
+        var reply = await client.UnlinkAsync(CancellationToken.None);
+        Assert.True(reply.Ok);
+        Assert.Equal("none", reply.Data!["entitlementState"]!.GetValue<string>());
+        Assert.Equal(EntitlementStatus.Free, _tracker.Current);
+        Assert.Empty(fake.Requests);
+        Assert.Empty(_log.Warnings);
+    }
+
+    [Fact]
+    public async Task Unlink_without_account_dat_still_takes_the_rights_away()
+    {
+        var (client, _) = await SignedInAsync();
+        File.Delete(_store.FilePath);
+        Assert.Equal("pro", _tracker.Current.Plan);
+        Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
+        Assert.Equal("free", _tracker.Current.Plan);
+    }
+
+    private Func<HttpResponseMessage> TooManyRequests(string body, string? header) => () =>
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(body) };
+        if (header is not null)
+        {
+            Assert.True(response.Headers.TryAddWithoutValidation("Retry-After",
+                header == "date" ? _time.Now.AddSeconds(90).ToString("R", System.Globalization.CultureInfo.InvariantCulture) : header));
+        }
+        return response;
+    };
+
+    [Theory]
+    [InlineData("{}", null, 60, 60)]
+    [InlineData("""{"error":"too_many"}""", null, 60, 60)]
+    [InlineData("""{"message":"slow","retryAfter":45}""", "300", 45, 45)]
+    [InlineData("""{"message":"slow"}""", "300", 300, 300)]
+    [InlineData("<html>429</html>", null, 60, 60)]
+    [InlineData("<html>429</html>", "120", 120, 120)]
+    [InlineData("<html>429</html>", "date", 89, 90)] // the header has whole seconds
+    [InlineData("<html>429</html>", "soon", 60, 60)]
+    public async Task Http_429_without_a_known_code_is_a_rate_limit(string body, string? header, int min, int max)
+    {
+        var (client, fake) = await SignedInAsync();
+        var old = _store.Load();
+        fake.Gateway = TooManyRequests(body, header);
+        var result = await client.RefreshAsync(CancellationToken.None);
+        Assert.Equal(RefreshOutcome.RateLimited, result.Outcome);
+        Assert.InRange(result.RetryAfter, min, max);
+        Assert.Equal(1, fake.TokenRequests); // no retry in the same attempt
+        Assert.Equal(old, _store.Load());
+        Assert.Equal(EntitlementState.Active, _tracker.Current.State);
+    }
+
+    [Fact]
+    public async Task Known_code_has_priority_over_http_429()
+    {
+        var (client, fake) = await SignedInAsync();
+        fake.Gateway = TooManyRequests("""{"error":"revoked"}""", "120");
+        Assert.Equal(RefreshOutcome.Revoked, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("<html>429</html>")]
+    public async Task Http_429_without_a_known_code_does_not_break_the_sign_in(string body)
+    {
+        var (client, fake) = Create();
+        fake.Gateway = TooManyRequests(body, "120");
+        Assert.Equal("rate.limited", (await client.StartLoginAsync(CancellationToken.None)).Error);
+        fake.Gateway = null;
+        fake.PendingPolls = 0;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+
+        fake.Gateway = TooManyRequests(body, null);
+        int Polls() => fake.Requests.Count(r => r.Function == "pc-login-poll");
+        async Task<string> StateAsync() => (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>();
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("pending", await StateAsync());
+        Assert.Equal("pending", await StateAsync());
+        Assert.Equal(1, Polls()); // the next poll waits for the interval
+        fake.Gateway = null;
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("ok", await StateAsync());
+        Assert.Equal(2, Polls());
+    }
+
+    [Fact]
+    public async Task A_series_of_failed_saves_is_one_warning_and_a_new_series_another()
+    {
+        var (signedIn, fake) = await SignedInAsync();
+        var files = new FailingFiles { Failure = new IOException() };
+        using var client = ClientWith(fake, files);
+        int Warnings() => _log.Warnings.Count(l => l.Contains("Could not write the account file", StringComparison.Ordinal));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        }
+        Assert.Equal(1, Warnings());
+
+        files.Failure = null;
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        files.Failure = new IOException();
+        await client.RefreshAsync(CancellationToken.None);
+        await client.RefreshAsync(CancellationToken.None);
+        Assert.Equal(2, Warnings());
+        signedIn.Dispose();
+    }
+
+    [Fact]
+    public async Task A_series_of_rejected_tokens_of_rights_is_one_warning_and_a_new_series_another()
+    {
+        var (client, fake) = await SignedInAsync();
+        int Warnings() => _log.Warnings.Count(l => l.Contains("did not accept", StringComparison.Ordinal));
+        async Task RefreshAsync(bool rejected)
+        {
+            fake.TokenContent = !rejected ? null : granted =>
+            {
+                granted["entitlement"] = "not-a-token";
+                return new StringContent(granted.ToJsonString(), Encoding.UTF8, "application/json");
+            };
+            Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        }
+        await RefreshAsync(rejected: true);
+        await RefreshAsync(rejected: true);
+        Assert.Equal(1, Warnings());
+        await RefreshAsync(rejected: false);
+        await RefreshAsync(rejected: true);
+        await RefreshAsync(rejected: true);
+        Assert.Equal(2, Warnings());
     }
 
     public static TheoryData<string> UnreadableAnswers => new() { "duplicate", "nested duplicate", "charset", "surrogate", "array", "html" };

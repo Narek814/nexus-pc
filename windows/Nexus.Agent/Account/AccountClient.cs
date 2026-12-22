@@ -74,6 +74,8 @@ internal sealed partial class AccountClient : IDisposable
     private LoginAttempt? _login;
     private string? _loginResult; // "ok", "expired" or an error code of the last finished attempt
     private string? _tokenFailure; // last recorded failure of account.token ("" = without a code); null after a success
+    private bool _saveFailing; // a series of failed saves of account.dat is one Warning; under _gate
+    private bool _tokenRejected; // the same for tokens of rights that were not accepted; under _gate
     private volatile bool _stopping;
 
     public AccountClient(AccountServerConfig config, HttpMessageHandler handler, IDeviceKey key, Guid pcId, string pcName,
@@ -254,7 +256,11 @@ internal sealed partial class AccountClient : IDisposable
         {
             _login = null;
             _loginResult = null;
-            if (_store.Load() is not null && !Wipe())
+            // Load first: it reports and deletes an untrusted file. A file it cannot read now (in use, access denied) is
+            // still there and would be used later, so it counts as linked. Without a file and without any rights there
+            // is nothing to erase, and the plain Free plan must not turn into "revoked".
+            var linked = _store.Load() is not null || File.Exists(_store.FilePath) || _entitlements.Current.State != EntitlementState.None;
+            if (linked && !Wipe())
             {
                 Record("account.unlink", false, "internal");
                 return AccountReply.Fail("internal");
@@ -388,11 +394,16 @@ internal sealed partial class AccountClient : IDisposable
         try
         {
             _store.Save(refreshToken);
+            _saveFailing = false;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         {
-            LogSaveFailed(_log, ex.GetType().Name);
+            if (!_saveFailing)
+            {
+                _saveFailing = true;
+                LogSaveFailed(_log, ex.GetType().Name);
+            }
             return false;
         }
     }
@@ -400,8 +411,13 @@ internal sealed partial class AccountClient : IDisposable
     private void TakeEntitlement(string token, string? state)
     {
         var check = _entitlements.Accept(token);
-        if (!check.Ok)
+        if (check.Ok)
         {
+            _tokenRejected = false;
+        }
+        else if (!_tokenRejected)
+        {
+            _tokenRejected = true;
             LogTokenRejected(_log, check.Reason);
         }
         if (state == "revoked")
@@ -446,6 +462,8 @@ internal sealed partial class AccountClient : IDisposable
         try
         {
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            // 429 may come from a gateway or proxy in front of the functions, without the server's error code.
+            var tooMany = response.StatusCode == HttpStatusCode.TooManyRequests;
             JsonObject? json = null;
             try
             {
@@ -459,14 +477,16 @@ internal sealed partial class AccountClient : IDisposable
             if (json is null)
             {
                 LogUnreadable(_log, function, (int)response.StatusCode);
-                return new Reply(null, Transient, null);
+                return tooMany ? new Reply(null, "rate.limited", RetryAfterHeader(response)) : new Reply(null, Transient, null);
             }
             if (response.StatusCode == HttpStatusCode.OK && json["error"] is null)
             {
                 return new Reply(json, null, null);
             }
-            var code = Str(json, "error") is { } e && KnownErrors.Contains(e) ? e : ((int)response.StatusCode >= 500 ? "internal" : "bad.request");
-            int? retryAfter = Int(json, "retryAfter") ?? (response.Headers.RetryAfter?.Delta is { } d ? (int)d.TotalSeconds : null);
+            var code = Str(json, "error") is { } e && KnownErrors.Contains(e) ? e
+                : tooMany ? "rate.limited"
+                : (int)response.StatusCode >= 500 ? "internal" : "bad.request";
+            var retryAfter = Int(json, "retryAfter") ?? RetryAfterHeader(response);
             if (code != "pending")
             {
                 LogServerError(_log, function, code);
@@ -480,6 +500,12 @@ internal sealed partial class AccountClient : IDisposable
             return new Reply(null, Transient, null);
         }
     }
+
+    /// <summary>Retry-After in seconds (both forms: a number or a date); null = no such header.</summary>
+    private int? RetryAfterHeader(HttpResponseMessage response) =>
+        (response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - _time.GetUtcNow()) is { } wait
+            ? (int)Math.Clamp(Math.Ceiling(wait.TotalSeconds), 0, int.MaxValue)
+            : null;
 
     /// <summary>A repeated key would otherwise throw only later, when a field is read.</summary>
     private static readonly System.Text.Json.JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false };
