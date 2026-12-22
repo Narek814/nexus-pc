@@ -220,6 +220,9 @@ internal static class AgentHost
         builder.Services.AddSingleton<LocalServices>(services);
         builder.Services.AddSingleton(_ => new AdminService(services));
         builder.Services.AddHostedService(_ => new EntitlementLoop(services.Entitlements));
+        // services.Account is set after the host is built (below), so the loop reads it on every tick.
+        builder.Services.AddHostedService(sp => new Account.AccountRefreshLoop(() => services.Account, services.Entitlements, options.Time,
+            sp.GetRequiredService<ILogger<Account.AccountRefreshLoop>>()));
         AddLocalServices(builder.Services, options, services, options.TrayPath ?? config.TrayPath);
 
         var app = builder.Build();

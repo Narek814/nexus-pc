@@ -1,0 +1,126 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Nexus.Core.Entitlements;
+
+namespace Nexus.Agent.Account;
+
+/// <summary>
+/// Keeps the plan of a signed-in PC up to date without a phone: asks the account server for a new token of rights about
+/// twice a day (a token lives 24 h), so a purchase, a renewal or a refund reaches the PC within ~12 h. It does not look
+/// at the plan: Free and Pro are refreshed alike. Pauses are compared with the wall clock on every tick instead of one
+/// long delay, because the PC may sleep; a pause that starts in the future (the clock was set back) does not hold.
+/// It does not go through AccountRefreshLimiter, so the phone's account.refresh is never refused because of it.
+/// </summary>
+internal sealed partial class AccountRefreshLoop : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+    /// <summary>An active token is renewed when this much of its 24 h is left (11 h after it was issued).</summary>
+    public static readonly TimeSpan RenewBefore = TimeSpan.FromHours(13);
+    private static readonly TimeSpan[] FailurePauses = [TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60)];
+
+    private readonly Func<AccountClient?> _client;
+    private readonly EntitlementTracker _entitlements;
+    private readonly TimeProvider _time;
+    private readonly ILogger _log;
+    private readonly Func<double> _random;
+    private DateTimeOffset _pausedAt;
+    private TimeSpan _pause;
+    private int _failures;
+
+    /// <param name="client">Read on every tick: the client is created after the host is built; null = accounts are off.</param>
+    /// <param name="random">0 (inclusive) to 1 (exclusive); spreads the PCs over time, nothing secret depends on it.</param>
+    public AccountRefreshLoop(Func<AccountClient?> client, EntitlementTracker entitlements, TimeProvider time, ILogger log, Func<double>? random = null)
+    {
+        _client = client;
+        _entitlements = entitlements;
+        _time = time;
+        _log = log;
+        _random = random ?? Random.Shared.NextDouble;
+        Pause(TimeSpan.FromMinutes(1 + (4 * _random()))); // not all PCs at once after a power cut or an update
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(Interval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await TickAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>One step; never throws: an exception from a hosted service would stop the whole agent.</summary>
+    internal async Task TickAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_client() is not { } client || IsPaused())
+            {
+                return;
+            }
+            if (!IsDue())
+            {
+                _failures = 0; // the token is fresh again (sign-in or the phone's account.refresh)
+                return;
+            }
+            var result = await client.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            if (result.Outcome != RefreshOutcome.Offline)
+            {
+                _failures = 0;
+            }
+            Pause(result.Outcome switch
+            {
+                RefreshOutcome.Updated or RefreshOutcome.Rejected => TimeSpan.FromHours(11 + _random()),
+                RefreshOutcome.RateLimited => TimeSpan.FromSeconds(Math.Max(result.RetryAfter, 300)) + TimeSpan.FromMinutes(10 * _random()),
+                RefreshOutcome.Offline => NextFailurePause(),
+                _ => TimeSpan.FromMinutes(60), // Revoked, NotSignedIn: nothing is sent until the next sign-in
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The service is stopping; AccountClient finishes the exchange on its own.
+        }
+#pragma warning disable CA1031 // A failed refresh must never stop the agent.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogRefreshFailed(_log, ex.GetType().Name);
+            Pause(NextFailurePause());
+        }
+    }
+
+    private bool IsDue()
+    {
+        var current = _entitlements.Current;
+        return current.State != EntitlementState.Active || current.ValidUntil - _time.GetUtcNow() <= RenewBefore;
+    }
+
+    private bool IsPaused()
+    {
+        var now = _time.GetUtcNow();
+        return now >= _pausedAt && now - _pausedAt < _pause;
+    }
+
+    private void Pause(TimeSpan pause)
+    {
+        _pausedAt = _time.GetUtcNow();
+        _pause = pause;
+    }
+
+    /// <summary>5, 15, 60, 60… minutes ±20 %.</summary>
+    private TimeSpan NextFailurePause()
+    {
+        var pause = FailurePauses[Math.Min(_failures, FailurePauses.Length - 1)];
+        _failures = Math.Min(_failures + 1, FailurePauses.Length);
+        return pause * (0.8 + (0.4 * _random()));
+    }
+
+    // The exception type only: a message may carry a path or a URL.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Scheduled account refresh failed ({Error})")]
+    private static partial void LogRefreshFailed(ILogger logger, string error);
+}

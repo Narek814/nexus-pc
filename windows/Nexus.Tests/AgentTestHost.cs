@@ -61,6 +61,7 @@ internal sealed class AgentTestHost : IAsyncDisposable
     public int Port => Services.Identity.Endpoints[0].Port;
     public string Fingerprint => Services.Identity.Fingerprint;
     public Guid PcId => Services.Identity.PcId;
+    public IEnumerable<Microsoft.Extensions.Hosting.IHostedService> HostedServices => _app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>();
 
     public static async Task<AgentTestHost> StartAsync(
         string? dataDirectory = null, IPowerController? power = null, bool fakePower = true,
@@ -68,7 +69,7 @@ internal sealed class AgentTestHost : IAsyncDisposable
         IReadOnlyList<IPAddress>? bindAddresses = null, Nexus.Monitoring.IMetricsSource? metrics = null, int? openRgbPort = null,
         Nexus.Core.Security.IConnectionOwnerSource? openRgbOwners = null,
         Nexus.Core.Entitlements.EntitlementTrust? entitlementTrust = null, Nexus.Core.Entitlements.IEntitlementClock? entitlementClock = null,
-        Nexus.Agent.Account.AccountServerConfig? accountServer = null, HttpMessageHandler? accountHandler = null)
+        Nexus.Agent.Account.AccountServerConfig? accountServer = null, HttpMessageHandler? accountHandler = null, TimeProvider? time = null)
     {
         dataDirectory ??= Path.Combine(Path.GetTempPath(), "nexus-test-" + Guid.NewGuid().ToString("N"));
         TrustTestAccount();
@@ -80,6 +81,7 @@ internal sealed class AgentTestHost : IAsyncDisposable
             Port = 0,
             BindAddresses = bindAddresses ?? [IPAddress.Loopback],
             Power = power,
+            Time = time ?? TimeProvider.System,
             EnableAdminPipe = adminPipe is not null,
             AdminPipeName = adminPipe ?? AdminPipeServer.DefaultPipeName,
             PairingLifetime = pairingLifetime,

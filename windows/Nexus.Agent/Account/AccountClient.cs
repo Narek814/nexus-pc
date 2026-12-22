@@ -51,6 +51,7 @@ internal sealed partial class AccountClient : IDisposable
     /// <summary>A rotation whose answer was lost may be repeated with the same old token within this window (server rule).</summary>
     public static readonly TimeSpan IdempotentWindow = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan[] DefaultRetryPauses = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4)];
+    private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
     private const int MaxResponseBytes = 64 * 1024;
 
     private readonly AccountServerConfig _config;
@@ -65,6 +66,7 @@ internal sealed partial class AccountClient : IDisposable
     private readonly IReadOnlyList<TimeSpan> _retryPauses;
     private readonly Action<string, bool, string?>? _audit;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile bool _disposed;
     private LoginAttempt? _login;
     private string? _loginResult; // "ok", "expired" or an error code of the last finished attempt
 
@@ -256,10 +258,49 @@ internal sealed partial class AccountClient : IDisposable
     /// pc-token: rotates the refresh token and takes the new token of rights. The new refresh token is saved
     /// (atomically) before anything else. A lost answer is repeated with the same old token and a new nonce, ts and
     /// signature, only within <see cref="IdempotentWindow"/> of the first try; the server answers the same new token.
+    /// <para>
+    /// Cancelling stops the caller's wait, never a started exchange: by then the server may have replaced the refresh
+    /// token already. It accepts the old one for 60 s more; after that an old token left on disk means reuse.detected,
+    /// and the PC is signed out of the account.
+    /// </para>
     /// </summary>
     public async Task<RefreshResult> RefreshAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var exchange = ExchangeAsync(); // releases the gate itself, also when nobody waits for it any more
+        try
+        {
+            return await exchange.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = ObserveAbandonedAsync(exchange);
+            throw;
+        }
+    }
+
+    /// <summary>Nobody waits for this exchange any more: its failure is only logged.</summary>
+    private async Task ObserveAbandonedAsync(Task<RefreshResult> exchange)
+    {
+        try
+        {
+            await exchange.ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException) when (_disposed)
+        {
+            // The service stopped before the server answered.
+        }
+#pragma warning disable CA1031 // There is no caller to pass the failure to.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogAbandonedFailed(_log, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>The caller holds the gate; this method releases it. Not cancellable (see <see cref="RefreshAsync"/>).</summary>
+    private async Task<RefreshResult> ExchangeAsync()
+    {
         try
         {
             if (_store.Load() is not { } old)
@@ -273,7 +314,7 @@ internal sealed partial class AccountClient : IDisposable
                 {
                     ["pcId"] = PcLoginStrings.Id(_pcId), ["refreshToken"] = old, ["nonce"] = nonce, ["ts"] = ts,
                     ["sig"] = Sign(PcLoginStrings.Refresh(_pcId, old, nonce, ts)),
-                }, cancellationToken).ConfigureAwait(false);
+                }, CancellationToken.None).ConfigureAwait(false);
                 switch (reply.Error)
                 {
                     case null:
@@ -281,7 +322,7 @@ internal sealed partial class AccountClient : IDisposable
                         {
                             break; // malformed answer: as if lost, repeat with the old token
                         }
-                        _store.Save(fresh);
+                        await SaveRefreshAsync(fresh).ConfigureAwait(false);
                         TakeEntitlement(token, Str(reply.Body!, "entitlementState"));
                         Record("account.token", true, null);
                         return new RefreshResult(RefreshOutcome.Updated);
@@ -306,12 +347,30 @@ internal sealed partial class AccountClient : IDisposable
                     Record("account.token", false, reply.Error);
                     return new RefreshResult(RefreshOutcome.Offline);
                 }
-                await Task.Delay(_retryPauses[attempt], _time, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(_retryPauses[attempt], _time, CancellationToken.None).ConfigureAwait(false);
             }
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>The server has already replaced the token on disk: a busy file or a short disk error is retried, then thrown.</summary>
+    private async Task SaveRefreshAsync(string fresh)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                _store.Save(fresh);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < _retryPauses.Count)
+            {
+                LogSaveRetried(_log, ex.GetType().Name);
+            }
+            await Task.Delay(_retryPauses[attempt], _time, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -454,8 +513,15 @@ internal sealed partial class AccountClient : IDisposable
         return result.Length == 0 ? "PC" : result;
     }
 
+    /// <summary>First lets a running exchange save the new refresh token (at most <see cref="DisposeWait"/>).</summary>
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+        _gate.Wait(DisposeWait);
+        _disposed = true;
         _http.Dispose();
         _gate.Dispose();
     }
@@ -476,6 +542,12 @@ internal sealed partial class AccountClient : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the account file ({Error})")]
     private static partial void LogDeleteFailed(ILogger logger, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not save the account file, trying again ({Error})")]
+    private static partial void LogSaveRetried(ILogger logger, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Account refresh failed after its caller left ({Error})")]
+    private static partial void LogAbandonedFailed(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Account server {Function}: unreadable answer (HTTP {Status})")]
     private static partial void LogUnreadable(ILogger logger, string function, int status);

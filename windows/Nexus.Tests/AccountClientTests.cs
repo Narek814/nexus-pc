@@ -70,6 +70,15 @@ internal sealed class FakeAccountServer : HttpMessageHandler
     public int TokenRetryAfter { get; set; } = 3600;
     public string EntitlementState { get; set; } = "active";
     public List<string> Issued { get; } = [];
+    /// <summary>Runs after pc-token rotated the refresh token and before its answer leaves: holds or breaks the answer.</summary>
+    public Func<Task>? BeforeTokenAnswer { get; set; }
+
+    /// <summary>As after a finished sign-in; returns the refresh token the PC would have on disk.</summary>
+    public string SignedInAs(byte[] spki)
+    {
+        _spki = spki;
+        return CurrentRefresh = B64u(RandomNumberGenerator.GetBytes(32));
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -167,6 +176,10 @@ internal sealed class FakeAccountServer : HttpMessageHandler
                     Rotations[old] = fresh; // a repeat with the same old token gets the same new one
                     CurrentRefresh = fresh;
                 }
+                if (BeforeTokenAnswer is { } before)
+                {
+                    await before().WaitAsync(cancellationToken); // a cancelled request loses the answer, as on a real connection
+                }
                 if (LoseTokenAnswers > 0)
                 {
                     LoseTokenAnswers--;
@@ -232,7 +245,7 @@ public sealed partial class AccountClientTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
-    private sealed class TestKey(ECDsa ecdsa) : IDeviceKey
+    internal sealed class TestKey(ECDsa ecdsa) : IDeviceKey
     {
         public byte[] Spki { get; } = ecdsa.ExportSubjectPublicKeyInfo();
         public string Provider => "test";
@@ -616,14 +629,16 @@ public sealed partial class AccountClientTests : IDisposable
             throw new HttpRequestException("no route " + request.RequestUri);
     }
 
-    private void AssertNoSecrets(FakeAccountServer fake)
+    private void AssertNoSecrets(FakeAccountServer fake) => AssertNoSecrets(fake, _log, _audit);
+
+    internal static void AssertNoSecrets(FakeAccountServer fake, CapturingLogger log, IEnumerable<string> audit)
     {
         var secrets = new List<string> { fake.DeviceCode, FakeAccountServer.AnonKey };
         secrets.AddRange(fake.Rotations.Keys);
         secrets.AddRange(fake.Rotations.Values);
         secrets.AddRange(fake.Issued);
-        Assert.NotEmpty(_log.Lines);
-        foreach (var line in _log.Lines.Concat(_audit))
+        Assert.NotEmpty(log.Lines);
+        foreach (var line in log.Lines.Concat(audit))
         {
             foreach (var secret in secrets)
             {
@@ -752,6 +767,166 @@ public sealed class AccountAgentTests
             await host.DisposeAsync();
             AgentTestHost.DeleteDirectory(host.DataDirectory);
         }
+    }
+}
+
+/// <summary>PRO-SYNC-1: a started pc-token exchange always ends with the new refresh token on disk.</summary>
+public sealed partial class AccountClientTests
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+    /// <summary>The next pc-token answer waits for <c>Release</c> after the server has rotated the refresh token.</summary>
+    private static (Task Rotated, TaskCompletionSource Release) HoldTokenAnswer(FakeAccountServer fake)
+    {
+        var rotated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fake.BeforeTokenAnswer = () =>
+        {
+            fake.BeforeTokenAnswer = null;
+            rotated.TrySetResult();
+            return release.Task;
+        };
+        return (rotated.Task, release);
+    }
+
+    [Fact]
+    public async Task Cancelled_caller_does_not_leave_the_old_refresh_token_on_disk()
+    {
+        var (client, fake) = await SignedInAsync();
+        var old = _store.Load()!;
+        var (rotated, release) = HoldTokenAnswer(fake);
+        using var caller = new CancellationTokenSource();
+        var refresh = client.RefreshAsync(caller.Token);
+        await rotated.WaitAsync(Patience);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh.WaitAsync(Patience)); // the caller is free at once
+        Assert.Equal(old, _store.Load());
+
+        release.SetResult();
+        await client.LoginStatusAsync(CancellationToken.None).WaitAsync(Patience); // takes the gate: the exchange is over
+        Assert.NotEqual(old, _store.Load());
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        Assert.Contains("account.token True ", _audit);
+        Assert.Equal(1, fake.Requests.Count(r => r.Function == "pc-token"));
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        AssertNoSecrets(fake);
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Caller_cancelled_while_waiting_for_the_gate_starts_nothing()
+    {
+        var (client, fake) = await SignedInAsync();
+        var (rotated, release) = HoldTokenAnswer(fake);
+        var running = client.RefreshAsync(CancellationToken.None);
+        await rotated.WaitAsync(Patience);
+        using var caller = new CancellationTokenSource();
+        var waiting = client.RefreshAsync(caller.Token);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Patience));
+        release.SetResult();
+        Assert.Equal(RefreshOutcome.Updated, (await running.WaitAsync(Patience)).Outcome);
+        Assert.Equal(1, fake.Requests.Count(r => r.Function == "pc-token"));
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Failure_of_an_abandoned_exchange_is_logged_by_type_only_and_frees_the_gate()
+    {
+        var (client, fake) = await SignedInAsync();
+        var (rotated, release) = HoldTokenAnswer(fake);
+        using var caller = new CancellationTokenSource();
+        var refresh = client.RefreshAsync(caller.Token);
+        await rotated.WaitAsync(Patience);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh.WaitAsync(Patience));
+        release.SetException(new InvalidOperationException("detail " + fake.CurrentRefresh));
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None).WaitAsync(Patience)).Outcome);
+        await AgentIntegrationTests.WaitUntil(() =>
+        {
+            lock (_log.Lines)
+            {
+                return _log.Lines.Any(l => l.Contains("after its caller left (InvalidOperationException)", StringComparison.Ordinal));
+            }
+        });
+        AssertNoSecrets(fake);
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Dispose_waits_for_a_running_exchange_to_save_the_new_token()
+    {
+        var (client, fake) = await SignedInAsync();
+        var (rotated, release) = HoldTokenAnswer(fake);
+        using var caller = new CancellationTokenSource();
+        var refresh = client.RefreshAsync(caller.Token);
+        await rotated.WaitAsync(Patience);
+        await caller.CancelAsync(); // the service is stopping: the loop leaves, then the client is disposed
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh.WaitAsync(Patience));
+        var dispose = Task.Run(client.Dispose);
+        await Task.Delay(200);
+        Assert.False(dispose.IsCompleted);
+        release.SetResult();
+        await dispose.WaitAsync(Patience);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        client.Dispose(); // a second call does nothing
+    }
+
+    /// <summary>Protect fails the given number of times, as Save does while the file or the disk is busy.</summary>
+    private sealed class BusyProtector : IRefreshProtector
+    {
+        private readonly XorProtector _inner = new();
+        public int Failures { get; set; }
+        public Func<Exception> Error { get; set; } = () => new IOException("busy");
+        public byte[] Protect(byte[] plain)
+        {
+            if (Failures > 0)
+            {
+                Failures--;
+                throw Error();
+            }
+            return _inner.Protect(plain);
+        }
+
+        public byte[] Unprotect(byte[] sealedBytes) => _inner.Unprotect(sealedBytes);
+    }
+
+    private (AccountClient Client, FakeAccountServer Fake, BusyProtector Protector) SignedInWithBusyDisk()
+    {
+        var protector = new BusyProtector();
+        var store = new RefreshTokenStore(_dir, protector);
+        var fake = new FakeAccountServer(n => Issue(n));
+        store.Save(fake.SignedInAs(_key.Spki));
+        var client = new AccountClient(Server, fake, _key, _pcId, "PC", _tracker, store, _time, _log, [TimeSpan.Zero, TimeSpan.Zero],
+            (action, ok, error) => _audit.Add($"{action} {ok} {error}"));
+        return (client, fake, protector);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Failed_save_of_the_new_token_is_repeated(bool denied)
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        protector.Error = denied ? () => new UnauthorizedAccessException("busy") : () => new IOException("busy");
+        protector.Failures = 1;
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        Assert.Equal(1, fake.Requests.Count(r => r.Function == "pc-token")); // the save is repeated, not the request
+        AssertNoSecrets(fake);
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Save_that_keeps_failing_is_thrown_after_the_pauses()
+    {
+        var (client, _, protector) = SignedInWithBusyDisk();
+        protector.Failures = 3;
+        await Assert.ThrowsAsync<IOException>(() => client.RefreshAsync(CancellationToken.None));
+        Assert.Equal(0, protector.Failures);
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome); // the gate is free
+        client.Dispose();
     }
 }
 
