@@ -66,8 +66,13 @@ internal sealed record AgentHostOptions
     internal IReadOnlyList<TimeSpan>? AccountRetryPauses { get; init; }
     /// <summary>Pauses between key attempts; null = 2, 5, 10 s (tests pass zeros).</summary>
     internal IReadOnlyList<TimeSpan>? DeviceKeyPauses { get; init; }
-    /// <summary>Where "key unavailable" is reported besides audit.log; null = the Windows event log (console elsewhere).</summary>
+    /// <summary>
+    /// Where "key unavailable" (besides audit.log) and a failed background service are reported; null = the Windows
+    /// event log (console elsewhere).
+    /// </summary>
     internal Action<string>? EventLog { get; init; }
+    /// <summary>Adds services after the agent's own, in both modes (tests: failing services, a log provider); null in production.</summary>
+    internal Action<IServiceCollection>? ConfigureServices { get; init; }
 }
 
 /// <summary>Exit code for Program after the host stops (non-zero: the service manager restarts the agent).</summary>
@@ -75,6 +80,9 @@ internal sealed class AgentRunState
 {
     /// <summary>"key.retry": stopped on purpose so that the service manager starts the agent again.</summary>
     public const int KeyRetryExitCode = 4;
+
+    /// <summary>A background service failed: ERROR_EXCEPTION_IN_SERVICE, which Windows shows as a readable text.</summary>
+    public const int BackgroundFailureExitCode = 1064;
 
     public int ExitCode { get; set; }
 }
@@ -104,21 +112,27 @@ internal static class AgentHost
             var report = $"Nexus PC: the PC protection key could not be opened ({failure.Error}, {failure.Attempts} attempts). "
                 + "Phones cannot connect or pair until it opens; local functions keep working. "
                 + "Restart the Nexus PC service to try again. If the key is lost, every phone must be paired again.";
-            if (options.EventLog is { } log)
-            {
-                log(report);
-            }
-            else if (OperatingSystem.IsWindows())
-            {
-                AgentPaths.WriteEventLog(report, AgentPaths.KeyUnavailableEventId);
-            }
-            else
-            {
-                Console.Error.WriteLine(report);
-            }
+            WriteReport(options, report, AgentPaths.KeyUnavailableEventId);
             return BuildKeyUnavailable(args, options, new LocalServices(devices, power, audit, options.Time, metricsSource), failure);
         }
         return BuildNormal(args, options, deviceKey, new DeviceSetup(devices, power, audit, metricsSource));
+    }
+
+    /// <summary>The Windows event log (console elsewhere), or the sink the tests give.</summary>
+    internal static void WriteReport(AgentHostOptions options, string report, int eventId)
+    {
+        if (options.EventLog is { } log)
+        {
+            log(report);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            AgentPaths.WriteEventLog(report, eventId);
+        }
+        else
+        {
+            Console.Error.WriteLine(report);
+        }
     }
 
     private sealed record DeviceSetup(JsonDeviceStore Devices, IPowerController Power, AuditLog Audit, IMetricsSource MetricsSource);
@@ -128,6 +142,7 @@ internal static class AgentHost
         // A plain host: no Kestrel at all, so no port can be bound (not even ASP.NET Core's default one).
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { Args = args, ContentRootPath = AppContext.BaseDirectory });
         builder.Services.AddWindowsService(o => o.ServiceName = ServiceName);
+        AgentExit.SilenceHostFailureRecords(builder.Logging);
         var runState = new AgentRunState();
         builder.Services.AddSingleton(runState);
         builder.Services.AddSingleton(services);
@@ -137,6 +152,7 @@ internal static class AgentHost
             sp.GetRequiredService<IHostApplicationLifetime>().StopApplication();
         }));
         AddLocalServices(builder.Services, options, services, options.TrayPath);
+        options.ConfigureServices?.Invoke(builder.Services);
         var app = builder.Build();
         WireLocalServices(app.Services, options, services);
         return app;
@@ -184,6 +200,7 @@ internal static class AgentHost
         builder.WebHost.UseKestrelHttpsConfiguration();
         builder.Host.UseWindowsService(o => o.ServiceName = ServiceName);
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+        AgentExit.SilenceHostFailureRecords(builder.Logging);
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
@@ -221,6 +238,7 @@ internal static class AgentHost
         builder.Services.AddSingleton(_ => new AdminService(services));
         builder.Services.AddHostedService(_ => new EntitlementLoop(services.Entitlements));
         AddLocalServices(builder.Services, options, services, options.TrayPath ?? config.TrayPath);
+        options.ConfigureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
         WireLocalServices(app.Services, options, services);
@@ -246,6 +264,8 @@ internal static class AgentHost
     /// <summary>Both modes: metrics, OpenRGB, automations, the tray channel and the admin pipe.</summary>
     private static void AddLocalServices(IServiceCollection collection, AgentHostOptions options, LocalServices services, string? trayPath)
     {
+        collection.AddSingleton<AgentExit.StoppingHook>();
+        collection.AddHostedService(sp => sp.GetRequiredService<AgentExit.StoppingHook>());
         collection.AddHostedService(sp => new MetricsLoop(services.Metrics, sp.GetRequiredService<ILogger<MetricsLoop>>()));
         collection.AddSingleton(sp => new OpenRgbHost(options.OpenRgbExecutable, OpenRgbHost.ConfigDirectory(options.DataDirectory), options.OpenRgbPort, sp.GetRequiredService<ILogger<OpenRgbHost>>(),
             options.OpenRgbOwners, OpenRgbHost.PinnedSha256, start: null, anyOs: false));

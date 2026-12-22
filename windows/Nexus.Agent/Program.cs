@@ -1,6 +1,4 @@
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Nexus.Agent.Admin;
 using Nexus.Agent.Hosting;
 using Nexus.Agent.Storage;
@@ -70,19 +68,11 @@ internal static partial class Program
 
         if (args.Length == 0)
         {
-            using var app = AgentHost.Build(args, new AgentHostOptions { DataDirectory = AgentPaths.DefaultDataDirectory() });
-            var runState = app.Services.GetRequiredService<AgentRunState>();
-            // "key.retry" stops the host on purpose: a non-zero exit code, so the service manager's recovery
-            // ("restart") starts the agent again. Set before the service reports that it stopped.
-            app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() =>
-                {
-                    if (runState.ExitCode != 0)
-                    {
-                        Environment.ExitCode = runState.ExitCode;
-                    }
-                });
-            await app.RunAsync().ConfigureAwait(false);
-            return runState.ExitCode;
+            var options = new AgentHostOptions { DataDirectory = AgentPaths.DefaultDataDirectory() };
+            using var app = AgentHost.Build(args, options);
+            // Non-zero after "key.retry" (the host stops on purpose) or a failed background service, so the service
+            // manager's recovery ("restart") starts the agent again. Set before the service reports that it stopped.
+            return await AgentExit.RunAgentAsync(app, options).ConfigureAwait(false);
         }
 
         try
