@@ -112,10 +112,25 @@ export function b64DecodeStrict(v: string): Uint8Array | null {
   return btoa(raw) === v ? Uint8Array.from(raw, (c) => c.charCodeAt(0)) : null;
 }
 
+// Names of configuration problems for diagnostics. Only names and the kind of
+// problem are reported; never values, lengths or prefixes.
+export type ConfigFailReason =
+  | "CODE_HASH_PEPPER" | "REFRESH_HASH_PEPPER" | "REFRESH_DERIVE_KEY" | "ENT_SUB_KEY"
+  | "ENT_KID" | "ENT_ISS" | "ENT_SIGNING_KEY_PKCS8_B64:missing" | "ENT_SIGNING_KEY_PKCS8_B64:import"
+  | "hmac_import";
+
 // HMAC secrets: strict base64, at least 32 bytes after decoding; the HMAC key
 // is the decoded bytes (E7-4). Returns null (caller answers 500 internal
-// without naming the variable) if anything is missing or malformed.
-export async function loadConfig(env: EnvGet): Promise<Config | null> {
+// without naming the variable) if anything is missing or malformed; onFail
+// receives the name of the first problem (diagnostics only).
+export async function loadConfig(env: EnvGet,
+  onFail?: (reason: ConfigFailReason) => void): Promise<Config | null> {
+  const fail = (r: ConfigFailReason): null => {
+    try {
+      onFail?.(r);
+    } catch { /* diagnostics must not change the result */ }
+    return null;
+  };
   const secret = (n: string): Uint8Array | null => {
     const v = env(n);
     if (typeof v !== "string") return null;
@@ -123,17 +138,27 @@ export async function loadConfig(env: EnvGet): Promise<Config | null> {
     return b && b.length >= MIN_SECRET_BYTES ? b : null;
   };
   const cp = secret("CODE_HASH_PEPPER");
+  if (!cp) return fail("CODE_HASH_PEPPER");
   const rp = secret("REFRESH_HASH_PEPPER");
+  if (!rp) return fail("REFRESH_HASH_PEPPER");
   const rd = secret("REFRESH_DERIVE_KEY");
+  if (!rd) return fail("REFRESH_DERIVE_KEY");
   const sk = secret("ENT_SUB_KEY");
+  if (!sk) return fail("ENT_SUB_KEY");
   const kid = env("ENT_KID");
+  if (!kid || !KID_RE.test(kid)) return fail("ENT_KID");
   const key = env("ENT_SIGNING_KEY_PKCS8_B64");
+  if (!key) return fail("ENT_SIGNING_KEY_PKCS8_B64:missing");
   const iss = env("ENT_ISS");
-  if (!cp || !rp || !rd || !sk || !kid || !KID_RE.test(kid) || !key || !iss || !PRINTABLE_RE.test(iss)) return null;
+  if (!iss || !PRINTABLE_RE.test(iss)) return fail("ENT_ISS");
   try {
     // Checks the signing key once, so no SQL write happens with a broken key.
     const raw = Uint8Array.from(atob(key), (c) => c.charCodeAt(0));
     await crypto.subtle.importKey("pkcs8", raw, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  } catch {
+    return fail("ENT_SIGNING_KEY_PKCS8_B64:import");
+  }
+  try {
     return {
       codePepper: await importHmacKey(cp),
       refreshPepper: await importHmacKey(rp),
@@ -142,14 +167,24 @@ export async function loadConfig(env: EnvGet): Promise<Config | null> {
       entSubKey: await importHmacKey(sk),
     };
   } catch {
-    return null;
+    return fail("hmac_import");
   }
+}
+
+// Reason remembered by configOnce (diagnostics); undefined for other loaders.
+const configReasons = new WeakMap<object, () => ConfigFailReason | undefined>();
+
+export function configFailReason(config: () => Promise<Config | null>): ConfigFailReason | undefined {
+  return configReasons.get(config)?.();
 }
 
 // Reads the configuration once per process; a failure is remembered too.
 export function configOnce(env: EnvGet): () => Promise<Config | null> {
   let p: Promise<Config | null> | null = null;
-  return () => (p ??= loadConfig(env));
+  let reason: ConfigFailReason | undefined;
+  const f = () => (p ??= loadConfig(env, (r) => { reason = r; }));
+  configReasons.set(f, () => reason);
+  return f;
 }
 
 // ---- entitlement ----
@@ -202,6 +237,7 @@ export async function issueEntitlement(db: Db, cfg: Config, userId: string, pcId
 
 export interface Deps {
   db: Db | null; // null: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY missing -> 500
+  dbMissing?: string[]; // names of missing db variables (diagnostics only)
   config: () => Promise<Config | null>;
   now?: () => number; // Unix seconds
   log?: (line: string) => void; // one line per request
@@ -218,7 +254,14 @@ export function serveOnDeno(create: (deps: Deps) => (req: Request) => Promise<Re
   const D = (globalThis as { Deno?: DenoLike }).Deno;
   if (!D) return;
   const env = (n: string) => D.env.get(n);
-  D.serve(create({ db: dbFromEnv(env), config: configOnce(env) }));
+  D.serve(create({ db: dbFromEnv(env), dbMissing: dbMissingEnv(env), config: configOnce(env) }));
+}
+
+export const DB_ENV = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_ANON_KEY"] as const;
+
+// Names (not values) of the db variables that are missing or empty.
+export function dbMissingEnv(env: EnvGet): string[] {
+  return DB_ENV.filter((n) => !env(n));
 }
 
 // PostgREST client from env; null (-> 500 internal) if any value is missing.
@@ -229,9 +272,33 @@ export function dbFromEnv(env: EnvGet, fetchFn: typeof fetch = fetch): Postgrest
   return url && key && anon ? new PostgrestDb(url, key, anon, fetchFn) : null;
 }
 
-// Resolves db and config or answers 500 internal.
-export async function ready(deps: Deps): Promise<{ db: Db; cfg: Config; now: number }> {
+// Missing parts for the diag line: "db[:VAR]", "config[:REASON]".
+export function configDiagParts(deps: { db: unknown; dbMissing?: string[]; config: () => Promise<Config | null> },
+  cfg: Config | null): string[] {
+  const out: string[] = [];
+  if (!deps.db) {
+    if (deps.dbMissing && deps.dbMissing.length > 0) for (const n of deps.dbMissing) out.push("db:" + n);
+    else out.push("db");
+  }
+  if (!cfg) {
+    const r = configFailReason(deps.config);
+    out.push(r ? "config:" + r : "config");
+  }
+  return out;
+}
+
+// One diagnostics line naming the missing parts (names only, never values).
+export function logConfigDiag(fn: string, missing: string[], log?: (line: string) => void): void {
+  (log ?? ((l: string) => console.log(l)))(JSON.stringify({ fn, diag: "config", missing }));
+}
+
+// Resolves db and config or answers 500 internal; with fn, first logs the
+// missing parts.
+export async function ready(deps: Deps, fn?: string): Promise<{ db: Db; cfg: Config; now: number }> {
   const cfg = await deps.config();
-  if (!cfg || !deps.db) throw new Error("not configured");
+  if (!cfg || !deps.db) {
+    if (fn) logConfigDiag(fn, configDiagParts(deps, cfg), deps.log);
+    throw new Error("not configured");
+  }
   return { db: deps.db, cfg, now: deps.now ? deps.now() : Math.floor(Date.now() / 1000) };
 }

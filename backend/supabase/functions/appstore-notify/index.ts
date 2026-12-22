@@ -15,9 +15,13 @@
 // 400 {"error":"bad.request"} on a bad body, signature, bundleId,
 // environment or a period end rejected by SQL (nothing written);
 // 500 {"error":"internal"} on configuration or database failure (Apple retries).
-// Logs: only fn/status/ms.
+// Logs: only fn/status/ms; before a configuration 500 one extra
+// {"fn","diag":"config","missing":[names]} line (names only, no values).
 
-import { configOnce, dbFromEnv, type Config, type Db } from "../_shared/db.ts";
+import {
+  configDiagParts, configOnce, dbFromEnv, dbMissingEnv, logConfigDiag, type Config, type Db,
+} from "../_shared/db.ts";
+import { appStoreConfigProblem } from "../_shared/appstore.ts";
 import { badRequest, endpoint, jsonResponse, parseStrictJson } from "../_shared/http.ts";
 import { clientIp, hit, ipKey, type Bucket } from "../_shared/ratelimit.ts";
 
@@ -35,6 +39,8 @@ export interface NotifyDeps {
   db: Db | null;
   config: () => Promise<Config | null>; // CODE_HASH_PEPPER for the IP key
   appstore: AppStoreConfig | null;
+  dbMissing?: string[]; // diagnostics: names of missing db variables
+  appstoreProblem?: string | null; // diagnostics: "APPLE_BUNDLE_ID:missing|format"
   now?: () => number; // Unix seconds
   log?: (line: string) => void;
   rootSha256?: string; // tests only; production uses the pinned Apple root
@@ -66,7 +72,13 @@ export function createHandler(deps: NotifyDeps): (req: Request) => Promise<Respo
     const db = deps.db;
     const cfg = deps.appstore;
     const conf = await deps.config();
-    if (!db || !cfg || !conf) throw new Error("not configured");
+    if (!db || !cfg || !conf) {
+      // One diag line with names of the missing parts only (no values).
+      const missing = configDiagParts(deps, conf);
+      if (!cfg) missing.push("appstore:" + (deps.appstoreProblem ?? "APPLE_BUNDLE_ID"));
+      logConfigDiag("appstore-notify", missing, deps.log);
+      throw new Error("not configured");
+    }
     await hit(db, NOTIFY_IP_BUCKET, await ipKey(conf.codePepper, clientIp(req)));
     const now = deps.now ? deps.now() : Math.floor(Date.now() / 1000);
     const root = deps.rootSha256 ?? APPLE_ROOT_CA_G3_SHA256;
@@ -148,5 +160,8 @@ interface DenoLike {
 const D = (globalThis as { Deno?: DenoLike }).Deno;
 if (D) {
   const env = (n: string) => D.env.get(n);
-  D.serve(createHandler({ db: dbFromEnv(env), config: configOnce(env), appstore: appStoreConfig(env) }));
+  D.serve(createHandler({
+    db: dbFromEnv(env), dbMissing: dbMissingEnv(env), config: configOnce(env), appstore: appStoreConfig(env),
+    appstoreProblem: appStoreConfigProblem(env),
+  }));
 }

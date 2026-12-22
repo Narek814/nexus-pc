@@ -373,7 +373,10 @@ test("logs (default console): bad payload / bad ASC key leak no JWT, txid, uid, 
   const b = await captureConsole(() => v(post({ transactionId: TXID }, BEARER)));
   assert.equal(b.result.status, 500);
   const all = [...a.out, ...b.out].map((o) => o.line).join("\n") + (await a.result.text()) + (await b.result.text());
-  assert.equal(a.out.length + b.out.length, 2);
+  // CFG-DIAG: the bad ASC key adds exactly one diag line with names only.
+  assert.equal(a.out.length + b.out.length, 3);
+  assert.deepEqual(b.out.map((o) => JSON.parse(o.line)).filter((o) => o.diag),
+    [{ fn: "appstore-verify", diag: "config", missing: ["asc_key"] }]);
   for (const s of [JWT, TXID, OTID, USER_A, sp.slice(0, 40), broken.slice(-40), ASC.pem.split("\n")[1],
     badEnv.ASC_PRIVATE_KEY_P8.split("\n")[1], "BEGIN PRIVATE KEY"]) {
     assert.ok(!all.includes(s), "leak");

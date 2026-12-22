@@ -187,3 +187,21 @@ W-REBIND-WARN спланирован, решения владельца прин
 1. W-REBIND-WARN — полный блок у code-architect (предупреждение в Tray перед перепривязкой + уведомление прежнего владельца; способ уведомления — НУЖНО РЕШЕНИЕ владельца).
 2. E5-3 (iOS-аккаунт) → E6-NAV-2 (полный блок у code-architect, учесть барьер аккаунта) → E6-ACC-2 (учесть поле rebind) → …
 3. Ограничение релиза: ENT-2 не включать до релиза iOS с E6-SCREENS-2 п.10. Миграции 000012–000013 деплоить вместе с Edge describe.
+
+## Точка остановки 2026-12-15/16, ночь
+
+Сделано:
+- app-ads.txt в публичном репо Narek814.github.io (Pages включён, файл отдаётся).
+- PR #32 слит: «Включить ПК» убрано из iOS UI, Siri, сайта, README, USER_GUIDE (WakeService и docs/REMOTE.md оставлены).
+- Сервер: ENT_SIGNING_KEY_PKCS8_B64 был в неверном формате (500 у appstore-verify/notify) — владелец заменил; покупка → verify 200 → pc-token работает (ПК перепривязан к аккаунту с подпиской).
+- CFG-DIAG: строка {"fn","diag":"config","missing":[...]} перед 500 «not configured» (только имена). Задеплоено из рабочей ветки (run 49624451859). Владелец: оставить насовсем. НЕ в main.
+- docs/design/app-store-listing.md — тексты EN/RU + Review Notes (в рабочей ветке).
+- AdMob: платёжный профиль + W-8BEN одобрена; ждём проверку аккаунта. «Добавить магазин» — после релиза.
+- Скриншоты App Store: 6 загружены (1206×2622, слот 6.1/6.3″); файлы в scratchpad (не в репо).
+
+Осталось / решения владельца:
+- PR рабочей ветки → main (CFG-DIAG + app-store-listing) + абзац о диагностике в docs/BACKEND.md.
+- Новая сборка TestFlight из main (без «Turn on PC»).
+- Карточка ASC: Name (Windows Remote или коротко), видео для ревью, тестовый аккаунт, Terms/Privacy «Draft» → доработать и опубликовать сайт, убрать China mainland, Copyright, Support/Marketing URL = https://narek814.github.io/nexus-pc/, Manual release.
+- Ждём: AdMob аккаунт, DSA Apple (потом вернуть ЕС).
+- Мелочь UI: в автоматизациях цвет показывается кодом «lighting #FF4245».

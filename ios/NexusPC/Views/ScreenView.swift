@@ -63,7 +63,7 @@ struct ScreenView: View {
         .background(fullscreen ? Color.black : Theme.background)
         .navigationTitle(Text("screen.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar)
+        .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar, .tabBar)
         .statusBarHidden(fullscreen)
         .persistentSystemOverlays(fullscreen ? .hidden : .automatic)
         .toolbar {

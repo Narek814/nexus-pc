@@ -330,28 +330,60 @@ export interface AscKey { issuerId: string; keyId: string; key: CryptoKey }
 
 // App Store Server API key from ASC_ISSUER_ID, ASC_KEY_ID, ASC_PRIVATE_KEY_P8
 // (PEM "BEGIN PRIVATE KEY", literal "\n" accepted). Null if anything is wrong.
-export async function ascKeyFromEnv(env: EnvGet): Promise<AscKey | null> {
+// onFail gets the name and kind of the first problem (diagnostics only, never
+// values): "ASC_ISSUER_ID:missing|format", "ASC_KEY_ID:missing|format",
+// "ASC_PRIVATE_KEY_P8:missing|pem|import".
+export type AscKeyFailReason =
+  | "ASC_ISSUER_ID:missing" | "ASC_ISSUER_ID:format" | "ASC_KEY_ID:missing" | "ASC_KEY_ID:format"
+  | "ASC_PRIVATE_KEY_P8:missing" | "ASC_PRIVATE_KEY_P8:pem" | "ASC_PRIVATE_KEY_P8:import";
+
+export async function ascKeyFromEnv(env: EnvGet,
+  onFail?: (reason: AscKeyFailReason) => void): Promise<AscKey | null> {
+  const fail = (r: AscKeyFailReason): null => {
+    try {
+      onFail?.(r);
+    } catch { /* diagnostics must not change the result */ }
+    return null;
+  };
   const issuerId = env("ASC_ISSUER_ID");
   const keyId = env("ASC_KEY_ID");
   const p8 = env("ASC_PRIVATE_KEY_P8");
-  if (!issuerId || !/^[A-Za-z0-9-]{1,64}$/.test(issuerId) || !keyId || !/^[A-Z0-9]{1,32}$/.test(keyId) || !p8) {
-    return null;
+  if (!issuerId) return fail("ASC_ISSUER_ID:missing");
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(issuerId)) return fail("ASC_ISSUER_ID:format");
+  if (!keyId) return fail("ASC_KEY_ID:missing");
+  if (!/^[A-Z0-9]{1,32}$/.test(keyId)) return fail("ASC_KEY_ID:format");
+  if (!p8) return fail("ASC_PRIVATE_KEY_P8:missing");
+  const r = await importP8Checked(p8);
+  if (r === "pem") return fail("ASC_PRIVATE_KEY_P8:pem");
+  if (r === "import") return fail("ASC_PRIVATE_KEY_P8:import");
+  return { issuerId, keyId, key: r };
+}
+
+const P8_RE = /^(?:\s|\\n)*-----BEGIN PRIVATE KEY-----([\s\S]{1,4096}?)-----END PRIVATE KEY-----(?:\s|\\n)*$/;
+
+async function importP8Checked(p8: string): Promise<CryptoKey | "pem" | "import"> {
+  const m = P8_RE.exec(p8);
+  if (!m) return "pem";
+  try {
+    const der = b64Decode(m[1].replace(/\\n/g, "").replace(/\s+/g, ""));
+    return await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  } catch {
+    return "import";
   }
-  const key = await importP8(p8);
-  return key ? { issuerId, keyId, key } : null;
 }
 
 // ECDSA P-256 signing key from a .p8 PEM ("BEGIN PRIVATE KEY", literal "\n"
 // accepted). Null if anything is wrong; the PEM never appears in errors.
 export async function importP8(p8: string): Promise<CryptoKey | null> {
-  const m = /^(?:\s|\\n)*-----BEGIN PRIVATE KEY-----([\s\S]{1,4096}?)-----END PRIVATE KEY-----(?:\s|\\n)*$/.exec(p8);
-  if (!m) return null;
-  try {
-    const der = b64Decode(m[1].replace(/\\n/g, "").replace(/\s+/g, ""));
-    return await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
-  } catch {
-    return null;
-  }
+  const r = await importP8Checked(p8);
+  return typeof r === "string" ? null : r;
+}
+
+// Name and kind of the APPLE_BUNDLE_ID problem (diagnostics only).
+export function appStoreConfigProblem(env: EnvGet): string | null {
+  const bundleId = env("APPLE_BUNDLE_ID");
+  if (!bundleId) return "APPLE_BUNDLE_ID:missing";
+  return BUNDLE_RE.test(bundleId) ? null : "APPLE_BUNDLE_ID:format";
 }
 
 // Compact ES256 JWT (P1363 signature from WebCrypto) for Apple APIs.

@@ -20,7 +20,10 @@
 // HTTP status, Apple errorCode, error class/message <= 120 chars, environment
 // values) - no JWT, JWS, ids, tokens.
 
-import { configOnce, dbFromEnv, firstRow, ready, type Deps, type EnvGet } from "../_shared/db.ts";
+import {
+  configDiagParts, configOnce, dbFromEnv, dbMissingEnv, firstRow, logConfigDiag, ready, type Deps, type EnvGet,
+} from "../_shared/db.ts";
+import { appStoreConfigProblem, type AscKeyFailReason } from "../_shared/appstore.ts";
 import { endpoint, HttpError, jsonResponse, readJsonObject } from "../_shared/http.ts";
 import { bearerJwt } from "../_shared/auth.ts";
 import { clientIp, hit, ipKey, type Bucket } from "../_shared/ratelimit.ts";
@@ -71,6 +74,8 @@ export interface VerifyDeps extends Deps {
   user: UserLookup | null;
   appstore: AppStoreConfig | null;
   ascKey: () => Promise<AscKey | null>;
+  appstoreProblem?: string | null; // diagnostics: "APPLE_BUNDLE_ID:missing|format"
+  ascKeyReason?: () => AscKeyFailReason | undefined; // diagnostics: name and kind only
   fetchFn?: typeof fetch; // App Store Server API
   rootSha256?: string; // tests only; production uses the pinned Apple root
 }
@@ -79,10 +84,22 @@ export function createHandler(deps: VerifyDeps): (req: Request) => Promise<Respo
   const log = deps.log ?? ((l: string) => console.log(l));
   const diag = (d: Record<string, unknown>) => log(JSON.stringify({ fn: "appstore-verify", ...d }));
   return endpoint("appstore-verify", async (req) => {
-    const { db, cfg, now } = await ready(deps);
+    const conf = await deps.config();
     const as = deps.appstore;
     const key = await deps.ascKey();
-    if (!deps.user || !as || !key) throw new Error("not configured");
+    if (!conf || !deps.db || !deps.user || !as || !key) {
+      // One diag line with names of the missing parts only (no values).
+      const missing = configDiagParts(deps, conf);
+      if (!deps.user) missing.push("user");
+      if (!as) missing.push("appstore:" + (deps.appstoreProblem ?? "APPLE_BUNDLE_ID"));
+      if (!key) {
+        const r = deps.ascKeyReason?.();
+        missing.push(r ? "asc_key:" + r : "asc_key");
+      }
+      logConfigDiag("appstore-verify", missing, deps.log);
+      throw new Error("not configured");
+    }
+    const { db, cfg, now } = await ready(deps);
     const jwt = bearerJwt(req);
     const { transactionId } = await readJsonObject(req, { transactionId: "string" });
     if (typeof transactionId !== "string" || !/^\d{1,32}$/.test(transactionId)) throw bad();
@@ -174,8 +191,10 @@ const D = (globalThis as { Deno?: DenoLike }).Deno;
 if (D) {
   const env = (n: string) => D.env.get(n);
   let k: Promise<AscKey | null> | null = null;
+  let ascReason: AscKeyFailReason | undefined;
   D.serve(createHandler({
-    db: dbFromEnv(env), config: configOnce(env), user: userLookupFromEnv(env),
-    appstore: appStoreConfig(env), ascKey: () => (k ??= ascKeyFromEnv(env)),
+    db: dbFromEnv(env), dbMissing: dbMissingEnv(env), config: configOnce(env), user: userLookupFromEnv(env),
+    appstore: appStoreConfig(env), appstoreProblem: appStoreConfigProblem(env),
+    ascKey: () => (k ??= ascKeyFromEnv(env, (r) => { ascReason = r; })), ascKeyReason: () => ascReason,
   }));
 }

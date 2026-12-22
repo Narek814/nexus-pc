@@ -11,7 +11,7 @@ import { BUCKETS, clientIp, hit, ipKey } from "../_shared/ratelimit.ts";
 
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   return endpoint("pc-unlink", async (req) => {
-    const { db, cfg } = await ready(deps);
+    const { db, cfg } = await ready(deps, "pc-unlink");
     const jwt = bearerJwt(req);
     const b = await readJsonObject(req, { pcId: "string" });
     const pcId = b.pcId as string;
