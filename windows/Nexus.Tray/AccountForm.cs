@@ -311,7 +311,7 @@ internal sealed class AccountForm : Form
                 _primary.Visible = false;
                 break;
             default:
-                _text.Text = TrayText.AccountSignedOut;
+                _text.Text = model.SignInLost ? TrayText.AccountSignInLost : TrayText.AccountSignedOut;
                 _detail.Text = TrayText.AccountAdminNote;
                 _primary.Text = TrayText.AccountSignIn;
                 break;

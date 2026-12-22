@@ -10,6 +10,8 @@ namespace Nexus.Agent.Account;
 /// at the plan: Free and Pro are refreshed alike. Pauses are compared with the wall clock on every tick instead of one
 /// long delay, because the PC may sleep; a pause that starts in the future (the clock was set back) does not hold.
 /// It does not go through AccountRefreshLimiter, so the phone's account.refresh is never refused because of it.
+/// After a request with an unknown outcome (the loop's or the phone's) it repeats every ~5 minutes while the server
+/// still accepts the old refresh token, whatever the plan state is.
 /// </summary>
 internal sealed partial class AccountRefreshLoop : BackgroundService
 {
@@ -26,6 +28,8 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
     private DateTimeOffset _pausedAt;
     private TimeSpan _pause;
     private int _failures;
+    /// <summary>The current pause already leads to the repeat of a request whose outcome is unknown.</summary>
+    private bool _repeatPlanned;
 
     /// <param name="client">Read on every tick: the client is created after the host is built; null = accounts are off.</param>
     /// <param name="random">0 (inclusive) to 1 (exclusive); spreads the PCs over time, nothing secret depends on it.</param>
@@ -59,16 +63,33 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
     {
         try
         {
-            if (_client() is not { } client || IsPaused())
+            if (_client() is not { } client)
             {
                 return;
             }
-            if (!IsDue())
+            await client.SaveUnsavedAsync(cancellationToken).ConfigureAwait(false); // whatever the pause is
+            var repeat = client.RepeatExpected;
+            if (repeat && !_repeatPlanned)
+            {
+                Pause(NextRepeatPause()); // the answer was lost outside this loop (the phone's account.refresh)
+            }
+            _repeatPlanned = repeat;
+            if (IsPaused())
+            {
+                return;
+            }
+            if (!repeat && !IsDue())
             {
                 _failures = 0; // the token is fresh again (sign-in or the phone's account.refresh)
                 return;
             }
             var result = await client.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            if (client.RepeatExpected)
+            {
+                _repeatPlanned = true;
+                Pause(NextRepeatPause());
+                return;
+            }
             if (result.Outcome != RefreshOutcome.Offline)
             {
                 _failures = 0;
@@ -78,7 +99,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
                 RefreshOutcome.Updated or RefreshOutcome.Rejected => TimeSpan.FromHours(11 + _random()),
                 RefreshOutcome.RateLimited => TimeSpan.FromSeconds(Math.Max(result.RetryAfter, 300)) + TimeSpan.FromMinutes(10 * _random()),
                 RefreshOutcome.Offline => NextFailurePause(),
-                _ => TimeSpan.FromMinutes(60), // Revoked, NotSignedIn: nothing is sent until the next sign-in
+                _ => TimeSpan.FromMinutes(60), // Revoked, SignedOut, NotSignedIn: nothing is sent until the next sign-in
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -90,6 +111,7 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
 #pragma warning restore CA1031
         {
             LogRefreshFailed(_log, ex.GetType().Name);
+            _repeatPlanned = false; // the next tick shortens this pause if a repeat is due
             Pause(NextFailurePause());
         }
     }
@@ -117,8 +139,13 @@ internal sealed partial class AccountRefreshLoop : BackgroundService
     {
         var pause = FailurePauses[Math.Min(_failures, FailurePauses.Length - 1)];
         _failures = Math.Min(_failures + 1, FailurePauses.Length);
-        return pause * (0.8 + (0.4 * _random()));
+        return Spread(pause);
     }
+
+    /// <summary>5 minutes ±20 %: up to three repeats fit into the server's window (<see cref="AccountClient.RepeatWindow"/>).</summary>
+    private TimeSpan NextRepeatPause() => Spread(FailurePauses[0]);
+
+    private TimeSpan Spread(TimeSpan pause) => pause * (0.8 + (0.4 * _random()));
 
     // The exception type only: a message may carry a path or a URL.
     [LoggerMessage(Level = LogLevel.Warning, Message = "Scheduled account refresh failed ({Error})")]

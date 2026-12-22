@@ -36,6 +36,9 @@
   <data name="AccountSignedOut" xml:space="preserve">
     <value>Этот ПК не привязан к аккаунту Nexus PC.</value>
   </data>
+  <data name="AccountSignInLost" xml:space="preserve">
+    <value>Этот ПК вышел из аккаунта Nexus PC. Pro на нём скоро перестанет действовать. Чтобы сохранить Pro, войдите снова.</value>
+  </data>
   <data name="AccountSignIn" xml:space="preserve">
     <value>Войти</value>
   </data>
@@ -116,6 +119,9 @@
   </data>
   <data name="NoticeRetry" xml:space="preserve">
     <value>Вход не завершён. Откройте «Аккаунт» в меню Nexus PC и войдите снова.</value>
+  </data>
+  <data name="NoticeSignInLost" xml:space="preserve">
+    <value>Этот ПК вышел из аккаунта. Чтобы сохранить Pro, откройте «Аккаунт» в меню Nexus PC и войдите снова.</value>
   </data>
   <data name="TrayStatusReady" xml:space="preserve">
     <value>Nexus PC готов</value>

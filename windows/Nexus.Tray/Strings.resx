@@ -36,6 +36,9 @@
   <data name="AccountSignedOut" xml:space="preserve">
     <value>This PC is not linked to a Nexus PC account.</value>
   </data>
+  <data name="AccountSignInLost" xml:space="preserve">
+    <value>This PC was signed out of its Nexus PC account. Pro will stop working on this PC soon. To keep it, sign in again.</value>
+  </data>
   <data name="AccountSignIn" xml:space="preserve">
     <value>Sign in</value>
   </data>
@@ -116,6 +119,9 @@
   </data>
   <data name="NoticeRetry" xml:space="preserve">
     <value>Sign-in was not finished. Open "Account" in the Nexus PC menu and sign in again.</value>
+  </data>
+  <data name="NoticeSignInLost" xml:space="preserve">
+    <value>This PC was signed out of its account. To keep Pro, open "Account" in the Nexus PC menu and sign in again.</value>
   </data>
   <data name="TrayStatusReady" xml:space="preserve">
     <value>Nexus PC is ready</value>

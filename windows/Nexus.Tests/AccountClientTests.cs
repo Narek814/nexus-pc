@@ -63,6 +63,8 @@ internal sealed class FakeAccountServer : HttpMessageHandler
     public string? CurrentRefresh { get; private set; }
     /// <summary>Next pc-token answers are lost this many times (processed, then the connection drops).</summary>
     public int LoseTokenAnswers { get; set; }
+    /// <summary>pc-token requests never reach the server (the host name is not resolved): nothing is rotated.</summary>
+    public bool NoNetwork { get; set; }
     public string? TokenError { get; set; }
     /// <summary>HTTP status for <see cref="TokenError"/> (default: 429 for rate.limited, else 401).</summary>
     public HttpStatusCode? TokenStatus { get; set; }
@@ -156,6 +158,10 @@ internal sealed class FakeAccountServer : HttpMessageHandler
                 CurrentRefresh = B64u(RandomNumberGenerator.GetBytes(32));
                 return Answer(HttpStatusCode.OK, Grant(CurrentRefresh));
             default:
+                if (NoNetwork)
+                {
+                    throw new HttpRequestException(HttpRequestError.NameResolutionError, "no such host");
+                }
                 if (TokenError is { } error)
                 {
                     var refused = new JsonObject { ["error"] = error };
@@ -422,7 +428,6 @@ public sealed partial class AccountClientTests : IDisposable
     [InlineData("auth.required")]
     [InlineData("pc.not_found")]
     [InlineData("revoked")]
-    [InlineData("reuse.detected")]
     [InlineData("pc.key_required")]
     public async Task Refusal_erases_the_refresh_token_and_goes_free(string error)
     {
@@ -874,7 +879,7 @@ public sealed partial class AccountClientTests
     }
 
     /// <summary>Protect fails the given number of times, as Save does while the file or the disk is busy.</summary>
-    private sealed class BusyProtector : IRefreshProtector
+    internal sealed class BusyProtector : IRefreshProtector
     {
         private readonly XorProtector _inner = new();
         public int Failures { get; set; }
@@ -918,14 +923,296 @@ public sealed partial class AccountClientTests
         client.Dispose();
     }
 
-    [Fact]
-    public async Task Save_that_keeps_failing_is_thrown_after_the_pauses()
+    public static TheoryData<string> SaveErrors => ["io", "denied", "crypto"];
+
+    private static Func<Exception> SaveError(string kind) => kind switch
     {
-        var (client, _, protector) = SignedInWithBusyDisk();
+        "io" => () => new IOException("busy"),
+        "denied" => () => new UnauthorizedAccessException("busy"),
+        _ => () => new CryptographicException("busy"),
+    };
+
+    [Theory]
+    [MemberData(nameof(SaveErrors))]
+    public async Task Save_that_keeps_failing_keeps_the_new_token_in_memory(string kind)
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        var onDisk = _store.Load();
+        protector.Error = SaveError(kind);
         protector.Failures = 3;
-        await Assert.ThrowsAsync<IOException>(() => client.RefreshAsync(CancellationToken.None));
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
         Assert.Equal(0, protector.Failures);
-        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome); // the gate is free
+        Assert.Equal("pro", _tracker.Current.Plan);
+        Assert.Equal(onDisk, _store.Load());
+        Assert.True(client.SignedIn);
+        Assert.True((await client.LoginStatusAsync(CancellationToken.None)).Data!["linked"]!.GetValue<bool>());
+
+        var inMemory = fake.CurrentRefresh;
+        protector.Failures = 3; // still busy: the next exchange uses the token from memory
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(inMemory, fake.Requests[^1].Body["refreshToken"]!.GetValue<string>());
+        Assert.Equal(onDisk, _store.Load());
+
+        protector.Failures = 1;
+        var requests = fake.Requests.Count;
+        await client.SaveUnsavedAsync(CancellationToken.None);
+        Assert.Equal(onDisk, _store.Load());
+        await client.SaveUnsavedAsync(CancellationToken.None);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        Assert.Equal(requests, fake.Requests.Count);
+        AssertNoSecrets(fake);
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Dispose_makes_the_last_attempt_to_save()
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        protector.Failures = 3;
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.NotEqual(fake.CurrentRefresh, _store.Load());
+        client.Dispose();
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+    }
+
+    [Fact]
+    public async Task Unsaved_token_is_forgotten_on_unlink_and_on_a_new_sign_in()
+    {
+        var (client, fake, protector) = SignedInWithBusyDisk();
+        protector.Failures = 3;
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
+        Assert.False(client.SignedIn);
+        await client.SaveUnsavedAsync(CancellationToken.None);
+        Assert.Null(_store.Load());
+        Assert.Equal("free", _tracker.Current.Plan);
+
+        _store.Save(fake.SignedInAs(_key.Spki));
+        protector.Failures = 3;
+        await client.RefreshAsync(CancellationToken.None);
+        fake.PendingPolls = 0;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
+        await client.SaveUnsavedAsync(CancellationToken.None);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        client.Dispose();
+    }
+}
+
+/// <summary>PRO-SYNC-3B: a lost pc-token answer takes away neither Pro nor, if possible, the sign-in.</summary>
+public sealed partial class AccountClientTests
+{
+    /// <summary>Every Task.Delay ends at once and moves the clock by its length.</summary>
+    private sealed class DelayTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public List<int> Delays { get; } = [];
+        public Action<int>? OnDelay { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime > TimeSpan.Zero)
+            {
+                Now += dueTime;
+                Delays.Add((int)dueTime.TotalSeconds);
+                OnDelay?.Invoke(Delays.Count);
+            }
+            return System.CreateTimer(callback, state, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private async Task<(AccountClient Client, FakeAccountServer Fake, DelayTime Time)> SignedInWithRealPausesAsync()
+    {
+        var (first, fake) = await SignedInAsync();
+        first.Dispose();
+        fake = new FakeAccountServer(n => Issue(n));
+        _store.Save(fake.SignedInAs(_key.Spki));
+        var time = new DelayTime();
+        return (new AccountClient(Server, fake, _key, _pcId, "PC", _tracker, _store, time, _log), fake, time);
+    }
+
+    private static int TokenRequests(FakeAccountServer fake) => fake.Requests.Count(r => r.Function == "pc-token");
+
+    [Fact]
+    public async Task Unknown_outcome_is_repeated_after_1_4_10_and_20_seconds()
+    {
+        var (client, fake, time) = await SignedInWithRealPausesAsync();
+        var old = _store.Load()!;
+        fake.LoseTokenAnswers = 4;
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal([1, 4, 10, 20], time.Delays);
+        Assert.Equal(fake.Rotations[old], _store.Load());
+        Assert.Single(fake.Rotations);
+        Assert.False(client.RepeatExpected);
+
+        fake.TokenError = "internal";
+        fake.TokenStatus = HttpStatusCode.InternalServerError;
+        time.Delays.Clear();
+        time.OnDelay = n => fake.TokenError = n == 4 ? null : "internal";
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal([1, 4, 10, 20], time.Delays);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task No_request_starts_later_than_40_seconds_after_the_first()
+    {
+        var (client, fake, time) = await SignedInWithRealPausesAsync();
+        fake.LoseTokenAnswers = int.MaxValue;
+        fake.BeforeTokenAnswer = () =>
+        {
+            time.Now += TimeSpan.FromSeconds(15); // the request timeout
+            return Task.CompletedTask;
+        };
+        var start = time.Now;
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal([1, 4], time.Delays); // requests at 0, 16 and 35 s; the next one would start at 60 s
+        Assert.InRange((time.Now - start).TotalSeconds, 0, 55);
+        Assert.True(client.RepeatExpected);
+        client.Dispose();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Request_that_surely_did_nothing_has_two_pauses_and_no_repeat(bool noNetwork)
+    {
+        var (client, fake, time) = await SignedInWithRealPausesAsync();
+        fake.NoNetwork = noNetwork;
+        fake.TokenError = "request.stale";
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal([1, 4], time.Delays);
+        Assert.False(client.RepeatExpected);
+        client.Dispose();
+    }
+
+    [Theory]
+    [InlineData("nonce.replay", 401)]
+    [InlineData("internal", 500)]
+    public async Task Answers_after_which_the_outcome_is_unknown(string error, int status)
+    {
+        var (client, fake, time) = await SignedInWithRealPausesAsync();
+        fake.TokenError = error;
+        fake.TokenStatus = (HttpStatusCode)status;
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.True(client.RepeatExpected);
+        time.Now += TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(36);
+        Assert.True(client.RepeatExpected);
+        time.Now += TimeSpan.FromSeconds(1); // 15 minutes since the first request, not since the last one
+        Assert.False(client.RepeatExpected);
+        time.Now -= TimeSpan.FromHours(1); // the clock is set back before that request
+        Assert.False(client.RepeatExpected);
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Rate_limit_within_an_unknown_exchange_is_offline_and_not_repeated()
+    {
+        var (client, fake, time) = await SignedInWithRealPausesAsync();
+        fake.LoseTokenAnswers = 1;
+        time.OnDelay = _ => fake.TokenError = "rate.limited";
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(2, TokenRequests(fake));
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome); // the repeat is still due
+        time.Now += TimeSpan.FromMinutes(15);
+        Assert.Equal(new RefreshResult(RefreshOutcome.RateLimited, 3600), await client.RefreshAsync(CancellationToken.None));
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task Reuse_detected_erases_the_sign_in_but_the_plan_runs_its_term()
+    {
+        var (client, fake) = await SignedInAsync();
+        fake.TokenError = "reuse.detected";
+        Assert.Equal(RefreshOutcome.SignedOut, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.False(File.Exists(_store.FilePath));
+        Assert.Contains("account.token False reuse.detected", _audit);
+        var status = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.Equal("none", status["state"]!.GetValue<string>());
+        Assert.False(status["linked"]!.GetValue<bool>());
+        Assert.Equal("pro", status["plan"]!.GetValue<string>());
+
+        _clock.Pass(25 * 3600);
+        Assert.Equal((EntitlementState.Grace, "pro"), (_tracker.Current.State, _tracker.Current.Plan));
+        _clock.Pass(7 * 86_400);
+        Assert.Equal((EntitlementState.Expired, "free"), (_tracker.Current.State, _tracker.Current.Plan));
+        Assert.Equal(RefreshOutcome.NotSignedIn, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(1, TokenRequests(fake));
+        AssertNoSecrets(fake);
+        client.Dispose();
+    }
+
+    [Theory]
+    [InlineData("active", "pro")]
+    [InlineData("revoked", "free")]
+    public async Task New_sign_in_after_reuse_detected_takes_the_plan_of_the_server(string state, string plan)
+    {
+        var (client, fake) = await SignedInAsync();
+        fake.TokenError = "reuse.detected";
+        await client.RefreshAsync(CancellationToken.None);
+        fake.EntitlementState = state;
+        fake.PendingPolls = 0;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
+        Assert.Equal(plan, _tracker.Current.Plan);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        client.Dispose();
+    }
+
+    [Theory]
+    [InlineData("revoked", "free")]
+    [InlineData("reuse.detected", "pro")]
+    public async Task File_that_cannot_be_deleted_still_means_signed_out(string error, string plan)
+    {
+        var (client, fake) = await SignedInAsync();
+        // File.Delete of a directory throws UnauthorizedAccessException on every OS, so Delete never gets to account.dat.
+        var blocker = Directory.CreateDirectory(_store.FilePath + ".tmp");
+        fake.TokenError = error;
+        await client.RefreshAsync(CancellationToken.None);
+        fake.TokenError = null;
+        Assert.True(File.Exists(_store.FilePath));
+        Assert.Contains(_log.Lines, l => l.Contains("Could not delete the account file (UnauthorizedAccessException)", StringComparison.Ordinal));
+        Assert.Equal(plan, _tracker.Current.Plan);
+        Assert.False(client.SignedIn);
+        var status = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.False(status["linked"]!.GetValue<bool>());
+        Assert.Equal("none", status["state"]!.GetValue<string>());
+        Assert.Equal(RefreshOutcome.NotSignedIn, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(1, TokenRequests(fake));
+
+        blocker.Delete();
+        Assert.Equal(RefreshOutcome.NotSignedIn, (await client.RefreshAsync(CancellationToken.None)).Outcome); // deletes it now
+        Assert.False(File.Exists(_store.FilePath));
+
+        fake.PendingPolls = 0;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
+        Assert.True(client.SignedIn);
+        client.Dispose();
+    }
+
+    [Fact]
+    public async Task New_sign_in_ends_the_undeleted_state_and_keeps_its_own_file()
+    {
+        var (client, fake) = await SignedInAsync();
+        var blocker = Directory.CreateDirectory(_store.FilePath + ".tmp");
+        fake.TokenError = "revoked";
+        await client.RefreshAsync(CancellationToken.None);
+        fake.TokenError = null;
+        fake.PendingPolls = 0;
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        blocker.Delete();
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
         client.Dispose();
     }
 }

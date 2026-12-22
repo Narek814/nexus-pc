@@ -19,6 +19,7 @@ public sealed class AccountRefreshLoopTests : IDisposable
     private readonly EntitlementTracker _tracker;
     private readonly CapturingLogger _log = new();
     private readonly List<string> _audit = [];
+    private readonly AccountClientTests.BusyProtector _protector = new();
     private readonly RefreshTokenStore _store;
     private readonly FakeAccountServer _fake;
     private readonly AccountClient _client;
@@ -35,7 +36,7 @@ public sealed class AccountRefreshLoopTests : IDisposable
         var key = new AccountClientTests.TestKey(_ecdsa);
         _pcId = Nexus.Core.Security.PcIdDerivation.FromSpki(key.Spki);
         _tracker = new EntitlementTracker(new EntitlementVerifier(EntitlementVerifierTests.TestTrust(_doc)), _pcId, new MemoryEntitlementStore(), _clock);
-        _store = new RefreshTokenStore(_dir, new XorProtector());
+        _store = new RefreshTokenStore(_dir, _protector);
         _fake = new FakeAccountServer(Issue) { PendingPolls = 0 };
         // No retries inside one refresh: every pc-token request is one attempt of the loop.
         _client = new AccountClient(AccountServerConfig.ForTests(new Uri("https://accounts.test/"), FakeAccountServer.AnonKey), _fake, key, _pcId, "PC",
@@ -192,18 +193,18 @@ public sealed class AccountRefreshLoopTests : IDisposable
         await SignInAsync();
         var loop = NewLoop();
         _random = random;
-        _fake.LoseTokenAnswers = int.MaxValue;
+        _fake.NoNetwork = true;
         var asked = await Move(loop, 15 * Hour);
         Assert.Equal(11 * Hour, asked[0]);
         AssertBackoff(asked);
         Assert.Equal("pro", _tracker.Current.Plan);
 
-        _fake.LoseTokenAnswers = 0;
+        _fake.NoNetwork = false;
         var restored = Assert.Single(await Move(loop, 2 * Hour));
         Assert.Equal(EntitlementState.Active, _tracker.Current.State);
         Assert.Equal(_fake.CurrentRefresh, _store.Load());
 
-        _fake.LoseTokenAnswers = int.MaxValue; // the count starts over
+        _fake.NoNetwork = true; // the count starts over
         asked = await Move(loop, 15 * Hour);
         Assert.InRange(asked[0] - restored, 11 * Hour, 12 * Hour);
         AssertBackoff(asked);
@@ -225,11 +226,11 @@ public sealed class AccountRefreshLoopTests : IDisposable
     {
         await SignInAsync();
         var loop = NewLoop();
-        _fake.LoseTokenAnswers = int.MaxValue;
+        _fake.NoNetwork = true;
         Assert.True((await Move(loop, 14 * Hour)).Count >= 4);
-        _fake.LoseTokenAnswers = 0;
+        _fake.NoNetwork = false;
         Assert.Equal(RefreshOutcome.Updated, (await _client.RefreshAsync(CancellationToken.None)).Outcome);
-        _fake.LoseTokenAnswers = int.MaxValue;
+        _fake.NoNetwork = true;
         var asked = await Move(loop, (11 * Hour) + 10);
         Assert.Equal([14 * Hour + (11 * Hour), 14 * Hour + (11 * Hour) + 5], asked);
     }
@@ -260,8 +261,11 @@ public sealed class AccountRefreshLoopTests : IDisposable
         _fake.TokenError = "reuse.detected";
         Assert.Equal([11 * Hour], await Move(loop, 11 * Hour));
         Assert.Null(_store.Load());
-        Assert.Equal("free", _tracker.Current.Plan);
+        Assert.Equal((EntitlementState.Active, "pro"), (_tracker.Current.State, _tracker.Current.Plan)); // the plan runs its term
         Assert.Empty(await Move(loop, 3 * 24 * Hour));
+        Assert.Equal((EntitlementState.Grace, "pro"), (_tracker.Current.State, _tracker.Current.Plan));
+        Assert.Empty(await Move(loop, 5 * 24 * Hour));
+        Assert.Equal((EntitlementState.Expired, "free"), (_tracker.Current.State, _tracker.Current.Plan));
 
         _fake.TokenError = null;
         await SignInAsync();
@@ -392,6 +396,139 @@ public sealed class AccountRefreshLoopTests : IDisposable
         Assert.Empty(await Move(loop, 5 * Hour));
         Assert.Equal(RefreshOutcome.Updated, (await _client.RefreshAsync(CancellationToken.None)).Outcome); // what account.refresh calls
         Assert.Equal([16 * Hour], await Move(loop, 12 * Hour));
+    }
+
+    // ---- PRO-SYNC-3B: an answer was lost ----
+
+    [Fact]
+    public async Task Lost_answer_is_repeated_every_5_minutes_within_the_window_then_as_usual()
+    {
+        await SignInAsync();
+        var loop = NewLoop();
+        _fake.LoseTokenAnswers = int.MaxValue;
+        const int T = 11 * Hour;
+        Assert.Equal([T, T + 5, T + 10, T + 15, T + 20, T + 35, T + 95, T + 155], await Move(loop, T + 160));
+        Assert.Equal("pro", _tracker.Current.Plan);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    [InlineData(0.999)]
+    public async Task Answer_lost_for_the_phone_is_repeated_in_4_to_7_minutes_with_a_fresh_plan(double random)
+    {
+        _random = random;
+        await SignInAsync();
+        var loop = NewLoop();
+        Assert.Equal([11 * Hour], await Move(loop, 13 * Hour)); // the loop is in its 11-12 h pause
+        _fake.LoseTokenAnswers = 1;
+        Assert.Equal(RefreshOutcome.Offline, (await _client.RefreshAsync(CancellationToken.None)).Outcome);
+        var repeat = Assert.Single(await Move(loop, Hour));
+        Assert.InRange(repeat - (13 * Hour), 4, 7);
+        Assert.Equal(_fake.CurrentRefresh, _store.Load());
+        Assert.InRange(Assert.Single(await Move(loop, (12 * Hour) - 50)) - repeat, 11 * Hour, 12 * Hour);
+        AccountClientTests.AssertNoSecrets(_fake, _log, _audit);
+    }
+
+    [Fact]
+    public async Task Rate_limit_does_not_postpone_a_repeat_beyond_the_window()
+    {
+        _random = 0.5;
+        await SignInAsync();
+        var loop = NewLoop();
+        const int T = 11 * Hour;
+        _fake.LoseTokenAnswers = 1;
+        Assert.Equal([T], await Move(loop, T));
+        _fake.TokenError = "rate.limited";
+        _fake.TokenRetryAfter = 3600;
+        // Repeats at +5 and +10; the request at +15 is after the window, so the server's hour (+ 5 min spread) holds.
+        Assert.Equal([T + 5, T + 10, T + 15, T + 15 + 65], await Move(loop, 90));
+    }
+
+    [Theory]
+    [InlineData("bad.request")]
+    [InlineData("rate.limited")]
+    public async Task Refusal_that_says_nothing_about_the_token_does_not_cancel_the_repeat(string error)
+    {
+        await SignInAsync();
+        var loop = NewLoop();
+        _fake.LoseTokenAnswers = 1;
+        await Move(loop, 11 * Hour);
+        _fake.TokenError = error;
+        Assert.Single(await Move(loop, 5));
+        _fake.TokenError = null;
+        Assert.Equal([(11 * Hour) + 10], await Move(loop, Hour));
+        Assert.Equal(_fake.CurrentRefresh, _store.Load());
+    }
+
+    [Fact]
+    public async Task Old_server_answers_the_repeat_with_reuse_detected_and_pro_stays()
+    {
+        await SignInAsync();
+        var loop = NewLoop();
+        _fake.LoseTokenAnswers = 1;
+        await Move(loop, 11 * Hour);
+        _fake.TokenError = "reuse.detected"; // its window is 60 s
+        Assert.Equal([(11 * Hour) + 5], await Move(loop, 24 * Hour));
+        Assert.Null(_store.Load());
+        Assert.Equal("pro", _tracker.Current.Plan);
+    }
+
+    [Fact]
+    public async Task Clock_set_back_with_a_repeat_due_neither_stops_the_loop_nor_floods_the_server()
+    {
+        await SignInAsync();
+        var loop = NewLoop();
+        _fake.LoseTokenAnswers = int.MaxValue;
+        await Move(loop, 11 * Hour);
+        SetClock(TimeSpan.FromMinutes(-10));
+        var asked = await Move(loop, 2 * Hour);
+        Assert.InRange(asked.Count, 2, 8);
+        Assert.All(Gaps(asked[0], asked).Skip(1), g => Assert.True(g >= 4, string.Join(' ', asked)));
+        _fake.LoseTokenAnswers = 0;
+        Assert.Single(await Move(loop, 73));
+        Assert.Equal(_fake.CurrentRefresh, _store.Load());
+    }
+
+    [Fact]
+    public async Task Refresh_token_that_could_not_be_written_is_written_by_the_next_tick_without_a_request()
+    {
+        await SignInAsync();
+        var loop = NewLoop();
+        _protector.Failures = 2; // the exchange (no pauses in this client) and the first tick after it
+        Assert.Equal([11 * Hour], await Move(loop, 11 * Hour));
+        Assert.Equal("pro", _tracker.Current.Plan);
+        Assert.NotEqual(_fake.CurrentRefresh, _store.Load());
+        Assert.Empty(await Move(loop, 1));
+        Assert.NotEqual(_fake.CurrentRefresh, _store.Load());
+        Assert.Empty(await Move(loop, 1));
+        Assert.Equal(_fake.CurrentRefresh, _store.Load());
+    }
+
+    [Fact]
+    public async Task Phone_gets_ok_and_pro_after_reuse_detected()
+    {
+        var pcId = Guid.Empty;
+        var fake = new FakeAccountServer(n => EntitlementVerifierTests.Sign(_doc,
+            EntitlementVerifierTests.Payload(pcId, _clock.Wall, _clock.Wall + 86_400, _clock.Wall + 86_400 + 604_800)));
+        await using var host = await StartAgentAsync(fake, time: null);
+        try
+        {
+            pcId = host.PcId;
+            var (client, _, key) = await host.PairedClientAsync();
+            await using var _ = client;
+            using var __ = key;
+            Assert.Equal(RefreshOutcome.Updated, (await host.Services.Account!.RefreshAsync(CancellationToken.None)).Outcome);
+            fake.TokenError = "reuse.detected";
+            var refreshed = await client.RequestAsync("account.refresh");
+            Assert.True(refreshed.IsOk(), refreshed.ToJsonString());
+            Assert.Equal("pro", refreshed["payload"]!["plan"]!.GetValue<string>());
+            Assert.False(host.Services.Account.SignedIn);
+        }
+        finally
+        {
+            AgentTestHost.DeleteDirectory(host.DataDirectory);
+        }
     }
 
     // ---- through the real agent ----

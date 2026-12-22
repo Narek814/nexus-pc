@@ -352,6 +352,53 @@ public sealed class AccountLoginModelTests : IDisposable
         Assert.Equal(LoginNotice.None, NewModel().OnStatusReply(Status("none", false), atStartup: true));
     }
 
+    // ---- PRO-SYNC-3B: the sign-in was lost while Pro still runs ----
+
+    [Fact]
+    public void LostSignInWithProIsShownAndNoticedOnlyAtStartup()
+    {
+        var model = NewModel();
+        Assert.False(model.SignInLost);
+        Assert.Equal(LoginNotice.SignInLost, model.OnStatusReply(Status("none", false, "pro"), atStartup: true));
+        Assert.True(model.SignInLost);
+        Assert.Equal(LoginNotice.None, model.OnStatusReply(Status("none", false, "pro")));
+        Assert.True(model.SignInLost);
+        model.OnStatusReply(Status("none", false)); // Pro ended
+        Assert.False(model.SignInLost);
+    }
+
+    [Theory]
+    [InlineData(false, "free")]
+    [InlineData(true, "pro")]
+    public void SignedOutWithFreeOrSignedInWithProIsNotALostSignIn(bool linked, string plan)
+    {
+        var model = NewModel();
+        Assert.Equal(LoginNotice.None, model.OnStatusReply(Status("none", linked, plan), atStartup: true));
+        Assert.False(model.SignInLost);
+    }
+
+    [Fact]
+    public void UnlinkIsNotALostSignIn()
+    {
+        var model = NewModel();
+        model.OnStatusReply(Status("ok", true, "pro"));
+        Assert.True(model.OnElevatedExit(SessionOps.Unlink, ElevatedAccountCommand.ExitOk));
+        Assert.Equal(AccountPhase.SignedOut, model.Phase);
+        Assert.False(model.SignInLost); // before login.status answers
+        Assert.Equal(LoginNotice.None, model.OnStatusReply(Status("none", false)));
+        Assert.False(model.SignInLost);
+    }
+
+    [Fact]
+    public void UnfinishedSignInGoesBeforeTheLostSignInNotice()
+    {
+        var pending = Pending();
+        pending.Result!["plan"] = "pro";
+        Assert.Equal(LoginNotice.Resuming, NewModel().OnStatusReply(pending, atStartup: true)); // writes the marker
+        Assert.Equal(LoginNotice.RetryNeeded, NewModel().OnStatusReply(Status("none", false, "pro"), atStartup: true));
+        Assert.Equal(LoginNotice.SignInLost, NewModel().OnStatusReply(Status("none", false, "pro"), atStartup: true));
+    }
+
     // ---- W-REBIND-WARN ----
 
     private RpcResult PendingRebind(bool rebind)

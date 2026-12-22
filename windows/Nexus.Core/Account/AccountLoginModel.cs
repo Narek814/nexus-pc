@@ -52,6 +52,8 @@ public enum LoginNotice
     SignedIn,
     /// <summary>"Sign-in did not finish, please try again".</summary>
     RetryNeeded,
+    /// <summary>The PC lost its sign-in while Pro still runs: sign in again to keep it (tray start only).</summary>
+    SignInLost,
 }
 
 /// <summary>
@@ -83,6 +85,9 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
     public string? Plan { get; private set; }
 
     public string? EntitlementState { get; private set; }
+
+    /// <summary>Signed out, yet Pro still runs: the service lost the sign-in (an unlink ends Pro at once).</summary>
+    public bool SignInLost => Phase == AccountPhase.SignedOut && Plan == "pro";
 
     public bool ShouldPoll => Phase == AccountPhase.Pending;
 
@@ -153,10 +158,17 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
     /// A login.status answer. <paramref name="atStartup"/>: the tray just started (or reconnected) and checks for an
     /// attempt left from before; only then "pending" gives the <see cref="LoginNotice.Resuming"/> notice. "ok",
     /// "expired", "failed" and "none" give a notice only while the marker of this or the previous tray run is alive.
+    /// At startup, with nothing else to say, a lost sign-in gives <see cref="LoginNotice.SignInLost"/>.
     /// </summary>
     public LoginNotice OnStatusReply(RpcResult reply, bool atStartup = false)
     {
         ArgumentNullException.ThrowIfNull(reply);
+        var notice = ApplyStatus(reply, atStartup);
+        return notice == LoginNotice.None && atStartup && reply.Ok && SignInLost ? LoginNotice.SignInLost : notice;
+    }
+
+    private LoginNotice ApplyStatus(RpcResult reply, bool atStartup)
+    {
         if (!reply.Ok && Phase == AccountPhase.Pending && ExpiresAt is { } at && _time.GetUtcNow() >= at)
         {
             Tick(); // the code ran out while the service could not be asked: stop polling, erase the marker
@@ -256,6 +268,7 @@ public sealed class AccountLoginModel(ILoginMarker marker, TimeProvider? time = 
             ClearCode();
             marker.Clear();
             Linked = false;
+            Plan = null; // the service answers "free" next; until then this is not a lost sign-in
             Phase = AccountPhase.SignedOut;
         }
         else

@@ -65,6 +65,7 @@ internal static partial class TrayText
     public static string AccountHeading => Get(nameof(AccountHeading));
     public static string AccountChecking => Get(nameof(AccountChecking));
     public static string AccountSignedOut => Get(nameof(AccountSignedOut));
+    public static string AccountSignInLost => Get(nameof(AccountSignInLost));
     public static string AccountSignIn => Get(nameof(AccountSignIn));
     public static string AccountStarting => Get(nameof(AccountStarting));
     public static string AccountCodeHint => Get(nameof(AccountCodeHint));
@@ -82,6 +83,7 @@ internal static partial class TrayText
     public static string NoticeResuming => Get(nameof(NoticeResuming));
     public static string NoticeSignedIn => Get(nameof(NoticeSignedIn));
     public static string NoticeRetry => Get(nameof(NoticeRetry));
+    public static string NoticeSignInLost => Get(nameof(NoticeSignInLost));
 
     public static string Problem(Nexus.Core.Account.AccountProblem problem) => problem switch
     {
@@ -102,6 +104,7 @@ internal static partial class TrayText
         Nexus.Core.Account.LoginNotice.Resuming => NoticeResuming,
         Nexus.Core.Account.LoginNotice.SignedIn => NoticeSignedIn,
         Nexus.Core.Account.LoginNotice.RetryNeeded => NoticeRetry,
+        Nexus.Core.Account.LoginNotice.SignInLost => NoticeSignInLost,
         _ => string.Empty,
     };
 

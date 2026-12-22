@@ -23,6 +23,11 @@ internal enum RefreshOutcome
     /// <summary>Refused for good: the local refresh token was erased and the plan is Free.</summary>
     Revoked,
     /// <summary>
+    /// reuse.detected: the refresh token was erased, but the token of rights already issued stays until it ends. A lost
+    /// answer leads here too, and that must not take away a paid plan at once.
+    /// </summary>
+    SignedOut,
+    /// <summary>
     /// The server did not accept this request (bad.request, or an unknown 4xx code mapped to it): nothing is erased,
     /// the token and the plan stay, no retry in the same attempt; the next scheduled refresh tries again.
     /// </summary>
@@ -49,8 +54,16 @@ internal sealed partial class AccountClient : IDisposable
 {
     public const string Disabled = "disabled";
     /// <summary>A rotation whose answer was lost may be repeated with the same old token within this window (server rule).</summary>
-    public static readonly TimeSpan IdempotentWindow = TimeSpan.FromSeconds(60);
-    public static readonly TimeSpan[] DefaultRetryPauses = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4)];
+    public static readonly TimeSpan RepeatWindow = TimeSpan.FromMinutes(15);
+    /// <summary>
+    /// No new request later than this after the first one of an exchange. With the 15 s request timeout an exchange ends
+    /// within ~55 s, before the iPhone gives up on account.refresh (60 s).
+    /// </summary>
+    public static readonly TimeSpan ExchangeLimit = TimeSpan.FromSeconds(40);
+    /// <summary>All of them after an unknown outcome, otherwise only the first <see cref="ShortPauses"/>.</summary>
+    public static readonly TimeSpan[] DefaultRetryPauses =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20)];
+    private const int ShortPauses = 2;
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
     private const int MaxResponseBytes = 64 * 1024;
 
@@ -70,6 +83,14 @@ internal sealed partial class AccountClient : IDisposable
     private LoginAttempt? _login;
     private string? _loginResult; // "ok", "expired" or an error code of the last finished attempt
 
+    // Changed only while the gate is held; the refresh loop also looks at them without it.
+    /// <summary>The current refresh token while it could not be written to disk; the one in the file is outdated.</summary>
+    private volatile string? _unsaved;
+    /// <summary>The refresh token was erased, but its file could not be deleted: the PC counts as signed out.</summary>
+    private volatile bool _undeleted;
+    /// <summary>UTC ticks of the first pc-token request with an unknown outcome since the last known one; 0 = none.</summary>
+    private long _unknownSince;
+
     public AccountClient(AccountServerConfig config, HttpMessageHandler handler, IDeviceKey key, Guid pcId, string pcName,
         EntitlementTracker entitlements, RefreshTokenStore store, TimeProvider time, ILogger log,
         IReadOnlyList<TimeSpan>? retryPauses = null, Action<string, bool, string?>? audit = null)
@@ -87,7 +108,21 @@ internal sealed partial class AccountClient : IDisposable
         _audit = audit;
     }
 
-    public bool SignedIn => _store.Load() is not null;
+    public bool SignedIn => !_undeleted && (_unsaved is not null || _store.Load() is not null);
+
+    /// <summary>
+    /// The server may have replaced the refresh token without the PC learning it, and still accepts a repeat with the
+    /// old one. A start in the future (the clock was set back) does not count.
+    /// </summary>
+    public bool RepeatExpected
+    {
+        get
+        {
+            var since = Interlocked.Read(ref _unknownSince);
+            var passed = _time.GetUtcNow().UtcTicks - since;
+            return since != 0 && passed >= 0 && passed < RepeatWindow.Ticks;
+        }
+    }
 
     // ---- login.start / login.status ----
 
@@ -152,7 +187,7 @@ internal sealed partial class AccountClient : IDisposable
                 // "ok" is derived from the token on disk, not only from the last attempt: after a Wipe (revoked,
                 // pc.key_required, unlink) or an unreadable store the PC is not linked, so it must never read "ok"
                 // next to linked:false. Wipe() also clears _loginResult; this check covers any other path.
-                null or "ok" => _store.Load() is not null ? "ok" : "none",
+                null or "ok" => StoredRefresh() is not null ? "ok" : "none",
                 "expired" => _loginResult,
                 _ => "failed",
             };
@@ -196,6 +231,7 @@ internal sealed partial class AccountClient : IDisposable
                     return;
                 }
                 _store.Save(refresh);
+                ForgetOldRefresh(); // whatever was left of the previous sign-in
                 TakeEntitlement(token, Str(reply.Body!, "entitlementState"));
                 Finish("ok");
                 return;
@@ -239,7 +275,7 @@ internal sealed partial class AccountClient : IDisposable
         {
             _login = null;
             _loginResult = null;
-            if (_store.Load() is not null)
+            if (StoredRefresh() is not null)
             {
                 Wipe();
             }
@@ -257,11 +293,11 @@ internal sealed partial class AccountClient : IDisposable
     /// <summary>
     /// pc-token: rotates the refresh token and takes the new token of rights. The new refresh token is saved
     /// (atomically) before anything else. A lost answer is repeated with the same old token and a new nonce, ts and
-    /// signature, only within <see cref="IdempotentWindow"/> of the first try; the server answers the same new token.
+    /// signature, at most <see cref="ExchangeLimit"/> after the first try; the server answers the same new token.
     /// <para>
     /// Cancelling stops the caller's wait, never a started exchange: by then the server may have replaced the refresh
-    /// token already. It accepts the old one for 60 s more; after that an old token left on disk means reuse.detected,
-    /// and the PC is signed out of the account.
+    /// token already. It accepts the old one for <see cref="RepeatWindow"/> more (<see cref="RepeatExpected"/>: the
+    /// loop repeats in time); after that an old token left on disk means reuse.detected, and the PC is signed out.
     /// </para>
     /// </summary>
     public async Task<RefreshResult> RefreshAsync(CancellationToken cancellationToken)
@@ -303,13 +339,15 @@ internal sealed partial class AccountClient : IDisposable
     {
         try
         {
-            if (_store.Load() is not { } old)
+            if (StoredRefresh() is not { } old)
             {
                 return new RefreshResult(RefreshOutcome.NotSignedIn);
             }
             var first = _time.GetUtcNow();
+            var unknown = false; // a request of this exchange may have rotated the token without the PC learning it
             for (var attempt = 0; ; attempt++)
             {
+                var sent = _time.GetUtcNow();
                 var reply = await PostSignedAsync("pc-token", (nonce, ts) => new JsonObject
                 {
                     ["pcId"] = PcLoginStrings.Id(_pcId), ["refreshToken"] = old, ["nonce"] = nonce, ["ts"] = ts,
@@ -320,19 +358,30 @@ internal sealed partial class AccountClient : IDisposable
                     case null:
                         if (Str(reply.Body!, "refreshToken") is not { Length: > 0 and <= 256 } fresh || Str(reply.Body!, "entitlement") is not { } token)
                         {
+                            unknown = true;
                             break; // malformed answer: as if lost, repeat with the old token
                         }
+                        Interlocked.Exchange(ref _unknownSince, 0);
                         await SaveRefreshAsync(fresh).ConfigureAwait(false);
                         TakeEntitlement(token, Str(reply.Body!, "entitlementState"));
                         Record("account.token", true, null);
                         return new RefreshResult(RefreshOutcome.Updated);
                     case "rate.limited":
                         Record("account.token", false, "rate.limited");
-                        return new RefreshResult(RefreshOutcome.RateLimited, Math.Clamp(reply.RetryAfter ?? 60, 1, 86_400));
+                        // With a repeat due, waiting as long as asked would miss the server's window: "no answer" instead.
+                        return unknown || RepeatExpected
+                            ? new RefreshResult(RefreshOutcome.Offline)
+                            : new RefreshResult(RefreshOutcome.RateLimited, Math.Clamp(reply.RetryAfter ?? 60, 1, 86_400));
                     case Transient or "request.stale" or "nonce.replay":
+                        unknown |= reply.MayHaveArrived || reply.Error == "nonce.replay";
                         break;
-                    case "auth.required" or "pc.not_found" or "revoked" or "reuse.detected" or "pc.key_required":
-                        // Only these say the token is no longer valid: erase and wait for a new sign-in.
+                    case "reuse.detected":
+                        // Also what a lost answer ends with: signed out, but the plan already issued runs its term.
+                        Wipe(keepPlan: true);
+                        Record("account.token", false, reply.Error);
+                        return new RefreshResult(RefreshOutcome.SignedOut);
+                    case "auth.required" or "pc.not_found" or "revoked" or "pc.key_required":
+                        // Like the one above, these say the token is no longer valid: erase and wait for a new sign-in.
                         Wipe();
                         Record("account.token", false, reply.Error);
                         return new RefreshResult(RefreshOutcome.Revoked);
@@ -342,7 +391,11 @@ internal sealed partial class AccountClient : IDisposable
                         Record("account.token", false, reply.Error);
                         return new RefreshResult(RefreshOutcome.Rejected);
                 }
-                if (attempt >= _retryPauses.Count || _time.GetUtcNow() + _retryPauses[attempt] - first >= IdempotentWindow)
+                if (unknown)
+                {
+                    MarkUnknown(sent);
+                }
+                if (attempt >= (unknown ? _retryPauses.Count : ShortPauseCount) || _time.GetUtcNow() + _retryPauses[attempt] - first > ExchangeLimit)
                 {
                     Record("account.token", false, reply.Error);
                     return new RefreshResult(RefreshOutcome.Offline);
@@ -356,22 +409,92 @@ internal sealed partial class AccountClient : IDisposable
         }
     }
 
-    /// <summary>The server has already replaced the token on disk: a busy file or a short disk error is retried, then thrown.</summary>
+    private int ShortPauseCount => Math.Min(ShortPauses, _retryPauses.Count);
+
+    /// <summary>Keeps the time of the first such request: the server's window may run since then.</summary>
+    private void MarkUnknown(DateTimeOffset sent)
+    {
+        var since = Interlocked.Read(ref _unknownSince);
+        if (since == 0 || since > sent.UtcTicks) // "later than now": the clock was set back
+        {
+            Interlocked.Exchange(ref _unknownSince, sent.UtcTicks);
+        }
+    }
+
+    /// <summary>
+    /// The server has already replaced the token on disk: a busy file or a short disk error is retried. If it lasts, the
+    /// new token stays in memory (<see cref="SaveUnsavedAsync"/> tries again), so neither it nor the plan is lost.
+    /// </summary>
     private async Task SaveRefreshAsync(string fresh)
     {
         for (var attempt = 0; ; attempt++)
         {
-            try
+            if (TrySave(fresh, out var error))
             {
-                _store.Save(fresh);
+                _unsaved = null;
                 return;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < _retryPauses.Count)
+            LogSaveRetried(_log, error);
+            if (attempt >= ShortPauseCount)
             {
-                LogSaveRetried(_log, ex.GetType().Name);
+                _unsaved = fresh;
+                return;
             }
             await Task.Delay(_retryPauses[attempt], _time, CancellationToken.None).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Writes a refresh token kept in memory, if there is one. No request; the loop calls it every minute.</summary>
+    public async Task SaveUnsavedAsync(CancellationToken cancellationToken)
+    {
+        if (_unsaved is null)
+        {
+            return;
+        }
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            SaveUnsaved();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The gate is held. A failure is not logged again: SaveRefreshAsync did it.</summary>
+    private void SaveUnsaved()
+    {
+        if (_unsaved is { } token && TrySave(token, out _))
+        {
+            _unsaved = null;
+        }
+    }
+
+    private bool TrySave(string token, out string error)
+    {
+        try
+        {
+            _store.Save(token);
+            error = "";
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            error = ex.GetType().Name;
+            return false;
+        }
+    }
+
+    /// <summary>The refresh token to use, or null when signed out. The gate is held.</summary>
+    private string? StoredRefresh()
+    {
+        if (_undeleted)
+        {
+            DeleteFile();
+            return null;
+        }
+        return _unsaved ?? _store.Load();
     }
 
     // ---- common ----
@@ -389,24 +512,52 @@ internal sealed partial class AccountClient : IDisposable
         }
     }
 
-    /// <summary>revoked / pc.key_required / unlink: no refresh token on disk, plan Free at once.</summary>
-    private void Wipe()
+    /// <summary>
+    /// revoked / pc.key_required / unlink: no refresh token, plan Free at once, even if the file cannot be deleted.
+    /// <paramref name="keepPlan"/> (reuse.detected): the token of rights already issued stays until it ends.
+    /// </summary>
+    private void Wipe(bool keepPlan = false)
     {
+        ForgetOldRefresh();
+        _loginResult = null; // an earlier "ok" no longer holds (PollAsync sets its own result after Wipe)
+        DeleteFile();
+        if (!keepPlan)
+        {
+            _entitlements.MarkRevoked();
+        }
+    }
+
+    /// <summary>The previous refresh token no longer matters: it was erased or replaced by a new sign-in.</summary>
+    private void ForgetOldRefresh()
+    {
+        _unsaved = null;
+        _undeleted = false;
+        Interlocked.Exchange(ref _unknownSince, 0);
+    }
+
+    /// <summary>Until the file is really gone the PC counts as signed out, and the next access tries again.</summary>
+    private void DeleteFile()
+    {
+        var retry = _undeleted;
+        _undeleted = true;
         try
         {
             _store.Delete();
+            _undeleted = false;
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            LogDeleteFailed(_log, ex.GetType().Name);
+            if (!retry)
+            {
+                LogDeleteFailed(_log, ex.GetType().Name);
+            }
         }
-        _loginResult = null; // an earlier "ok" no longer holds (PollAsync sets its own result after Wipe)
-        _entitlements.MarkRevoked();
     }
 
     private const string Transient = "transient";
 
-    private sealed record Reply(JsonObject? Body, string? Error, int? RetryAfter);
+    /// <param name="MayHaveArrived">With <see cref="Transient"/>: the server may have carried out the request.</param>
+    private sealed record Reply(JsonObject? Body, string? Error, int? RetryAfter, bool MayHaveArrived = false);
 
     private async Task<Reply> PostSignedAsync(string function, Func<string, long, JsonObject> build, CancellationToken cancellationToken)
     {
@@ -432,7 +583,7 @@ internal sealed partial class AccountClient : IDisposable
             if (json is null)
             {
                 LogUnreadable(_log, function, (int)response.StatusCode);
-                return new Reply(null, Transient, null);
+                return new Reply(null, Transient, null, MayHaveArrived: true);
             }
             if (response.StatusCode == HttpStatusCode.OK && json["error"] is null)
             {
@@ -444,12 +595,16 @@ internal sealed partial class AccountClient : IDisposable
             {
                 LogServerError(_log, function, code);
             }
-            return new Reply(null, code == "internal" ? Transient : code, retryAfter);
+            return code == "internal" ? new Reply(null, Transient, retryAfter, MayHaveArrived: true) : new Reply(null, code, retryAfter);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
             LogNoConnection(_log, function, ex.GetType().Name);
-            return new Reply(null, Transient, null);
+            var neverSent = ex is HttpRequestException
+            {
+                HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError,
+            };
+            return new Reply(null, Transient, null, MayHaveArrived: !neverSent);
         }
     }
 
@@ -473,7 +628,7 @@ internal sealed partial class AccountClient : IDisposable
     private JsonObject WithAccount(JsonObject view)
     {
         var plan = _entitlements.Current;
-        view["linked"] = _store.Load() is not null;
+        view["linked"] = StoredRefresh() is not null;
         view["plan"] = plan.Plan;
         view["entitlementState"] = plan.WireState;
         return view;
@@ -513,14 +668,20 @@ internal sealed partial class AccountClient : IDisposable
         return result.Length == 0 ? "PC" : result;
     }
 
-    /// <summary>First lets a running exchange save the new refresh token (at most <see cref="DisposeWait"/>).</summary>
+    /// <summary>
+    /// First lets a running exchange save the new refresh token (at most <see cref="DisposeWait"/>), then makes the last
+    /// attempt to write one that is still only in memory.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
         {
             return;
         }
-        _gate.Wait(DisposeWait);
+        if (_gate.Wait(DisposeWait))
+        {
+            SaveUnsaved();
+        }
         _disposed = true;
         _http.Dispose();
         _gate.Dispose();
@@ -543,7 +704,7 @@ internal sealed partial class AccountClient : IDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete the account file ({Error})")]
     private static partial void LogDeleteFailed(ILogger logger, string error);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not save the account file, trying again ({Error})")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not save the account file, will try again ({Error})")]
     private static partial void LogSaveRetried(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Account refresh failed after its caller left ({Error})")]
