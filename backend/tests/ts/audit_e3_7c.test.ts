@@ -117,13 +117,13 @@ test("dbFromEnv: SUPABASE_ANON_KEY required; anon apikey only with a user JWT", 
 
 // ---- E7-6 ----
 
-test("pc-token: 500 from issueEntitlement, retry with the same old token -> same new token (60 s window)", async () => {
+test("pc-token: 500 from issueEntitlement, retry 14 min later with the same old token -> same new token (15 min window)", async () => {
   const k = await pcKey();
   const env = testEnv();
   const old = newRefreshToken();
   // Stateful fake of pc_rotate_refresh: the first call commits the rotation;
   // a retry with the same old hash and the same new hash is "ok" again
-  // (the SQL 60 s retry window, tests/sql/60_pc_refresh.sql); another new hash -> reuse.
+  // (the SQL 15 min retry window, its edge is in tests/sql/60_pc_refresh.sql); another new hash -> reuse.
   let committed: string | null = null;
   const rotate = (a: Record<string, unknown>) => {
     if (committed === null) { committed = a.p_new_hash as string; return [{ status: "ok", user_id: USER_A }]; }
@@ -138,14 +138,16 @@ test("pc-token: 500 from issueEntitlement, retry with the same old token -> same
       return [{ state: "active", plan: "free", features: [] }];
     },
   });
+  let clock = NOW - 14 * 60; // the retry comes at NOW, the time verifyTokens checks against
   const bodyFor = async () => {
     const n = nonce();
-    return { pcId: PC, refreshToken: old, nonce: n, ts: NOW, sig: await sign(k, await refreshString(PC, old, n, NOW)) };
+    return { pcId: PC, refreshToken: old, nonce: n, ts: clock, sig: await sign(k, await refreshString(PC, old, n, clock)) };
   };
-  const d = deps(db, env);
+  const d = deps(db, env, { now: () => clock });
   const r1 = await tokenHandler(d)(post(await bodyFor()));
   assert.equal(r1.status, 500);
   assert.deepEqual(await r1.json(), { error: "internal" });
+  clock = NOW;
   const r2 = await tokenHandler(d)(post(await bodyFor()));
   assert.equal(r2.status, 200);
   const out = await r2.json();
@@ -155,5 +157,7 @@ test("pc-token: 500 from issueEntitlement, retry with the same old token -> same
   const rot = db.calls.filter((c) => c.name === "pc_rotate_refresh");
   assert.equal(rot.length, 2);
   assert.equal(rot[0].args.p_new_hash, rot[1].args.p_new_hash);
+  assert.notEqual(rot[0].args.p_nonce, rot[1].args.p_nonce);
+  assert.notEqual(rot[0].args.p_ts, rot[1].args.p_ts);
   assert.match(verifyTokens([out.entitlement], PC), /^tokens: 1\/1 ok$/m);
 });

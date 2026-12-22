@@ -297,7 +297,7 @@ end $$;
 reset role;
 
 -- Retry after a lost response (R-1): the same old token with the same new
--- hash (Edge derives new from old) within 60 s gets 'ok' again, no change.
+-- hash (Edge derives new from old) within 15 minutes gets 'ok' again, no change.
 insert into public.my_pcs (pc_id, user_id, display_name, platform)
   values (pg_temp.pc(40), '00000000-0000-0000-0000-0000000006a1', 'Retry', 'windows');
 insert into public.pc_keys values (pg_temp.pc(40), pg_temp.k(40));
@@ -360,30 +360,54 @@ do $$ declare s text; begin
 end $$;
 reset role;
 
--- Window edge: 59 s after rotation still a retry, 61 s is reuse.
+-- Window edge (PRO-SYNC-3A): 14 min 59 s after rotation still a retry,
+-- 15 min 1 s is reuse. used_at is shifted in the transaction of the call, so
+-- now() is the same in both and the edge does not depend on test speed.
 insert into public.pc_refresh_tokens (pc_id, family_id, token_hash)
   values (pg_temp.pc(40), gen_random_uuid(), pg_temp.h('w-0'));
 set role service_role;
 select pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40)) \g /dev/null
 reset role;
-update public.pc_refresh_tokens set used_at = now() - interval '59 seconds' where token_hash = pg_temp.h('w-0');
+-- 14 minutes: 'ok' and not a single row changes (used_at included: a retry
+-- does not extend the window).
+update public.pc_refresh_tokens set used_at = now() - interval '14 minutes' where token_hash = pg_temp.h('w-0');
+create temp table _before as select * from public.pc_refresh_tokens where pc_id = pg_temp.pc(40);
+grant select on _before to service_role;
 set role service_role;
-do $$ begin
-  if pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40)) <> 'ok' then
-    raise exception 'FAIL retry_59s_ok';
+do $$ declare s text; begin
+  s := pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40));
+  if s <> 'ok' then raise exception 'FAIL retry_14min_ok (%)', s; end if;
+  if (select count(*) from _before where token_hash in (pg_temp.h('w-0'), pg_temp.h('w-1'))) <> 2
+     or exists ((table _before except all
+                 select * from public.pc_refresh_tokens where pc_id = pg_temp.pc(40))
+                union all
+                (select * from public.pc_refresh_tokens where pc_id = pg_temp.pc(40)
+                 except all table _before)) then
+    raise exception 'FAIL retry_14min_changes_nothing';
   end if;
-  insert into _results values ('retry_59s_ok');
+  insert into _results values ('retry_14min_ok'), ('retry_14min_changes_nothing');
 end $$;
 reset role;
-update public.pc_refresh_tokens set used_at = now() - interval '61 seconds' where token_hash = pg_temp.h('w-0');
-set role service_role;
+drop table _before;
+begin;
+update public.pc_refresh_tokens set used_at = now() - interval '14 minutes 59 seconds' where token_hash = pg_temp.h('w-0');
+set local role service_role;
+do $$ declare s text; begin
+  s := pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40));
+  if s <> 'ok' then raise exception 'FAIL retry_14m59s_ok (%)', s; end if;
+  insert into _results values ('retry_14m59s_ok');
+end $$;
+commit;
+begin;
+update public.pc_refresh_tokens set used_at = now() - interval '15 minutes 1 second' where token_hash = pg_temp.h('w-0');
+set local role service_role;
 do $$ declare s text; begin
   -- Rotation and the row check in separate statements (one snapshot each).
   s := pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40));
-  if s <> 'reuse.detected' then raise exception 'FAIL retry_61s_reuse (%)', s; end if;
+  if s <> 'reuse.detected' then raise exception 'FAIL retry_15m1s_reuse (%)', s; end if;
   if exists (select 1 from public.pc_refresh_tokens
                  where pc_id = pg_temp.pc(40) and revoked_at is null) then
-    raise exception 'FAIL retry_61s_reuse';
+    raise exception 'FAIL retry_15m1s_reuse';
   end if;
   -- The retry hash stays a hash: no plaintext column exists.
   if exists (select 1 from information_schema.columns where table_schema = 'public'
@@ -391,7 +415,60 @@ do $$ declare s text; begin
               and column_name not in ('id','pc_id','family_id','created_at','used_at','revoked_at','expires_at')) then
     raise exception 'FAIL refresh_only_hashes';
   end if;
-  insert into _results values ('retry_61s_reuse'), ('refresh_only_hashes');
+  insert into _results values ('retry_15m1s_reuse'), ('refresh_only_hashes');
+end $$;
+commit;
+
+-- Inside the window (10 minutes) the other retry conditions still hold.
+-- Three families of three PCs, each rotated once 10 minutes ago.
+insert into public.my_pcs (pc_id, user_id, display_name, platform)
+  select pg_temp.pc(n), '00000000-0000-0000-0000-0000000006a1', 'Window ' || n, 'windows'
+    from generate_series(44, 46) n;
+insert into public.pc_keys select pg_temp.pc(n), pg_temp.k(n) from generate_series(44, 46) n;
+insert into public.pc_refresh_tokens (pc_id, family_id, token_hash)
+  select pg_temp.pc(n), gen_random_uuid(), pg_temp.h('m' || n || '-0') from generate_series(44, 46) n;
+set role service_role;
+do $$ begin
+  for n in 44..46 loop
+    if pg_temp.rot(pg_temp.pc(n), 'm' || n || '-0', 'm' || n || '-1', pg_temp.k(n)) <> 'ok' then
+      raise exception 'FAIL window_setup %', n;
+    end if;
+  end loop;
+end $$;
+reset role;
+update public.pc_refresh_tokens set used_at = now() - interval '10 minutes'
+ where token_hash in (pg_temp.h('m44-0'), pg_temp.h('m45-0'), pg_temp.h('m46-0'));
+-- PC 46: the new token is revoked, the old row is not (the two rows are never
+-- revoked apart by the functions; this isolates the n.revoked_at condition).
+update public.pc_refresh_tokens set revoked_at = now() where token_hash = pg_temp.h('m46-1');
+set role service_role;
+do $$ declare s text; begin
+  -- Another new hash.
+  s := pg_temp.rot(pg_temp.pc(44), 'm44-0', 'm44-x', pg_temp.k(44));
+  if s <> 'reuse.detected' then raise exception 'FAIL retry_10min_other_hash_reuse (%)', s; end if;
+  if exists (select 1 from public.pc_refresh_tokens
+              where pc_id = pg_temp.pc(44) and (revoked_at is null or token_hash = pg_temp.h('m44-x'))) then
+    raise exception 'FAIL retry_10min_other_hash_reuse';
+  end if;
+  -- The new token is already used.
+  if pg_temp.rot(pg_temp.pc(45), 'm45-1', 'm45-2', pg_temp.k(45)) <> 'ok' then
+    raise exception 'FAIL retry_10min_new_used_setup';
+  end if;
+  s := pg_temp.rot(pg_temp.pc(45), 'm45-0', 'm45-1', pg_temp.k(45));
+  if s <> 'reuse.detected' then raise exception 'FAIL retry_10min_new_used_reuse (%)', s; end if;
+  if exists (select 1 from public.pc_refresh_tokens
+              where pc_id = pg_temp.pc(45) and revoked_at is null) then
+    raise exception 'FAIL retry_10min_new_used_reuse';
+  end if;
+  -- The new token is revoked: never 'ok', nothing stays live.
+  s := pg_temp.rot(pg_temp.pc(46), 'm46-0', 'm46-1', pg_temp.k(46));
+  if s <> 'reuse.detected' then raise exception 'FAIL retry_10min_new_revoked (%)', s; end if;
+  if exists (select 1 from public.pc_refresh_tokens
+              where pc_id = pg_temp.pc(46) and revoked_at is null) then
+    raise exception 'FAIL retry_10min_new_revoked';
+  end if;
+  insert into _results values ('retry_10min_other_hash_reuse'), ('retry_10min_new_used_reuse'),
+    ('retry_10min_new_revoked');
 end $$;
 reset role;
 truncate public.rate_limits;
