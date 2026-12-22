@@ -12,7 +12,7 @@ import { BUCKETS, clientIp, hit, ipKey } from "../_shared/ratelimit.ts";
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   const secLog = deps.secLog ?? ((l: string) => console.warn(l));
   return endpoint("pc-token", async (req) => {
-    const { db, cfg, now } = await ready(deps);
+    const { db, cfg, now } = await ready(deps, "pc-token");
     const b = await readJsonObject(req, {
       pcId: "string", refreshToken: "string", nonce: "string", ts: "int", sig: "string",
     });

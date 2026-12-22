@@ -10,7 +10,7 @@ import { BUCKETS, clientIp, hit, ipKey } from "../_shared/ratelimit.ts";
 
 export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   return endpoint("pc-login-approve", async (req) => {
-    const { db, cfg } = await ready(deps);
+    const { db, cfg } = await ready(deps, "pc-login-approve");
     const jwt = bearerJwt(req);
     const b = await readJsonObject(req, { userCode: "string" });
     await hit(db, BUCKETS.ipApprove, await ipKey(cfg.codePepper, clientIp(req)));

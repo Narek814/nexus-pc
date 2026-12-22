@@ -9,6 +9,7 @@ struct HomeView: View {
     let onConnect: () -> Void
     @State private var showingAllProfiles = false
     @State private var showingAllApps = false
+    @State private var showingCustomDelay = false
 
     enum PowerAction: String, Identifiable {
         case shutdown, restart, sleep
@@ -33,6 +34,11 @@ struct HomeView: View {
         }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmPower != nil }, set: { if !$0 { confirmPower = nil } }), titleVisibility: .visible) {
             powerChoices
+        }
+        .sheet(isPresented: $showingCustomDelay) {
+            ShutdownDelaySheet { delaySeconds in
+                Task { await controller.perform(.shutdown(delaySeconds: delaySeconds)) }
+            }
         }
         .navigationDestination(isPresented: $showingAllProfiles) { ProfilesView(controller: controller) }
         .navigationDestination(isPresented: $showingAllApps) { AppsView(controller: controller) }
@@ -168,6 +174,7 @@ struct HomeView: View {
             Button("power.shutdown.now", role: .destructive) { Task { await controller.perform(.shutdown(delaySeconds: 0)) } }
             Button("power.in10min") { Task { await controller.perform(.shutdown(delaySeconds: 600)) } }
             Button("power.in30min") { Task { await controller.perform(.shutdown(delaySeconds: 1800)) } }
+            Button("power.customDelay") { showingCustomDelay = true }
         case .restart:
             Button("power.restart.now", role: .destructive) { Task { await controller.perform(.restart(delaySeconds: 0)) } }
         case .sleep:
@@ -186,5 +193,91 @@ struct HomeView: View {
         formatter.allowedUnits = seconds >= 3600 ? [.hour, .minute] : [.minute]
         formatter.unitsStyle = .short
         return formatter.string(from: TimeInterval(seconds)) ?? ""
+    }
+}
+
+// MARK: - Custom shutdown delay
+
+/// Hours + minutes wheels (like the Clock timer) for a shutdown delay of up to 23 h 59 min.
+/// The agent accepts 0…86400 s; the command is sent only for a non-zero delay.
+private struct ShutdownDelaySheet: View {
+    let onConfirm: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var hours = 1
+    @State private var minutes = 0
+
+    static func delaySeconds(hours: Int, minutes: Int) -> Int { hours * 3600 + minutes * 60 }
+
+    private var delay: Int { Self.delaySeconds(hours: hours, minutes: minutes) }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.background.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.l) {
+                        HStack(spacing: Theme.Space.s) {
+                            wheel(selection: $hours, range: 0..<24,
+                                  unit: "power.customDelay.hoursUnit", label: "power.customDelay.hours")
+                            wheel(selection: $minutes, range: 0..<60,
+                                  unit: "power.customDelay.minutesUnit", label: "power.customDelay.minutes")
+                        }
+                        .frame(maxWidth: .infinity)
+                        // Re-rendered every minute and on every wheel change.
+                        TimelineView(.everyMinute) { context in
+                            Text("power.customDelay.hint \(context.date.addingTimeInterval(TimeInterval(delay)).formatted(date: .omitted, time: .shortened))")
+                                .font(Theme.Typography.callout)
+                                .foregroundStyle(Theme.Palette.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity)
+                                .opacity(delay > 0 ? 1 : 0)
+                                .accessibilityHidden(delay == 0)
+                        }
+                        NeonButton(title: "power.shutdown", systemImage: "power", role: .destructive) {
+                            guard delay > 0 else { return }
+                            onConfirm(delay)
+                            dismiss()
+                        }
+                        .disabled(delay == 0)
+                    }
+                    .padding(Theme.Space.xl)
+                }
+            }
+            .navigationTitle(Text("power.customDelay.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("common.cancel") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func wheel(selection: Binding<Int>, range: Range<Int>,
+                       unit: LocalizedStringKey, label: LocalizedStringKey) -> some View {
+        HStack(spacing: Theme.Space.xs) {
+            Picker(selection: selection) {
+                ForEach(range, id: \.self) { value in
+                    Text(verbatim: "\(value)")
+                        .font(Theme.Typography.metric)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Palette.textPrimary)
+                        .tag(value)
+                }
+            } label: {
+                Text(label)
+            }
+            .pickerStyle(.wheel)
+            .labelsHidden()
+            .clipped()
+            .accessibilityLabel(Text(label))
+            Text(unit)
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .accessibilityHidden(true)
+        }
     }
 }
