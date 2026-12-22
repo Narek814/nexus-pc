@@ -213,7 +213,7 @@ class BuildTests(unittest.TestCase):
                      ("ru/privacy/index.html", "<h2>Реклама в приложении для iPhone</h2>")):
             html = (out / p).read_text(encoding="utf-8")
             self.assertIn(h, html)
-            for w in ("AdMob", "IDFA", "Pro", "2026-12-14"):
+            for w in ("AdMob", "IDFA", "Pro", "2026-12-22"):
                 self.assertIn(w, html)
             for url in ("https://policies.google.com/privacy",
                         "https://policies.google.com/technologies/partner-sites"):
