@@ -1,10 +1,9 @@
 -- PRO-SYNC-3A: the retry window of pc_rotate_refresh is 15 minutes, was 60 s.
 -- Why: if the answer of pc-token is lost, the PC still holds the old refresh
--- token. The first call retries only for a few seconds; the next attempt of
--- the PC service comes 4-6 minutes later (5 min +-20 %, checked once a
--- minute). With 60 s that attempt got 'reuse.detected' and signed the PC out.
--- 15 minutes cover it with a margin. The attempt after that (16 minutes or
--- more after the first call) is outside the window.
+-- token. One call retries for less than a minute; after that the PC service
+-- tries again about every 5 minutes (+-20 %, checked once a minute). With 60 s
+-- the first of these attempts got 'reuse.detected' and signed the PC out.
+-- 15 minutes cover two or three of them.
 -- The window is the only change of logic against 20261123000006_pc_refresh.sql:
 -- - it is counted from the rotation (used_at); a retry does not extend it;
 -- - the other retry conditions are the same: PC key signature, same new hash,

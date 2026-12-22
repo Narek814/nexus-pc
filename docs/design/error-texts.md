@@ -180,7 +180,7 @@ Alert (`.alert`, кнопка действия `role: .destructive`, «Отме�
 | `request.stale` | `account.error.clock` | Check that the date and time on this device are correct. | Проверьте дату и время на этом устройстве. | ПК (после автоповтора) |
 | `nonce.replay` | `account.error.retry` | Couldn't complete the request. Try again. | Не удалось выполнить запрос. Повторите. | ПК (после автоповтора) |
 | `revoked` | `account.error.revoked` | This PC is no longer linked to an account. Sign in again from the N icon menu. | ПК больше не привязан к аккаунту. Войдите снова через меню значка N. | ПК |
-| `reuse.detected` | `account.error.revoked` | (как выше) | (как выше) | ПК |
+| `reuse.detected` | `AccountSignInLost` в `Nexus.Tray` (пока Pro действует; потом — обычный «ПК не привязан») | This PC was signed out of its Nexus PC account. Pro will stop working on this PC soon. To keep it, sign in again. | Этот ПК вышел из аккаунта Nexus PC. Pro на нём скоро перестанет действовать. Чтобы сохранить Pro, войдите снова. | ПК |
 | `pc.not_found` | `account.error.pcNotFound` | This PC is no longer in your account. | Этого ПК больше нет в вашем аккаунте. | My Devices |
 | `internal` | `account.error.internal` | The service is temporarily unavailable. Try again later. Free features keep working. | Сервис временно недоступен. Повторите позже. Бесплатные функции продолжают работать. | iPhone, ПК |
 
