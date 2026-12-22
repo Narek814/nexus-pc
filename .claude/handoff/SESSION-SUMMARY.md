@@ -102,7 +102,7 @@ PawnIO: автор (namazso/PawnIO.Modules#165) — официальные сб�
 «Войти» → UAC «Да» показывает код; UAC «Нет» → «Отменено»; login.start из неповышенной консоли → admin.required; окно «Аккаунт» EN/RU, отвязка, перезапуск трея.
 
 ## Ждёт владельца
-Домен и `iss`, проект Supabase, anon-ключ, TLS pinning; функции Free/Pro, LICENSE, юрлицо, оплата, цены; повторный вход Apple для удаления аккаунта; слияние PR #9.
+Домен и `iss`, проект Supabase, anon-ключ; функции Free/Pro, LICENSE, юрлицо, оплата, цены; повторный вход Apple для удаления аккаунта; слияние PR #9.
 
 ## 2026-11-25 (вечер)
 - W-ACC готово (967f23a + 66bd3fd): QA ПРИНЯТО 1276/1276 Linux; security-auditor без замечаний (WACC-1 Low: нет сводки повторных отказов accessDenied; WACC-2/3 Info). Windows CI на PR #10 — проверить.

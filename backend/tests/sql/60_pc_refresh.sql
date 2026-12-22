@@ -298,6 +298,7 @@ reset role;
 
 -- Retry after a lost response (R-1): the same old token with the same new
 -- hash (Edge derives new from old) within 60 s gets 'ok' again, no change.
+-- Later retries (REF-1) are checked below.
 insert into public.my_pcs (pc_id, user_id, display_name, platform)
   values (pg_temp.pc(40), '00000000-0000-0000-0000-0000000006a1', 'Retry', 'windows');
 insert into public.pc_keys values (pg_temp.pc(40), pg_temp.k(40));
@@ -360,7 +361,8 @@ do $$ declare s text; begin
 end $$;
 reset role;
 
--- Window edge: 59 s after rotation still a retry, 61 s is reuse.
+-- Window edge: 59 s after rotation nothing changes, 61 s is a late retry:
+-- 'ok' with a mark (REF-1, owner decision 2026-12-22; was reuse.detected).
 insert into public.pc_refresh_tokens (pc_id, family_id, token_hash)
   values (pg_temp.pc(40), gen_random_uuid(), pg_temp.h('w-0'));
 set role service_role;
@@ -372,7 +374,10 @@ do $$ begin
   if pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40)) <> 'ok' then
     raise exception 'FAIL retry_59s_ok';
   end if;
-  insert into _results values ('retry_59s_ok');
+  if (select late_retry_at from public.pc_refresh_tokens where token_hash = pg_temp.h('w-0')) is not null then
+    raise exception 'FAIL retry_59s_no_mark';
+  end if;
+  insert into _results values ('retry_59s_ok'), ('retry_59s_no_mark');
 end $$;
 reset role;
 update public.pc_refresh_tokens set used_at = now() - interval '61 seconds' where token_hash = pg_temp.h('w-0');
@@ -380,18 +385,169 @@ set role service_role;
 do $$ declare s text; begin
   -- Rotation and the row check in separate statements (one snapshot each).
   s := pg_temp.rot(pg_temp.pc(40), 'w-0', 'w-1', pg_temp.k(40));
-  if s <> 'reuse.detected' then raise exception 'FAIL retry_61s_reuse (%)', s; end if;
-  if exists (select 1 from public.pc_refresh_tokens
-                 where pc_id = pg_temp.pc(40) and revoked_at is null) then
-    raise exception 'FAIL retry_61s_reuse';
+  if s <> 'ok' then raise exception 'FAIL retry_61s_ok (%)', s; end if;
+  if (select late_retry_at from public.pc_refresh_tokens where token_hash = pg_temp.h('w-0')) is distinct from now()
+     or not exists (select 1 from public.pc_refresh_tokens where token_hash = pg_temp.h('w-1')
+                     and used_at is null and revoked_at is null) then
+    raise exception 'FAIL retry_61s_ok (rows)';
   end if;
   -- The retry hash stays a hash: no plaintext column exists.
   if exists (select 1 from information_schema.columns where table_schema = 'public'
               and table_name = 'pc_refresh_tokens' and data_type <> 'bytea'
-              and column_name not in ('id','pc_id','family_id','created_at','used_at','revoked_at','expires_at')) then
+              and column_name not in ('id','pc_id','family_id','created_at','used_at','revoked_at','expires_at',
+                                      'late_retry_at')) then
     raise exception 'FAIL refresh_only_hashes';
   end if;
-  insert into _results values ('retry_61s_reuse'), ('refresh_only_hashes');
+  insert into _results values ('retry_61s_ok'), ('refresh_only_hashes');
+end $$;
+reset role;
+truncate public.rate_limits;
+
+-- Late retries (REF-1). Time passes by moving used_at / late_retry_at back.
+create function pg_temp.fam(pc uuid, tok text) returns void language sql as $$
+  delete from public.pc_refresh_tokens where pc_id = pc;
+  delete from public.rate_limits where bucket = 'pc_refresh' and key = pc::text;
+  insert into public.pc_refresh_tokens (pc_id, family_id, token_hash)
+    values (pc, gen_random_uuid(), pg_temp.h(tok)); $$;
+create function pg_temp.used_ago(tok text, age interval) returns void language sql as $$
+  update public.pc_refresh_tokens set used_at = now() - age where token_hash = pg_temp.h(tok); $$;
+create function pg_temp.marked_ago(tok text, age interval) returns void language sql as $$
+  update public.pc_refresh_tokens set late_retry_at = now() - age where token_hash = pg_temp.h(tok); $$;
+create function pg_temp.has(tok text) returns boolean language sql volatile as $$
+  select exists (select 1 from public.pc_refresh_tokens where token_hash = pg_temp.h(tok)); $$;
+create function pg_temp.live(pc uuid) returns bigint language sql volatile as $$
+  select count(*) from public.pc_refresh_tokens where pc_id = pc and revoked_at is null; $$;
+create function pg_temp.rot40(old text, new text) returns text language sql volatile as $$
+  select pg_temp.rot(pg_temp.pc(40), old, new, pg_temp.k(40)); $$;
+grant execute on all functions in schema pg_temp to service_role;
+
+-- 30 days later the same old token, 10 times: always 'ok', one mark, nothing
+-- revoked. Then the new token rotates and the old one is reuse.
+set role service_role;
+do $$ declare s text; i int; m timestamptz; begin
+  perform pg_temp.fam(pg_temp.pc(40), 'la-0');
+  if pg_temp.rot40('la-0', 'la-1') <> 'ok' then raise exception 'FAIL late_setup'; end if;
+  perform pg_temp.used_ago('la-0', interval '30 days');
+  for i in 1..10 loop
+    s := pg_temp.rot40('la-0', 'la-1');
+    if s <> 'ok' then raise exception 'FAIL late_retry_30d_10x_ok (% at %)', s, i; end if;
+    -- The mark is set once and never moves.
+    if i = 1 then
+      perform pg_temp.marked_ago('la-0', interval '10 days');
+      select late_retry_at into m from public.pc_refresh_tokens where token_hash = pg_temp.h('la-0');
+    end if;
+  end loop;
+  if (select count(*) from public.pc_refresh_tokens where pc_id = pg_temp.pc(40)) <> 2
+     or (select count(*) from public.pc_refresh_tokens
+          where pc_id = pg_temp.pc(40) and late_retry_at is not null) <> 1
+     or (select late_retry_at from public.pc_refresh_tokens where token_hash = pg_temp.h('la-0')) <> m then
+    raise exception 'FAIL late_retry_one_mark';
+  end if;
+  if pg_temp.live(pg_temp.pc(40)) <> 2 then raise exception 'FAIL late_retry_revokes_nothing'; end if;
+  -- Keep the old row through the purge of the next rotation.
+  perform pg_temp.marked_ago('la-0', interval '1 day');
+  if pg_temp.rot40('la-1', 'la-2') <> 'ok' then raise exception 'FAIL late_retry_new_rotates'; end if;
+  s := pg_temp.rot40('la-0', 'la-1');
+  if s <> 'reuse.detected' or pg_temp.live(pg_temp.pc(40)) <> 0 then
+    raise exception 'FAIL late_retry_after_new_used_reuse (%)', s;
+  end if;
+  insert into _results values ('late_retry_30d_10x_ok'), ('late_retry_one_mark'),
+    ('late_retry_revokes_nothing'), ('late_retry_new_rotates'), ('late_retry_after_new_used_reuse');
+end $$;
+
+-- A clone taking turns with the original: late retries of three different
+-- tokens pass, the fourth is reuse and revokes the family.
+do $$ declare s text; i int; begin
+  perform pg_temp.fam(pg_temp.pc(40), 'lc-0');
+  for i in 1..4 loop
+    if pg_temp.rot40('lc-' || (i - 1), 'lc-' || i) <> 'ok' then raise exception 'FAIL clone_setup %', i; end if;
+    perform pg_temp.used_ago('lc-' || (i - 1), interval '61 seconds');
+    s := pg_temp.rot40('lc-' || (i - 1), 'lc-' || i);
+    if s <> (case when i <= 3 then 'ok' else 'reuse.detected' end) then
+      raise exception 'FAIL clone_in_step (% at %)', s, i;
+    end if;
+  end loop;
+  if pg_temp.live(pg_temp.pc(40)) <> 0 then raise exception 'FAIL clone_family_revoked'; end if;
+  if pg_temp.rot40('lc-4', 'lc-5') <> 'revoked' then raise exception 'FAIL clone_live_token_revoked'; end if;
+  insert into _results values ('clone_three_ok_fourth_reuse'), ('clone_family_revoked'),
+    ('clone_live_token_revoked');
+end $$;
+
+-- Marks older than 7 days are not counted, younger ones are.
+do $$ declare s text; i int; begin
+  perform pg_temp.fam(pg_temp.pc(40), 'lo-0');
+  for i in 1..3 loop
+    perform pg_temp.rot40('lo-' || (i - 1), 'lo-' || i);
+    perform pg_temp.used_ago('lo-' || (i - 1), interval '61 seconds');
+    if pg_temp.rot40('lo-' || (i - 1), 'lo-' || i) <> 'ok' then raise exception 'FAIL old_marks_setup %', i; end if;
+  end loop;
+  if pg_temp.rot40('lo-3', 'lo-4') <> 'ok' then raise exception 'FAIL old_marks_setup'; end if;
+  perform pg_temp.used_ago('lo-3', interval '61 seconds');
+  -- One of the three marks leaves the window; its row still exists.
+  perform pg_temp.marked_ago('lo-0', interval '7 days 1 minute');
+  s := pg_temp.rot40('lo-3', 'lo-4');
+  if s <> 'ok' or not pg_temp.has('lo-0') then raise exception 'FAIL old_marks_not_counted (%)', s; end if;
+  -- lo-1, lo-2, lo-3 are marked now; a mark just inside the window counts.
+  if pg_temp.rot40('lo-4', 'lo-5') <> 'ok' then raise exception 'FAIL old_marks_setup5'; end if;
+  perform pg_temp.used_ago('lo-4', interval '61 seconds');
+  perform pg_temp.marked_ago('lo-1', interval '6 days 23 hours');
+  s := pg_temp.rot40('lo-4', 'lo-5');
+  if s <> 'reuse.detected' then raise exception 'FAIL marks_within_7_days_counted (%)', s; end if;
+  insert into _results values ('old_marks_not_counted'), ('marks_within_7_days_counted');
+end $$;
+
+-- Token two rotations behind the live one: reuse.
+do $$ declare s text; begin
+  perform pg_temp.fam(pg_temp.pc(40), 'l2-0');
+  perform pg_temp.rot40('l2-0', 'l2-1');
+  perform pg_temp.rot40('l2-1', 'l2-2');
+  perform pg_temp.used_ago('l2-0', interval '1 hour');
+  perform pg_temp.used_ago('l2-1', interval '1 hour');
+  s := pg_temp.rot40('l2-0', 'l2-1');
+  if s <> 'reuse.detected' or pg_temp.live(pg_temp.pc(40)) <> 0 then
+    raise exception 'FAIL late_two_behind_reuse (%)', s;
+  end if;
+  insert into _results values ('late_two_behind_reuse');
+end $$;
+
+-- The new token has expired: no late retry.
+do $$ declare s text; begin
+  perform pg_temp.fam(pg_temp.pc(40), 'le-0');
+  perform pg_temp.rot40('le-0', 'le-1');
+  perform pg_temp.used_ago('le-0', interval '91 days');
+  update public.pc_refresh_tokens set expires_at = now() - interval '1 second' where token_hash = pg_temp.h('le-1');
+  s := pg_temp.rot40('le-0', 'le-1');
+  if s = 'ok' then raise exception 'FAIL late_new_expired_not_ok'; end if;
+  insert into _results values ('late_new_expired_not_ok');
+end $$;
+
+-- Purge on rotation: tokens of this PC used (or marked) over 7 days ago go.
+do $$ declare i int; begin
+  perform pg_temp.fam(pg_temp.pc(40), 'lp-0');
+  for i in 1..4 loop
+    if pg_temp.rot40('lp-' || (i - 1), 'lp-' || i) <> 'ok' then raise exception 'FAIL purge_setup %', i; end if;
+  end loop;
+  perform pg_temp.used_ago('lp-0', interval '8 days');
+  perform pg_temp.used_ago('lp-1', interval '6 days');
+  perform pg_temp.used_ago('lp-2', interval '30 days');
+  perform pg_temp.marked_ago('lp-2', interval '1 day');
+  -- Another PC with a used token of the same age.
+  insert into public.pc_refresh_tokens (pc_id, family_id, token_hash, used_at)
+    values (pg_temp.pc(35), gen_random_uuid(), pg_temp.h('lp-other'), now() - interval '30 days');
+  if pg_temp.rot40('lp-4', 'lp-5') <> 'ok' then raise exception 'FAIL purge_rotation'; end if;
+  if pg_temp.has('lp-0') then raise exception 'FAIL purge_used_8d_deleted'; end if;
+  if not pg_temp.has('lp-1') then raise exception 'FAIL purge_used_6d_kept'; end if;
+  if not pg_temp.has('lp-2') then raise exception 'FAIL purge_recent_mark_kept'; end if;
+  if not pg_temp.has('lp-4') then raise exception 'FAIL purge_predecessor_kept'; end if;
+  if not pg_temp.has('lp-5') then raise exception 'FAIL purge_live_kept'; end if;
+  if not pg_temp.has('lp-other') then raise exception 'FAIL purge_other_pc_kept'; end if;
+  -- A purged token is unknown: 'revoked', the live family stays.
+  if pg_temp.rot40('lp-0', 'lp-1') <> 'revoked' or pg_temp.live(pg_temp.pc(40)) <> 5 then
+    raise exception 'FAIL purged_token_revoked_family_kept';
+  end if;
+  insert into _results values ('purge_used_8d_deleted'), ('purge_used_6d_kept'), ('purge_recent_mark_kept'),
+    ('purge_predecessor_kept'), ('purge_live_kept'), ('purge_other_pc_kept'),
+    ('purged_token_revoked_family_kept');
 end $$;
 reset role;
 truncate public.rate_limits;

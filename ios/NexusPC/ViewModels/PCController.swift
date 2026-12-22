@@ -78,6 +78,9 @@ final class PCController {
 
     private var connection: NexusConnection?
     private var connecting = false
+    /// Successful `refresh()` calls in this run: `hello` is fresh after each one.
+    private(set) var refreshCount = 0
+    private let planRefresher = PlanRefresher(send: { try await PCController.requestAccountRefresh() })
 
     init() {
         pc = PairingStore.load().first
@@ -122,10 +125,36 @@ final class PCController {
         await LiveActivities.endExpired()
         do {
             let connection = try await ensureConnection()
-            try await load(using: connection)
+            do {
+                try await load(using: connection)
+            } catch let error as NexusError where error.code == "auth.required" {
+                // Authentication expired (1 h): reconnect once, as in `fetch` and `run`.
+                self.connection?.close()
+                self.connection = nil
+                try await load(using: ensureConnection())
+            }
             state = .online
+            refreshCount += 1
         } catch {
             drop(error)
+        }
+    }
+
+    /// Asks the PC to renew its plan when `PlanRefresher` (NexusKit, tested) decides so. Failures are silent:
+    /// `state`, `banner`, `lastError` and `diagnostics` stay as they are.
+    func renewPlan(_ trigger: PlanRefresher.Trigger, accountPlan: AccountPlan?) async {
+        guard state == .online else {
+            return
+        }
+        if await planRefresher.run(trigger, hello: hello, accountPlan: accountPlan) {
+            await refresh()
+        }
+    }
+
+    /// Own connection: the PC may answer slowly, and a failure must not drop the main one.
+    nonisolated private static func requestAccountRefresh() async throws -> AgentHello {
+        try await PCSession.withPC { _, connection in
+            AgentHello(result: try await connection.request("account.refresh", timeout: 60).unwrap())
         }
     }
 

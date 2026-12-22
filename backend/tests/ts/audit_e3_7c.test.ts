@@ -117,13 +117,13 @@ test("dbFromEnv: SUPABASE_ANON_KEY required; anon apikey only with a user JWT", 
 
 // ---- E7-6 ----
 
-test("pc-token: 500 from issueEntitlement, retry with the same old token -> same new token (60 s window)", async () => {
+test("pc-token: 500 from issueEntitlement, retry with the same old token -> same new token", async () => {
   const k = await pcKey();
   const env = testEnv();
   const old = newRefreshToken();
   // Stateful fake of pc_rotate_refresh: the first call commits the rotation;
   // a retry with the same old hash and the same new hash is "ok" again
-  // (the SQL 60 s retry window, tests/sql/60_pc_refresh.sql); another new hash -> reuse.
+  // (the SQL retry rule, tests/sql/60_pc_refresh.sql); another new hash -> reuse.
   let committed: string | null = null;
   const rotate = (a: Record<string, unknown>) => {
     if (committed === null) { committed = a.p_new_hash as string; return [{ status: "ok", user_id: USER_A }]; }

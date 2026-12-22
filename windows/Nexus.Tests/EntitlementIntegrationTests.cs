@@ -285,4 +285,117 @@ public sealed class EntitlementIntegrationTests : IAsyncLifetime
         Assert.Equal(EntitlementState.None, _host.Services.Entitlements.Current.State);
         Assert.False(File.Exists(path) && !Nexus.Agent.Storage.EntitlementFileStore.IsTrusted(path));
     }
+
+    // ---- ENT-SAVE-1: entitlement.json cannot be written ----
+
+    /// <summary>
+    /// A folder in place of entitlement.json.tmp can be neither deleted nor written as a file, on any OS: every save of
+    /// the real store fails until the folder is gone.
+    /// </summary>
+    private static DirectoryInfo BlockSaves(string dataDirectory) =>
+        Directory.CreateDirectory(Path.Combine(dataDirectory, Nexus.Agent.Storage.EntitlementFileStore.FileName + ".tmp"));
+
+    [Fact]
+    public async Task Pro_works_while_the_state_cannot_be_saved_and_the_file_follows_later()
+    {
+        var (client, _, key) = await _host.PairedClientAsync();
+        await using var _ = client;
+        using var __ = key;
+        var entitlements = _host.Services.Entitlements;
+        var token = ProToken(_clock.Wall);
+        Assert.True(entitlements.Accept(token).Ok);
+        var blocker = BlockSaves(_host.DataDirectory);
+
+        _clock.Pass(601); // the next use of the plan saves the state and fails
+        var hello = await client.RequestAsync("system.hello");
+        Assert.True(hello.IsOk(), hello.ToJsonString());
+        Assert.Equal("pro", hello["payload"]!["plan"]!.GetValue<string>());
+        Assert.NotNull(entitlements.SaveError);
+        _clock.Pass(60);
+        var history = await client.RequestAsync("metrics.history", History("1h"));
+        Assert.True(history.IsOk(), history.ToJsonString());
+
+        // The step the hosted loop makes every minute, on the agent's own tracker: an exception here would stop the agent.
+        using var loop = new Nexus.Agent.Server.EntitlementLoop(entitlements,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Nexus.Agent.Server.EntitlementLoop>.Instance);
+        _clock.Pass(60);
+        loop.Tick();
+        Assert.NotNull(entitlements.SaveError);
+        await using (var another = await _host.ConnectAsync())
+        {
+            Assert.True((await another.RequestAsync("system.hello")).IsOk()); // the agent still takes connections
+        }
+
+        blocker.Delete();
+        _clock.Pass(60);
+        loop.Tick();
+        Assert.Null(entitlements.SaveError);
+        var saved = new Nexus.Agent.Storage.EntitlementFileStore(_host.DataDirectory).Load();
+        Assert.Equal((token, _clock.Wall), (saved?.Token, saved?.LastSeen));
+    }
+
+    [Fact]
+    public async Task Agent_stops_and_starts_with_the_saved_plan_when_the_temporary_file_cannot_be_deleted()
+    {
+        Assert.True(_host.Services.Entitlements.Accept(ProToken(_clock.Wall)).Ok);
+        var dir = _host.DataDirectory;
+        BlockSaves(dir);
+        await _host.DisposeAsync(); // the hosted loop's last save fails: stopping must not throw
+        _host = await AgentTestHost.StartAsync(dataDirectory: dir, entitlementTrust: EntitlementVerifierTests.TestTrust(_doc), entitlementClock: _clock);
+        Assert.Equal((EntitlementState.Active, "pro"), (_host.Services.Entitlements.Current.State, _host.Services.Entitlements.Current.Plan));
+        var (client, _, key) = await _host.PairedClientAsync();
+        await using var _ = client;
+        using var __ = key;
+        var history = await client.RequestAsync("metrics.history", History("1h"));
+        Assert.True(history.IsOk(), history.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Stopping_the_agent_saves_the_state_through_the_hosted_loop()
+    {
+        Assert.True(_host.Services.Entitlements.Accept(ProToken(_clock.Wall)).Ok);
+        _clock.Pass(120); // less than SaveInterval: only the save on stop writes it
+        var dir = _host.DataDirectory;
+        await _host.DisposeAsync();
+        var saved = new Nexus.Agent.Storage.EntitlementFileStore(dir).Load();
+        _host = await AgentTestHost.StartAsync(dataDirectory: dir, entitlementTrust: EntitlementVerifierTests.TestTrust(_doc), entitlementClock: _clock);
+        Assert.Equal((_clock.Wall, 120_000L), (saved?.LastSeen, saved?.UptimeMs));
+    }
+
+    [Fact]
+    public void Untrusted_state_file_that_cannot_be_deleted_is_not_read_and_does_not_throw()
+    {
+        var dir = Directory.CreateTempSubdirectory("nexus-ent-").FullName;
+        var path = Path.Combine(dir, Nexus.Agent.Storage.EntitlementFileStore.FileName);
+        File.WriteAllText(path, """{"v":1,"maxIat":7}""");
+        FileStream? held = null;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); // no FileShare.Delete: deleting fails
+            }
+            else
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherWrite);
+                File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserExecute); // deleting fails, except for root
+            }
+            var store = new Nexus.Agent.Storage.EntitlementFileStore(dir);
+            Assert.Null(store.Load());
+            Assert.True(store.DiscardedUntrusted);
+            if (OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
+            {
+                Assert.True(File.Exists(path)); // the deletion really failed
+            }
+        }
+        finally
+        {
+            held?.Dispose();
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

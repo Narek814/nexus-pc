@@ -37,7 +37,7 @@ GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/permissions"
 GOOGLE_PRIVACY_URL = "https://policies.google.com/privacy"
 GOOGLE_PARTNER_URL = "https://policies.google.com/technologies/partner-sites"
 # Revision date of the privacy policy text (independent of RELEASE_DATE).
-PRIVACY_REVISION = "2026-12-14"
+PRIVACY_REVISION = "2026-12-22"
 REPO_SECURITY_URL = REPO_URL + "/security"
 ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL, PAWNIO_URL,
                     GOOGLE_PERMISSIONS_URL, GOOGLE_PRIVACY_URL, GOOGLE_PARTNER_URL}
