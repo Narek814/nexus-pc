@@ -103,7 +103,7 @@ userCode показывает обычное окно «Аккаунт», пов
 | Домен и iss | купить до E8; iss = https://api.<домен>; до того {DOMAIN} | реальный сервер, {ACCOUNT_URL}, E8, E9 |
 | Supabase | Free, ЕС (Ирландия, eu-west-1) | боевые тесты E6/E7 |
 | anon-ключ | MSBuild NexusAccountAnonKey из CI-секрета, не в репозитории | сборку агента с аккаунтом |
-| TLS pinning | агент: 2–3 промежуточных CA с запасными; iOS — системный TLS | E9 |
+| TLS pinning | решено 2026-12-22: агент и iOS — системный TLS, ключи CA не закрепляем | — |
 | Free/Pro | утвердить PROPOSED; screen.video → Pro; clipboard.*, history.list, delaySeconds → Free | E5-2 (оба варианта), E6 |
 | LICENSE | проприетарная + файл третьих сторон с GPL-исходниками | экран лицензий, E9 |
 | Юрлицо | страна с MoR (Paddle/Lemon Squeezy) и выплатами Apple; не РФ | E7, E8 |

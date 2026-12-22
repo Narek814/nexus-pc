@@ -1,8 +1,8 @@
 # CA-PIN: ключи CA сервера аккаунтов
 
-Статус (2026-12-22): **ждёт решения владельца**. code-architect и security-auditor рекомендуют вариант 2. До решения документы о закреплении не менять.
+Статус (2026-12-22): **решено владельцем 2026-12-22: вариант 2, ключи CA не закрепляем**. Документы исправлены. Ниже — основание решения.
 
-Расхождение: `SECURITY.md:61`, `COMMERCIAL_PLAN.md:37, :40` обещают закрепление ключей промежуточных CA, в коде его нет (`AgentHost.cs`, `CreateAccountClient` — обычный `SocketsHttpHandler`).
+Было: `SECURITY.md:61`, `COMMERCIAL_PLAN.md:37, :40` обещали закрепление ключей промежуточных CA, в коде его нет (`AgentHost.cs`, `CreateAccountClient` — обычный `SocketsHttpHandler`).
 
 ## Факты (проверены 2026-12-22)
 - Сервер за Cloudflare. По журналам Certificate Transparency: `*.supabase.co` — Google Trust Services WR1 и WE1 (до 2027-01-22), `supabase.co` — Let's Encrypt YR1 (до 2027-02-17).
