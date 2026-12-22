@@ -16,15 +16,23 @@ internal sealed class CapturingLogger : ILogger
 {
     public List<string> Lines { get; } = [];
 
+    /// <summary>The lines that would reach the Windows event log (Warning and above).</summary>
+    public List<string> Warnings { get; } = [];
+
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
     public bool IsEnabled(LogLevel logLevel) => true;
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
+        var line = formatter(state, exception) + (exception is null ? "" : " " + exception);
         lock (Lines)
         {
-            Lines.Add(formatter(state, exception) + (exception is null ? "" : " " + exception));
+            Lines.Add(line);
+            if (logLevel >= LogLevel.Warning)
+            {
+                Warnings.Add(line);
+            }
         }
     }
 }
@@ -39,7 +47,9 @@ internal sealed class XorProtector : IRefreshProtector
 
 /// <summary>
 /// Fake account server (Edge Functions pc-login-start/poll, pc-token): checks headers, the signed string and the
-/// P1363 signature with the PC key, fresh nonce per request; rotation is derive(old) and idempotent.
+/// P1363 signature with the PC key, fresh nonce per request; rotation is derive(old). A used token follows the server
+/// rule of REF-1 (pc_rotate_refresh): accepted while its successor is unused; later than 60 s for at most three
+/// different tokens in 7 days, then reuse.detected and the whole family is revoked. An unknown token is revoked.
 /// </summary>
 internal sealed class FakeAccountServer : HttpMessageHandler
 {
@@ -70,6 +80,86 @@ internal sealed class FakeAccountServer : HttpMessageHandler
     public int TokenRetryAfter { get; set; } = 3600;
     public string EntitlementState { get; set; } = "active";
     public List<string> Issued { get; } = [];
+    /// <summary>Server clock for the rule about used tokens.</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+    /// <summary>No network: the request does not reach the server.</summary>
+    public bool Down { get; set; }
+    /// <summary>Replaces the pc-token answer (the request itself is processed).</summary>
+    public Func<JsonObject, HttpContent>? TokenContent { get; set; }
+    /// <summary>While set, pc-token requests are processed but their answers wait for it.</summary>
+    public TaskCompletionSource? HoldTokenAnswers { get; set; }
+    /// <summary>Released once for every pc-token request processed.</summary>
+    public SemaphoreSlim TokenProcessed { get; } = new(0);
+    /// <summary>pc-token requests the client gave up while their answer was held.</summary>
+    public int AbandonedAnswers { get; private set; }
+
+    public int TokenRequests
+    {
+        get
+        {
+            lock (Requests)
+            {
+                return Requests.Count(r => r.Function == "pc-token");
+            }
+        }
+    }
+
+    private readonly Dictionary<string, UsedToken> _used = new(StringComparer.Ordinal);
+
+    private sealed class UsedToken(DateTimeOffset usedAt)
+    {
+        public DateTimeOffset UsedAt { get; } = usedAt;
+        public DateTimeOffset? LateRetryAt { get; set; }
+    }
+
+    /// <summary>A PC that signed in earlier: returns the refresh token to put into account.dat.</summary>
+    public string SignIn(byte[] spki)
+    {
+        _spki = spki;
+        return CurrentRefresh = B64u(RandomNumberGenerator.GetBytes(32));
+    }
+
+    /// <summary>Null = refused with <paramref name="error"/>.</summary>
+    private string? Rotate(string old, out string? error)
+    {
+        error = null;
+        var now = Clock();
+        if (_used.TryGetValue(old, out var used))
+        {
+            var fresh = Rotations[old];
+            if (fresh == CurrentRefresh)
+            {
+                if (now - used.UsedAt < TimeSpan.FromSeconds(60) || used.LateRetryAt is not null)
+                {
+                    return fresh;
+                }
+                if (_used.Values.Count(u => u.LateRetryAt > now.AddDays(-7)) < 3)
+                {
+                    used.LateRetryAt = now;
+                    return fresh;
+                }
+            }
+            CurrentRefresh = null; // a clone: the family is revoked
+            _used.Clear();
+            error = "reuse.detected";
+            return null;
+        }
+        if (old != CurrentRefresh)
+        {
+            error = "revoked";
+            return null;
+        }
+        CurrentRefresh = Rotations[old] = B64u(SHA256.HashData(Encoding.ASCII.GetBytes("derive|" + old)));
+        _used[old] = new UsedToken(now);
+        foreach (var (token, entry) in _used.ToList())
+        {
+            if (entry.UsedAt < now.AddDays(-7) && !(entry.LateRetryAt >= now.AddDays(-7)))
+            {
+                _used.Remove(token);
+            }
+        }
+        return CurrentRefresh;
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -80,6 +170,10 @@ internal sealed class FakeAccountServer : HttpMessageHandler
         var function = request.RequestUri!.AbsolutePath.Split('/')[^1];
         Assert.StartsWith("/functions/v1/", request.RequestUri.AbsolutePath, StringComparison.Ordinal);
         var body = JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken))!.AsObject();
+        if (Down)
+        {
+            throw new HttpRequestException("no route to host");
+        }
         lock (Requests)
         {
             Requests.Add((function, body));
@@ -157,22 +251,32 @@ internal sealed class FakeAccountServer : HttpMessageHandler
                     return Answer(TokenStatus ?? (error == "rate.limited" ? HttpStatusCode.TooManyRequests : HttpStatusCode.Unauthorized), refused);
                 }
                 var old = body["refreshToken"]!.GetValue<string>();
-                if (!Rotations.TryGetValue(old, out var fresh))
+                if (Rotate(old, out var refusedWith) is not { } fresh)
                 {
-                    if (old != CurrentRefresh)
-                    {
-                        return Answer(HttpStatusCode.Unauthorized, new JsonObject { ["error"] = "reuse.detected" });
-                    }
-                    fresh = B64u(SHA256.HashData(Encoding.ASCII.GetBytes("derive|" + old)));
-                    Rotations[old] = fresh; // a repeat with the same old token gets the same new one
-                    CurrentRefresh = fresh;
+                    return Answer(HttpStatusCode.Unauthorized, new JsonObject { ["error"] = refusedWith });
                 }
                 if (LoseTokenAnswers > 0)
                 {
                     LoseTokenAnswers--;
                     throw new HttpRequestException("connection reset");
                 }
-                return Answer(HttpStatusCode.OK, Grant(fresh));
+                var granted = Grant(fresh);
+                TokenProcessed.Release();
+                if (HoldTokenAnswers is { } hold)
+                {
+                    try
+                    {
+                        await hold.Task.WaitAsync(cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        AbandonedAnswers++;
+                        throw;
+                    }
+                }
+                return TokenContent is { } content
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = content(granted) }
+                    : Answer(HttpStatusCode.OK, granted);
         }
     }
 
@@ -213,6 +317,7 @@ public sealed partial class AccountClientTests : IDisposable
     private readonly CapturingLogger _log = new();
     private readonly List<string> _audit = [];
     private readonly RefreshTokenStore _store;
+    private string _plan = "pro";
 
     public AccountClientTests()
     {
@@ -253,7 +358,7 @@ public sealed partial class AccountClientTests : IDisposable
 
     private (AccountClient Client, FakeAccountServer Fake) Create(IReadOnlyList<TimeSpan>? pauses = null)
     {
-        var fake = new FakeAccountServer(n => Issue(n));
+        var fake = new FakeAccountServer(n => Issue(n, _plan)) { Clock = () => _time.Now };
         var client = new AccountClient(Server, fake, _key, _pcId, "Мой\u0007 ПК\u200B", _tracker, _store, _time, _log,
             pauses ?? [TimeSpan.Zero, TimeSpan.Zero], (action, ok, error) => _audit.Add($"{action} {ok} {error}"));
         return (client, fake);
@@ -408,9 +513,22 @@ public sealed partial class AccountClientTests : IDisposable
     [Theory]
     [InlineData("auth.required")]
     [InlineData("pc.not_found")]
+    [InlineData("pc.key_required")]
+    public async Task Refusal_that_says_nothing_about_the_token_erases_nothing(string error)
+    {
+        var (client, fake) = await SignedInAsync();
+        var old = _store.Load();
+        fake.TokenError = error;
+        Assert.Equal(RefreshOutcome.Rejected, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(old, _store.Load());
+        Assert.Equal((EntitlementState.Active, "pro"), (_tracker.Current.State, _tracker.Current.Plan));
+        Assert.Equal(1, fake.TokenRequests);
+        Assert.Contains($"account.token False {error}", _audit);
+    }
+
+    [Theory]
     [InlineData("revoked")]
     [InlineData("reuse.detected")]
-    [InlineData("pc.key_required")]
     public async Task Refusal_erases_the_refresh_token_and_goes_free(string error)
     {
         var (client, fake) = await SignedInAsync();
@@ -608,6 +726,252 @@ public sealed partial class AccountClientTests : IDisposable
         Assert.False((await down.StartLoginAsync(CancellationToken.None)).Ok);
         client.Dispose();
         _ = fake;
+    }
+
+    // ---- REF-2: the answer of pc-token is never lost ----
+
+    /// <summary>account.dat cannot be written: creating its temporary file or sealing the token fails.</summary>
+    private sealed class FailingFiles : IProtectedFileAccess, IRefreshProtector
+    {
+        private readonly XorProtector _sealer = new();
+
+        public Exception? Failure { get; set; }
+
+        public FileStream CreateNew(string path) =>
+            Failure is not null and not CryptographicException ? throw Failure : SystemOnlyFileAccess.Instance.CreateNew(path);
+
+        public Nexus.Core.Storage.ProtectedFileVerdict Inspect(FileStream opened) => SystemOnlyFileAccess.Instance.Inspect(opened);
+
+        public byte[] Protect(byte[] plain) => Failure is CryptographicException ? throw Failure : _sealer.Protect(plain);
+
+        public byte[] Unprotect(byte[] sealedBytes) => _sealer.Unprotect(sealedBytes);
+    }
+
+    private AccountClient ClientWith(FakeAccountServer fake, FailingFiles files) =>
+        new(Server, fake, _key, _pcId, "PC", _tracker, new RefreshTokenStore(_dir, files, files), _time, _log, [],
+            (action, ok, error) => _audit.Add($"{action} {ok} {error}"));
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(CryptographicException))]
+    public async Task Rights_are_taken_even_when_account_dat_cannot_be_written(Type error)
+    {
+        var (signedIn, fake) = await SignedInAsync();
+        var old = _store.Load()!;
+        var files = new FailingFiles { Failure = (Exception)Activator.CreateInstance(error, "C:\\ProgramData\\NexusPC\\account.dat")! };
+        using var client = ClientWith(fake, files);
+
+        (_plan, fake.EntitlementState) = ("free", "revoked");
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal((EntitlementState.Revoked, "free"), (_tracker.Current.State, _tracker.Current.Plan));
+        Assert.Equal(old, _store.Load());
+
+        (_plan, fake.EntitlementState) = ("pro", "active");
+        _time.Now = _time.Now.AddHours(12);
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal((EntitlementState.Active, "pro"), (_tracker.Current.State, _tracker.Current.Plan));
+        Assert.Equal(old, _store.Load());
+
+        files.Failure = null;
+        _time.Now = _time.Now.AddHours(12);
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        // The unsaved token was never used: every request went with the one on disk.
+        Assert.All(fake.Requests.Where(r => r.Function == "pc-token"), r => Assert.Equal(old, r.Body["refreshToken"]!.GetValue<string>()));
+        Assert.Single(_audit, a => a == "account.token False account.saveFailed");
+        Assert.DoesNotContain(_log.Lines, l => l.Contains("ProgramData", StringComparison.Ordinal));
+        signedIn.Dispose();
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(CryptographicException))]
+    public async Task Sign_in_is_not_ok_when_account_dat_cannot_be_written(Type error)
+    {
+        var (first, fake) = Create();
+        fake.PendingPolls = 0;
+        using var client = ClientWith(fake, new FailingFiles { Failure = (Exception)Activator.CreateInstance(error)! });
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        var status = (await client.LoginStatusAsync(CancellationToken.None)).Data!;
+        Assert.Equal(("failed", "internal"), (status["state"]!.GetValue<string>(), status["error"]!.GetValue<string>()));
+        Assert.False(status["linked"]!.GetValue<bool>());
+        Assert.Equal("pro", status["plan"]!.GetValue<string>()); // the rights in the same answer still count
+        Assert.Null(_store.Load());
+        Assert.Contains("account.login False internal", _audit);
+        first.Dispose();
+    }
+
+    /// <summary>A folder in place of account.dat.tmp: File.Delete throws UnauthorizedAccessException on any OS, root included.</summary>
+    private string BlockAccountFile() => Directory.CreateDirectory(_store.FilePath + ".tmp").FullName;
+
+    [Fact]
+    public async Task Revocation_counts_when_account_dat_cannot_be_deleted()
+    {
+        var (client, fake) = await SignedInAsync();
+        BlockAccountFile();
+        fake.TokenError = "revoked";
+        Assert.Equal(RefreshOutcome.Revoked, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal((EntitlementState.Revoked, "free"), (_tracker.Current.State, _tracker.Current.Plan));
+        Assert.NotNull(_store.Load()); // the deletion really failed
+    }
+
+    [Fact]
+    public async Task Unlink_that_leaves_the_refresh_token_is_an_error_but_goes_free()
+    {
+        var (client, _) = await SignedInAsync();
+        var blocker = BlockAccountFile();
+        var reply = await client.UnlinkAsync(CancellationToken.None);
+        Assert.Equal((false, "internal"), (reply.Ok, reply.Error));
+        Assert.Equal("free", _tracker.Current.Plan);
+        Assert.Contains("account.unlink False internal", _audit);
+
+        Directory.Delete(blocker);
+        Assert.True((await client.UnlinkAsync(CancellationToken.None)).Ok);
+        Assert.Null(_store.Load());
+    }
+
+    public static TheoryData<string> UnreadableAnswers => new() { "duplicate", "nested duplicate", "charset", "surrogate", "array", "html" };
+
+    [Theory]
+    [MemberData(nameof(UnreadableAnswers))]
+    public async Task Unreadable_answer_is_offline_and_keeps_the_token(string kind)
+    {
+        var (client, fake) = await SignedInAsync();
+        var old = _store.Load();
+        fake.TokenContent = granted =>
+        {
+            var json = granted.ToJsonString();
+            var content = new StringContent(kind switch
+            {
+                "duplicate" => json[..^1] + ",\"refreshToken\":\"x\"}",
+                "nested duplicate" => json[..^1] + ",\"more\":{\"a\":1,\"a\":2}}",
+                "surrogate" => """{"refreshToken":"\ud800","entitlement":"x"}""",
+                "array" => "[" + json + "]",
+                "html" => "<html>proxy</html>",
+                _ => json,
+            }, Encoding.UTF8, "application/json");
+            if (kind == "charset")
+            {
+                content.Headers.ContentType!.CharSet = "no-such-charset";
+            }
+            return content;
+        };
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(old, _store.Load());
+        Assert.Equal(EntitlementState.Active, _tracker.Current.State);
+        Assert.Empty(_log.Warnings);
+
+        fake.TokenContent = null;
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_caller_does_not_cancel_a_request_already_sent()
+    {
+        var (client, fake) = await SignedInAsync();
+        var old = _store.Load();
+        fake.HoldTokenAnswers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var caller = new CancellationTokenSource();
+        var refresh = client.RefreshAsync(caller.Token);
+        Assert.True(await fake.TokenProcessed.WaitAsync(TimeSpan.FromSeconds(10)));
+        await caller.CancelAsync();
+        Assert.False(refresh.IsCompleted);
+        fake.HoldTokenAnswers.SetResult();
+        Assert.Equal(RefreshOutcome.Updated, (await refresh).Outcome);
+        Assert.Equal(0, fake.AbandonedAnswers);
+        Assert.NotEqual(old, _store.Load());
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        // Nothing new starts for a cancelled caller.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.RefreshAsync(caller.Token));
+        Assert.Equal(1, fake.TokenRequests);
+    }
+
+    [Fact]
+    public async Task Answers_lost_for_three_days_do_not_sign_the_pc_out()
+    {
+        var (client, fake) = await SignedInAsync();
+        fake.LoseTokenAnswers = 3;
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        _time.Now = _time.Now.AddDays(3);
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(fake.CurrentRefresh, _store.Load());
+        Assert.Equal(RefreshOutcome.Updated, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task Fourth_token_repeated_late_within_seven_days_is_reuse()
+    {
+        var (client, fake) = await SignedInAsync();
+        for (var token = 1; token <= 4; token++)
+        {
+            fake.LoseTokenAnswers = 3;
+            Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+            _time.Now = _time.Now.AddSeconds(61);
+            Assert.Equal(token <= 3 ? RefreshOutcome.Updated : RefreshOutcome.Revoked, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        }
+        Assert.Contains("account.token False reuse.detected", _audit);
+        Assert.Null(_store.Load());
+    }
+
+    [Fact]
+    public async Task A_series_of_the_same_failure_is_one_audit_record_and_no_warning()
+    {
+        var (client, fake) = await SignedInAsync();
+        List<string> Tokens() => [.. _audit.Where(a => a.StartsWith("account.token", StringComparison.Ordinal))];
+        fake.Down = true;
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        }
+        Assert.Equal(["account.token False transient"], Tokens());
+        Assert.Single(_log.Lines, l => l.Contains("account.token", StringComparison.Ordinal));
+        Assert.Empty(_log.Warnings); // Warning goes to the Windows event log
+
+        fake.Down = false;
+        fake.TokenError = "rate.limited"; // another result
+        await client.RefreshAsync(CancellationToken.None);
+        await client.RefreshAsync(CancellationToken.None);
+        fake.TokenError = null;
+        await client.RefreshAsync(CancellationToken.None);
+        await client.RefreshAsync(CancellationToken.None);
+        fake.Down = true; // a new series
+        await client.RefreshAsync(CancellationToken.None);
+        Assert.Equal(["account.token False transient", "account.token False rate.limited", "account.token True ", "account.token True ",
+            "account.token False transient"], Tokens());
+    }
+
+    [Fact]
+    public async Task Answer_without_the_needed_fields_is_a_failure_recorded_once()
+    {
+        var (client, fake) = await SignedInAsync();
+        var old = _store.Load();
+        fake.TokenContent = _ => new StringContent("{}", Encoding.UTF8, "application/json");
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Equal(RefreshOutcome.Offline, (await client.RefreshAsync(CancellationToken.None)).Outcome);
+        Assert.Single(_audit, a => a == "account.token False ");
+        Assert.Equal(old, _store.Load());
+    }
+
+    [Fact]
+    public async Task Login_is_active_only_while_its_code_is_valid()
+    {
+        var (client, fake) = Create();
+        fake.PendingPolls = 0;
+        Assert.False(client.LoginActive);
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        Assert.True(client.LoginActive);
+        _time.Now = _time.Now.AddSeconds(299);
+        Assert.True(client.LoginActive);
+        _time.Now = _time.Now.AddSeconds(1); // abandoned: nobody asks login.status any more
+        Assert.False(client.LoginActive);
+
+        Assert.True((await client.StartLoginAsync(CancellationToken.None)).Ok);
+        _time.Now = _time.Now.AddSeconds(5);
+        Assert.Equal("ok", (await client.LoginStatusAsync(CancellationToken.None)).Data!["state"]!.GetValue<string>());
+        Assert.False(client.LoginActive);
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler

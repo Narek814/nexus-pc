@@ -55,6 +55,9 @@ public interface IEntitlementStore
 
     /// <summary>May throw (disk full, file in use): the tracker keeps the state in memory and tries again.</summary>
     void Save(EntitlementRecord record);
+
+    /// <summary>Removes the saved state, if there is one. May throw: the tracker treats that as "still there".</summary>
+    void Delete();
 }
 
 public interface IEntitlementClock
@@ -140,6 +143,23 @@ public sealed class EntitlementTracker
         }
     }
 
+    /// <summary>
+    /// When the server issued what is in force now (the token, or the revocation that replaced it). Null = nothing from
+    /// the server is in force (never asked, or the saved token was dropped on load): ask it at once.
+    /// </summary>
+    public DateTimeOffset? IssuedAt
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _record.MaxIat > 0 && (_token is not null || _record.Revoked)
+                    ? DateTimeOffset.FromUnixTimeSeconds(_record.MaxIat)
+                    : null;
+            }
+        }
+    }
+
     public EntitlementStatus Current
     {
         get
@@ -202,7 +222,11 @@ public sealed class EntitlementTracker
         }
     }
 
-    /// <summary>The server reported the entitlement revoked: Free at once, no grace, until a newer token.</summary>
+    /// <summary>
+    /// The server reported the entitlement revoked: Free at once, no grace, until a newer token. If that cannot be
+    /// saved, the saved state (still with the paid token) is deleted, so that a restart does not bring the plan back;
+    /// the next successful save writes the file again with the revocation.
+    /// </summary>
     public void MarkRevoked()
     {
         lock (_lock)
@@ -211,6 +235,23 @@ public sealed class EntitlementTracker
             _record = _record with { Revoked = true, Token = null, UptimeMs = 0, MaxIat = Math.Max(_record.MaxIat, _token?.Iat ?? 0) };
             _token = null;
             Save();
+            if (_saveError is not null)
+            {
+                TryDeleteSaved();
+            }
+        }
+    }
+
+    private void TryDeleteSaved()
+    {
+        try
+        {
+            _store.Delete();
+        }
+#pragma warning disable CA1031 // As in Save: a storage failure must never reach the caller; the save is tried again.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
     }
 

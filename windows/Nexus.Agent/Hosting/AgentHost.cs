@@ -220,6 +220,9 @@ internal static class AgentHost
         builder.Services.AddSingleton<LocalServices>(services);
         builder.Services.AddSingleton(_ => new AdminService(services));
         builder.Services.AddHostedService(sp => new EntitlementLoop(services.Entitlements, sp.GetRequiredService<ILogger<EntitlementLoop>>()));
+        // After EntitlementLoop: services stop in reverse order, so its last save includes an answer that came while stopping.
+        builder.Services.AddHostedService(sp => new AccountRefreshLoop(() => services.Account, services.Entitlements, options.Time,
+            new Account.RefreshSchedule(options.Time.GetUtcNow()), sp.GetRequiredService<ILogger<AccountRefreshLoop>>()));
         AddLocalServices(builder.Services, options, services, options.TrayPath ?? config.TrayPath);
 
         var app = builder.Build();

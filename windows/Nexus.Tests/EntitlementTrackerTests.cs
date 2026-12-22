@@ -44,6 +44,21 @@ internal sealed class MemoryEntitlementStore : IEntitlementStore
         Saved = record;
         Saves++;
     }
+
+    public int Deletes { get; private set; }
+
+    /// <summary>While set, every Delete throws it.</summary>
+    public Exception? DeleteFailure { get; set; }
+
+    public void Delete()
+    {
+        Deletes++;
+        if (DeleteFailure is not null)
+        {
+            throw DeleteFailure;
+        }
+        Saved = null;
+    }
 }
 
 /// <summary>E5: clock rollback, stale tokens, revocation, grace budget.</summary>
@@ -361,8 +376,9 @@ public class EntitlementTrackerTests
         using var _d = doc;
         var token = Token(doc, pc, clock.Wall);
         Assert.True(t.Accept(token).Ok);
-        store.Failure = MemoryEntitlementStore.Error(error);
+        store.Failure = store.DeleteFailure = MemoryEntitlementStore.Error(error); // the old file cannot be removed either
         t.MarkRevoked();
+        Assert.Equal(1, store.Deletes);
         Assert.Equal((EntitlementState.Revoked, "free"), (t.Current.State, t.Current.Plan));
         Assert.Equal(EntitlementTracker.StaleReason, t.Accept(token).Reason);
         Assert.False(store.Saved!.Revoked);
@@ -392,6 +408,7 @@ public class EntitlementTrackerTests
         clock.Wall += 86_400; // the right time again does not bring the grace back
         Assert.Equal(EntitlementState.Expired, t.Current.State);
         Assert.False(store.Saved!.ClockRolledBack);
+        Assert.Equal(0, store.Deletes); // only a revocation removes the file
 
         store.Failure = null;
         clock.Pass(60);
@@ -448,6 +465,89 @@ public class EntitlementTrackerTests
         restarted.Tick();
         Assert.Null(restarted.SaveError);
         Assert.True(store.Saved!.ClockRolledBack);
+    }
+
+    // ---- REF-2 ----
+
+    [Fact]
+    public void Revocation_that_cannot_be_saved_removes_the_file_so_a_restart_is_free()
+    {
+        var dir = Directory.CreateTempSubdirectory("nexus-ent-").FullName;
+        AgentTestHost.TrustTestAccount(); // on Windows the file is SYSTEM-only; in tests the test account too
+        using var doc = EntitlementVerifierTests.Fixture();
+        try
+        {
+            var clock = new FakeEntitlementClock(EntitlementVerifierTests.Now(doc));
+            var pc = EntitlementVerifierTests.PcId(doc);
+            var store = new Nexus.Agent.Storage.EntitlementFileStore(dir);
+            EntitlementTracker Start() => new(new EntitlementVerifier(EntitlementVerifierTests.TestTrust(doc)), pc, store, clock);
+            var t = Start();
+            Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+            Assert.True(File.Exists(store.FilePath));
+            var blocker = Directory.CreateDirectory(store.FilePath + ".tmp"); // every save fails
+
+            t.MarkRevoked();
+            Assert.NotNull(t.SaveError);
+            Assert.False(File.Exists(store.FilePath));
+            Assert.Equal((EntitlementState.None, "free"), (Start().Current.State, Start().Current.Plan));
+            Assert.Equal(EntitlementState.Revoked, t.Current.State);
+
+            blocker.Delete();
+            clock.Pass(60);
+            t.Tick();
+            Assert.Null(t.SaveError);
+            Assert.True(store.Load()!.Revoked);
+            Assert.Equal(EntitlementState.Revoked, Start().Current.State);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Saved_revocation_does_not_delete_the_file()
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.True(t.Accept(Token(doc, pc, clock.Wall)).Ok);
+        t.MarkRevoked();
+        Assert.Equal(0, store.Deletes);
+        Assert.True(store.Saved!.Revoked);
+    }
+
+    [Fact]
+    public void Issued_at_is_the_time_of_what_is_in_force()
+    {
+        var (t, clock, store, pc, doc) = Create();
+        using var _d = doc;
+        Assert.Null(t.IssuedAt);
+        var iat = clock.Wall - 30;
+        Assert.True(t.Accept(Token(doc, pc, iat)).Ok);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(iat), t.IssuedAt);
+        clock.Pass(9 * 86_400); // expired: still the last answer of the server
+        Assert.Equal(EntitlementState.Expired, t.Current.State);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(iat), t.IssuedAt);
+
+        // A saved token this build does not trust any more is dropped: ask at once.
+        var otherKeys = new EntitlementTracker(new EntitlementVerifier(new EntitlementTrust([], [], "nexus-test-issuer")), pc,
+            new MemoryEntitlementStore { Saved = store.Saved }, clock);
+        Assert.Null(otherKeys.IssuedAt);
+
+        t.MarkRevoked();
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(iat), t.IssuedAt);
+        var restarted = new EntitlementTracker(new EntitlementVerifier(EntitlementVerifierTests.TestTrust(doc)), pc, store, clock);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(iat), restarted.IssuedAt);
+    }
+
+    [Fact]
+    public void Issued_at_is_null_after_a_revocation_without_any_token()
+    {
+        var (t, _, _, _, doc) = Create();
+        using var _d = doc;
+        t.MarkRevoked();
+        Assert.Equal(EntitlementState.Revoked, t.Current.State);
+        Assert.Null(t.IssuedAt);
     }
 
     [Fact]

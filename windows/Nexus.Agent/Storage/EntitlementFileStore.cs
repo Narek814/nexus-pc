@@ -82,6 +82,9 @@ internal sealed class EntitlementFileStore(string dataDirectory) : IEntitlementS
         File.Move(temp, FilePath, overwrite: true);
     }
 
+    /// <summary>Only entitlement.json: a left-over temp file is never read and <see cref="Load"/> removes it.</summary>
+    public void Delete() => File.Delete(FilePath);
+
     /// <summary>SYSTEM in production; the test account is added only while AgentPaths.TestTrustedSids is set (tests).</summary>
     [SupportedOSPlatform("windows")]
     internal static IReadOnlySet<string> AllowedAccess() => ProtectedFile.AllowedAccess();
