@@ -269,7 +269,8 @@ public sealed class InputProtocolTests : IAsyncLifetime
         // Five successful moves in a minute: one audit line, not five.
         var audit = await File.ReadAllLinesAsync(_host.Services.Audit.FilePath);
         Assert.Single(audit, line => line.Contains("\"input.move\"", StringComparison.Ordinal) && line.Contains("\"ok\":true", StringComparison.Ordinal));
-        Assert.Single(audit, line => line.Contains("\"input.move\"", StringComparison.Ordinal) && line.Contains("permissionDenied", StringComparison.Ordinal));
+        var requests = await File.ReadAllLinesAsync(_host.Services.Audit.RequestsFilePath);
+        Assert.Single(requests, line => line.Contains("\"input.move\"", StringComparison.Ordinal) && line.Contains("permissionDenied", StringComparison.Ordinal));
     }
 
     [Fact]

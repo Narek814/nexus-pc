@@ -257,9 +257,10 @@ internal static class AgentHost
         return app;
     }
 
-    /// <summary>Both modes: metrics, OpenRGB, automations, the tray channel and the admin pipe.</summary>
+    /// <summary>Both modes: audit summaries, metrics, OpenRGB, automations, the tray channel and the admin pipe.</summary>
     private static void AddLocalServices(IServiceCollection collection, AgentHostOptions options, LocalServices services, string? trayPath)
     {
+        collection.AddHostedService(sp => new AuditLoop(services.Audit, sp.GetRequiredService<ILogger<AuditLoop>>())); // first: stops after the services that still write
         collection.AddHostedService(sp => new MetricsLoop(services.Metrics, sp.GetRequiredService<ILogger<MetricsLoop>>()));
         collection.AddSingleton(sp => new OpenRgbHost(options.OpenRgbExecutable, OpenRgbHost.ConfigDirectory(options.DataDirectory), options.OpenRgbPort, sp.GetRequiredService<ILogger<OpenRgbHost>>(),
             options.OpenRgbOwners, OpenRgbHost.PinnedSha256, start: null, anyOs: false));

@@ -58,6 +58,10 @@ internal sealed class FaultyAuditFiles : IAuditFiles
     public volatile Exception? MoveError;
     /// <summary>Any write containing this text fails, whichever the file.</summary>
     public volatile string? FailText;
+    /// <summary>Opening audit.requests.log fails with this.</summary>
+    public volatile Exception? RequestsError;
+    /// <summary>How many times audit.log was opened (or tried).</summary>
+    public int MainOpens;
 
     public static IOException NoSpace() => new("disk full", unchecked((int)0x80070070));
 
@@ -82,6 +86,14 @@ internal sealed class FaultyAuditFiles : IAuditFiles
         if (reserve && ReserveBroken)
         {
             throw new UnauthorizedAccessException();
+        }
+        if (path.EndsWith("audit.requests.log", StringComparison.Ordinal) && RequestsError is { } requests)
+        {
+            throw requests;
+        }
+        if (path.EndsWith("audit.log", StringComparison.Ordinal))
+        {
+            Interlocked.Increment(ref MainOpens);
         }
         if (!reserve && OpenError is { } error)
         {
@@ -257,14 +269,24 @@ public sealed class AuditLogTests : IDisposable
     {
         var log = New();
         _files.Break();
-        Assert.False(log.Record(null, "power.shutdown", false, ErrorCodes.AuthRequired, null, useReserve: false, refused: true));
-        Assert.False(log.Record(null, "<sent by a stranger>", false, ErrorCodes.UnknownCommand, null, useReserve: false, refused: true));
+        for (var i = 0; i < 3; i++)
+        {
+            log.RecordRequest(null, "power.shutdown", false, ErrorCodes.AuthRequired, null);
+        }
+        log.RecordRequest(null, "<sent by a stranger>", false, ErrorCodes.UnknownCommand, null);
         Assert.False(log.TryBegin("d", "power.shutdown", Guid.NewGuid(), null));
         _files.Repair();
-        Assert.True(log.Record(null, "power.lock", false, ErrorCodes.AuthRequired, null, useReserve: false, refused: true));
-        Assert.Equal("""{"power.shutdown":1,"refused":2}""", Lines()[0]["types"]!.ToJsonString());
-        Assert.Equal("""{"ts":"2026-12-22T10:00:00+00:00","device":null,"type":"power.lock","ok":false,"error":"auth.required","remote":null}""",
-            File.ReadAllLines(LogPath)[1]); // a written line is the same as ever
+        _time.Now += TimeSpan.FromSeconds(1);
+        log.RecordRequest(null, "power.lock", false, ErrorCodes.AuthRequired, null);
+        Assert.Equal("""{"ts":"2026-12-22T10:00:01+00:00","device":null,"type":"power.lock","ok":false,"error":"auth.required","remote":null}""",
+            Assert.Single(File.ReadAllLines(log.RequestsFilePath))); // a written line is the same as ever
+        log.Flush(all: true);
+        Assert.Equal("""{"power.shutdown":1}""", Assert.Single(Lines())["types"]!.ToJsonString());
+        var requests = Parse(log.RequestsFilePath);
+        Assert.Equal(3, AuditCount.Of(requests, "power.shutdown", ErrorCodes.AuthRequired));
+        Assert.Equal(1, AuditCount.Of(requests, "?", ErrorCodes.UnknownCommand));
+        Assert.Equal(1, AuditCount.Of(requests, "power.lock", ErrorCodes.AuthRequired));
+        Assert.Equal(3, requests.Count);
     }
 
     [Fact]
@@ -427,6 +449,7 @@ public sealed class AuditLogTests : IDisposable
         Assert.Empty(_events);
         Assert.False(log.Record("d", "power.sleep", true, null, null));
         _files.Full = false;
+        _time.Now += TimeSpan.FromSeconds(1); // without a reserve a failing log is tried once a second
         Assert.True(log.Record("d", "power.sleep", true, null, null));
         AssertReserveClean();
         _files.Full = true;
@@ -478,7 +501,7 @@ public sealed class AuditLogTests : IDisposable
         Assert.Equal("power.lock", Assert.Single(Parse(ReservePath))["type"]!.GetValue<string>());
     }
 
-    private void FillLog(long bytes) => File.WriteAllText(LogPath, new string('x', (int)bytes - 1) + "\n");
+    private void FillLog(long bytes) => AuditCount.Fill(LogPath, bytes);
 
     [Fact]
     public void Rotation_keeps_one_previous_file()
@@ -558,13 +581,15 @@ public sealed class AuditLogTests : IDisposable
     }
 
     [Fact]
-    public void Data_folder_repair_knows_the_reserve()
+    public void Data_folder_repair_knows_the_audit_files()
     {
         var root = TestPaths.Root;
         var fs = new FakeDataFileSystem();
         fs.AddDirectory(Path.GetDirectoryName(root)!);
         fs.AddDirectory(root).Protected = true;
         fs.AddFile(Path.Combine(root, "audit.log.reserve"), "\n");
+        fs.AddFile(Path.Combine(root, "audit.requests.log"), "\n");
+        fs.AddFile(Path.Combine(root, "audit.requests.log.1"), "\n");
         fs.AddFile(Path.Combine(root, "stranger.txt"), "?");
         var scan = Nexus.Core.Storage.DataDirectoryScanner.Scan(fs, root, Nexus.Core.Storage.DataDirectoryPolicy.TrustedSids);
         Assert.Equal(["stranger.txt"], Nexus.Core.Storage.DataDirectoryRepair.UnknownObjects(scan));
@@ -671,6 +696,8 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         [.. File.ReadAllLines(_host.Services.Audit.FilePath).Where(l => l.Length > 0).Select(l => JsonNode.Parse(l)!)
             .Where(l => type is null || l["type"]!.GetValue<string>() == type)];
 
+    private List<JsonNode> Requests() => AuditCount.Read(_host.Services.Audit.RequestsFilePath);
+
     private static JsonObject Rule(string json) => new() { ["automation"] = JsonNode.Parse(json) };
 
     private static JsonObject Move() => new() { ["dx"] = 1, ["dy"] = 1 };
@@ -726,10 +753,12 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         Assert.True((await client.RequestAsync("power.lock")).IsOk());
         Assert.Contains("lock", tray.Desktop.Calls);
         var missed = Assert.Single(Lines(AuditLog.MissedType));
-        Assert.Equal(13, missed["count"]!.GetValue<int>());
-        Assert.Equal(6, missed["types"]!["pc.status"]!.GetValue<int>());
+        Assert.Equal(7, missed["count"]!.GetValue<int>());
+        Assert.Null(missed["types"]!["pc.status"]);
         Assert.Equal(1, missed["types"]!["power.shutdown"]!.GetValue<int>());
         Assert.Equal(2, Lines("power.lock").Count);
+        _host.Services.Audit.Flush(all: true);
+        Assert.Equal(6, AuditCount.Of(Requests(), "pc.status"));
     }
 
     [Fact]
@@ -770,6 +799,7 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         var reserve = _host.Services.Audit.FilePath + ".reserve";
         List<string> InReserve() => [.. File.ReadAllLines(reserve).Where(l => l.Length > 0)];
 
+        _host.Services.Pairing.Start();
         _files.Full = true;
         Assert.True((await client.RequestAsync("power.shutdown", new JsonObject { ["delaySeconds"] = 600 }, confirmed: true)).IsOk());
         Assert.Single(_host.Power!.Calls);
@@ -788,7 +818,7 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         Assert.Equal(2, InReserve().Count);
 
         _files.Full = false;
-        Assert.True((await client.RequestAsync("pc.status")).IsOk());
+        _host.Services.Audit.Flush(all: false);
         var lines = Lines("power.shutdown");
         Assert.Equal("begin", lines[0]["phase"]!.GetValue<string>());
         Assert.True(lines[1]["ok"]!.GetValue<bool>());
@@ -807,6 +837,7 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         Assert.True((await client.RequestAsync("power.shutdown", new JsonObject { ["delaySeconds"] = 600 }, confirmed: true)).IsOk());
         Assert.Single(_host.Power!.Calls);
         Assert.True((await client.RequestAsync("pc.status")).IsOk());
+        _host.Services.Audit.Flush(all: false);
         Assert.Equal("begin", Assert.Single(Lines("power.shutdown"))["phase"]!.GetValue<string>());
         Assert.Equal(1, Assert.Single(Lines(AuditLog.MissedType))["types"]!["power.shutdown"]!.GetValue<int>());
     }
@@ -822,6 +853,7 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         Assert.True((await client.RequestAsync("power.sleep")).IsOk()); // the PC acts a second after the answer
         Assert.True((await client.RequestAsync("pc.status")).IsOk());
         Assert.Contains("Sleep", _host.Power.Calls);
+        _host.Services.Audit.Flush(all: false);
         Assert.Equal(1, Assert.Single(Lines(AuditLog.MissedType))["types"]!["power.sleep.deferred"]!.GetValue<int>());
     }
 
@@ -875,7 +907,7 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         _host.Services.Automations!.Tick();
         await AgentIntegrationTests.WaitUntil(() => tray.Desktop.Calls.Contains("lock"));
         await _host.Services.Automations.IdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.True((await client.RequestAsync("pc.status")).IsOk());
+        _host.Services.Audit.Flush(all: false);
         if (broken)
         {
             Assert.Empty(Lines(AuditLog.TriggeredType));
@@ -906,16 +938,17 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         ];
         foreach (var (json, code, type) in messages)
         {
-            var before = Lines().Count;
             var response = await client.SendRawAsync(json);
             Assert.False(response.IsOk());
             Assert.Equal(code, response.ErrorCode());
             Assert.True((await client.RequestAsync("system.hello")).IsOk());
-            var line = Lines()[before];
-            Assert.False(line["ok"]!.GetValue<bool>());
-            Assert.Equal(code, line["error"]!.GetValue<string>());
-            Assert.Equal(type, line["type"]!.GetValue<string>());
         }
+        _host.Services.Audit.Flush(all: true);
+        foreach (var same in messages.GroupBy(m => (m.Type, m.Code)))
+        {
+            Assert.Equal(same.Count(), AuditCount.Of(Requests().Where(l => !l["ok"]!.GetValue<bool>()), same.Key.Type, same.Key.Code));
+        }
+        Assert.Equal(messages.Length, AuditCount.Of(Requests().Where(l => !l["ok"]!.GetValue<bool>())));
     }
 
     [Fact]
@@ -927,7 +960,7 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         using var __ = key;
         Assert.Equal(ErrorCodes.InvalidPayload, (await client.SendRawAsync(Raw("apps.launch", """{"appId":"\ud800"}"""))).ErrorCode());
         Assert.Empty(tray.Desktop.Calls);
-        Assert.Equal(ErrorCodes.InvalidPayload, Assert.Single(Lines("apps.launch"))["error"]!.GetValue<string>());
+        Assert.Equal(ErrorCodes.InvalidPayload, Assert.Single(Requests(), l => l["type"]!.GetValue<string>() == "apps.launch")["error"]!.GetValue<string>());
         Assert.True((await client.RequestAsync("pc.status")).IsOk());
     }
 
@@ -942,8 +975,9 @@ public sealed class AuditProtocolTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.AuthRequired, (await stranger.RequestAsync("power.shutdown", new JsonObject { ["delaySeconds"] = 0 })).ErrorCode());
         Assert.Equal(ErrorCodes.Internal, (await client.RequestAsync("power.lock")).ErrorCode());
         _files.Repair();
-        Assert.True((await client.RequestAsync("pc.status")).IsOk());
-        Assert.Equal("""{"power.lock":1,"refused":1}""", Assert.Single(Lines(AuditLog.MissedType))["types"]!.ToJsonString());
+        _host.Services.Audit.Flush(all: true);
+        Assert.Equal(1, AuditCount.Of(Requests(), "power.shutdown", ErrorCodes.AuthRequired));
+        Assert.Equal("""{"power.lock":1}""", Assert.Single(Lines(AuditLog.MissedType))["types"]!.ToJsonString());
     }
 
     [Fact]
@@ -1049,6 +1083,7 @@ public sealed class AuditStartTests : IDisposable
         Assert.True((await client.RequestAsync("system.hello")).IsOk());
         Assert.Contains(AuditLog.AccessDenied, Assert.Single(_events), StringComparison.Ordinal);
         // Pairing is an action: refused, and the connection stays.
+        host.Services.Pairing.Start();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         Assert.Equal(ErrorCodes.Internal, (await client.PairAsync("12345678", "New", key)).ErrorCode());
         Assert.True((await client.RequestAsync("system.hello")).IsOk());
@@ -1076,6 +1111,10 @@ public sealed class AuditStartTests : IDisposable
         try
         {
             Assert.NotNull(host.Services.GetService<LocalServices>());
+            // Services stop in the reverse order: AuditLoop must be older than whatever still writes while stopping.
+            var hosted = host.Services.GetServices<IHostedService>().ToList();
+            var loop = hosted.FindIndex(s => s is AuditLoop);
+            Assert.InRange(loop, 0, hosted.FindIndex(s => s is AutomationService) - 1);
             Assert.Equal(2, _events.Count);
             Assert.Contains(_events, e => e.Contains(AuditLog.AccessDenied, StringComparison.Ordinal));
             Assert.Contains(_events, e => e.Contains("protection key", StringComparison.Ordinal));
