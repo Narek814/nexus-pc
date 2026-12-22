@@ -1,0 +1,78 @@
+{
+ "id": "w09-a4-workday",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "auto",
+   "l1": {
+    "en": "Ready for work —",
+    "ru": "ПК готов"
+   },
+   "l2": {
+    "en": "on its own",
+    "ru": "к работе сам"
+   },
+   "say": {
+    "en": "Your PC, ready for work.",
+    "ru": "ПК готов к работе сам."
+   }
+  },
+  {
+   "type": "sched",
+   "d": 9,
+   "pro": true,
+   "act": "profile",
+   "from": "08:59",
+   "clock": "09:00",
+   "clockAt": {
+    "en": "@nine|2.5",
+    "ru": "@девять|2.5"
+   },
+   "tag": {
+    "en": "AUTOMATION",
+    "ru": "АВТОМАТИЗАЦИЯ"
+   },
+   "l1": {
+    "en": "09:00 —",
+    "ru": "09:00 —"
+   },
+   "l2": {
+    "en": "work profile",
+    "ru": "рабочий профиль"
+   },
+   "hi2": true,
+   "say": {
+    "en": "At nine, it runs your work profile.",
+    "ru": "В девять запускается рабочий профиль."
+   }
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "screen": "home",
+   "l1": {
+    "en": "Editor, browser, chat —",
+    "ru": "Редактор, браузер, чат —"
+   },
+   "l2": {
+    "en": "already open",
+    "ru": "уже открыты"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Editor, browser, chat — open.",
+    "ru": "Редактор, браузер, чат — открыты."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

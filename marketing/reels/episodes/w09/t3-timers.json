@@ -1,0 +1,111 @@
+{
+ "id": "w09-t3-timers",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "10, 30",
+    "ru": "10, 30"
+   },
+   "l2": {
+    "en": "or 60 minutes?",
+    "ru": "или 60 минут?"
+   },
+   "say": {
+    "en": "Ten, thirty or sixty minutes?",
+    "ru": "Десять, тридцать или шестьдесят?"
+   }
+  },
+  {
+   "type": "title",
+   "d": 6,
+   "game": true,
+   "screen": "home",
+   "count": {
+    "en": [
+     [
+      0.5,
+      10,
+      "MATCH"
+     ],
+     [
+      1.9,
+      30,
+      "EPISODE"
+     ],
+     [
+      3.5,
+      60,
+      "DOWNLOAD"
+     ]
+    ],
+    "ru": [
+     [
+      0.5,
+      10,
+      "МАТЧ"
+     ],
+     [
+      1.7,
+      30,
+      "СЕРИЯ"
+     ],
+     [
+      3.1,
+      60,
+      "ЗАГРУЗКА"
+     ]
+    ]
+   },
+   "l1": {
+    "en": "Match. Episode.",
+    "ru": "Матч. Серия."
+   },
+   "l2": {
+    "en": "Download.",
+    "ru": "Загрузка."
+   },
+   "hi2": true,
+   "say": {
+    "en": "A match. An episode. A download.",
+    "ru": "Матч. Серия. Загрузка."
+   }
+  },
+  {
+   "type": "power",
+   "d": 9,
+   "mood": "night",
+   "timer": 30,
+   "tapAt": 1.2,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "TIMER",
+    "ru": "ТАЙМЕР"
+   },
+   "l1": {
+    "en": "Set a timer —",
+    "ru": "Поставь таймер —"
+   },
+   "l2": {
+    "en": "PC shuts down",
+    "ru": "ПК выключится сам"
+   },
+   "hi2": true,
+   "say": {
+    "en": "Set a timer — your PC shuts down.",
+    "ru": "Поставь таймер — ПК выключится сам."
+   }
+  },
+  {
+   "type": "end",
+   "d": 8,
+   "say": {
+    "en": "Nexus PC. On the App Store.",
+    "ru": "Нексус Пи-Си. Ссылка в профиле."
+   }
+  }
+ ]
+}

@@ -21,7 +21,7 @@
 // the monitor. walk {m}: footprints to the PC and back with metres. touchpad gesture 'scroll' | 'right' | 'drag'.
 // monitor: valuesTo hotter than values = the load climbs. sched act 'off': Turn Off Lighting, the lights go out.
 // profile: tap the Gaming profile on Home, 3 app windows open, banner. launch {row, app, kind}: ▶ in Apps.
-// profile prof 1: the Developer card. sched unlit (colour act): dark until the clock. sched act 'shut': Shut Down PC, the PC powers off (unlit: lights already out).
+// profile prof 1: the Developer card. sched unlit (colour act): dark until the clock. sched act 'profile': Run Profile, the Developer apps open. sched act 'shut': Shut Down PC, the PC powers off (unlit: lights already out).
 // files batch n: n photos picked (counter banner), a stream flies to the PC, a grid lands. list items [{t, pro}]: checklist.
 //   end  end card
 // Any scene can carry acts: [{ at, tap:[x,y], card:[x,y,w,h], go:'screen', kind:'push'|'tab'|'fade'|'up', send }]:
@@ -42,7 +42,7 @@ const STR = {
     rendering: 'Rendering', done: 'Done', bright: 'Brightness',
     offAct: 'Turn Off Lighting', apps: (n) => `${n} apps`, profStarted: (p, n) => `${p}: started ${n} of ${n}`, started: (a) => `Started: ${a}`,
     comment: 'Comment', shout: 'From the kitchen', meters: 'm', profiles: ['Gaming', 'Developer'],
-    shutAct: 'Shut Down PC', files: (n) => `${n} files`, selected: (n) => `Selected: ${n}`,
+    shutAct: 'Shut Down PC', profAct: 'Run Profile', files: (n) => `${n} files`, selected: (n) => `Selected: ${n}`,
   },
   ru: {
     store: 'Загрузите в App Store', bio: 'Ссылка в профиле', foot1: 'Для ПК с Windows', foot2: 'Работает в домашней сети',
@@ -52,7 +52,7 @@ const STR = {
     rendering: 'Рендеринг', done: 'Готово', bright: 'Яркость',
     offAct: 'Выключить подсветку', apps: (n) => `${n} прил.`, profStarted: (p, n) => `${p}: запущено ${n} из ${n}`, started: (a) => `Запущено: ${a}`,
     comment: 'Комментарий', shout: 'С кухни', meters: 'м', profiles: ['Игры', 'Разработка'],
-    shutAct: 'Выключить ПК', files: (n) => `${n} файлов`, selected: (n) => `Выбрано: ${n}`,
+    shutAct: 'Выключить ПК', profAct: 'Запустить профиль', files: (n) => `${n} файлов`, selected: (n) => `Выбрано: ${n}`,
   },
 };
 
@@ -769,22 +769,25 @@ function typeBehaviour(s, S) {
     }
     case 'sched': {
       const cardAt = 0.8, clockAt = s.clockAt ?? 3.0, from = s.from || '18:59', to = s.clock || '19:00', hex = s.hex || '#FF4D9A';
-      const off = s.act === 'off', shut = s.act === 'shut', act = shut ? S.shutAct : off ? S.offAct : S.schedAct;   // off: the real "Turn Off Lighting" action
+      const off = s.act === 'off', shut = s.act === 'shut', prof = s.act === 'profile', act = prof ? S.profAct : shut ? S.shutAct : off ? S.offAct : S.schedAct;
+      const open = [0, 1, 2].map((k) => clockAt + 0.6 + k * 0.4), kinds = ['code', 'browser', 'chat'];   // profile: the Developer apps open   // off: the real "Turn Off Lighting" action
       return {
         screen: s.screen || 'auto', taps: [], pulses: [clockAt],
         cards: [{ at: cardAt, out: d - 1.0, still: 'auto', rect: [22, 436, 548, 258], tx: 40, ty: 980, tw: 700 }],
         phone: (ctx) => schedPaint(ctx, to, S, act), phoneOn: 'auto', cardPaint: (ctx) => schedPaint(ctx, to, S, act),
         hits: [[cardAt, 'card: schedule', 'pop', { pitch: 'E5', gain: 0.8 }], [clockAt, `${to} on PC`, 'tick'],
-          shut ? [clockAt + 0.15, 'PC powers off', 'thud', { pitch: 140, to: 50, gain: 0.8 }]
+          ...(prof ? open.map((a, k) => [a, `app ${k + 1} opens`, 'pop', { pitch: ['C5', 'E5', 'G5'][k], gain: 0.6 }]) : []),
+          prof ? [clockAt + 0.15, 'profile runs', 'blip', { pitch: 'D6', gain: 0.6 }] : shut ? [clockAt + 0.15, 'PC powers off', 'thud', { pitch: 140, to: 50, gain: 0.8 }]
           : off ? [clockAt + 0.15, 'lights off', 'thud', { pitch: 120, to: 60, gain: 0.5 }] : [clockAt + 0.15, 'lights change', 'blip', { pitch: 'D6', gain: 0.6 }]],
-        state: shut ? (l) => ({ violet: 1, unlit: s.unlit ? 1 : 0, off: ease(l, clockAt + 0.2, clockAt + 0.7, E.inOutCubic) })
+        state: prof ? null : shut ? (l) => ({ violet: 1, unlit: s.unlit ? 1 : 0, off: ease(l, clockAt + 0.2, clockAt + 0.7, E.inOutCubic) })
           : off ? (l) => ({ violet: 1, unlit: ease(l, clockAt + 0.1, clockAt + 0.9, E.inOutCubic) })
           : (l) => ({ ...(s.unlit ? { unlit: 1 - ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}),   // unlit: lights come on at the clock
             ...(l >= clockAt + 0.1 ? { tint: hex, tintK: ease(l, clockAt + 0.1, clockAt + 0.8, E.inOutCubic) } : {}) }),
-        backGlow: shut ? (l) => (s.unlit ? 0 : 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)))
+        backGlow: prof ? null : shut ? (l) => (s.unlit ? 0 : 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)))
           : off ? (l) => 0.8 * (1 - ease(l, clockAt + 0.1, clockAt + 0.9)) : (l) => ease(l, clockAt + 0.1, clockAt + 0.8) * 0.8 * (1 - ease(l, d + 2, d + 6)),
         monitor: (ctx, l) => {
-          const ck = ease(l, 0.5, 1.0) * (1 - ease(l, d - 0.4, d));
+          if (prof) open.forEach((a, k) => { const kk = springU(l, a, SPRING.snappy) * (1 - ease(l, d - 0.4, d)); if (kk > 0.01) appWin(ctx, SCR.x + 22 + k * 74, SCR.y + 18 + k * 30, 260, 150, kinds[k], kk, l); });
+          const ck = ease(l, 0.5, 1.0) * (1 - ease(l, prof ? clockAt + 0.4 : d - 0.4, prof ? clockAt + 0.8 : d));
           if (ck <= 0) return;
           withAlpha(ctx, ck, () => {
             ctx.fillStyle = 'rgba(6,6,12,0.55)'; ctx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);

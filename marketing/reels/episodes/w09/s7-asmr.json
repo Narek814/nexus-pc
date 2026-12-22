@@ -1,0 +1,63 @@
+{
+ "id": "w09-s7-asmr",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 6,
+   "mood": "night",
+   "heat": true,
+   "hum": true,
+   "screen": "home",
+   "l1": {
+    "en": "The best sound",
+    "ru": "Самый приятный"
+   },
+   "l2": {
+    "en": "of the evening",
+    "ru": "звук вечера"
+   }
+  },
+  {
+   "type": "power",
+   "d": 8,
+   "mood": "night",
+   "cool": true,
+   "tapAt": 2.6,
+   "cardAt": 0.5,
+   "tag": {
+    "en": "SHUT DOWN",
+    "ru": "ВЫКЛЮЧЕНИЕ"
+   },
+   "l1": {
+    "en": "One tap.",
+    "ru": "Одно касание."
+   },
+   "l2": {
+    "en": "Click.",
+    "ru": "Щёлк."
+   },
+   "hi2": true
+  },
+  {
+   "type": "title",
+   "d": 5,
+   "mood": "night",
+   "asleep": true,
+   "screen": "home",
+   "l1": {
+    "en": "And",
+    "ru": "И"
+   },
+   "l2": {
+    "en": "silence",
+    "ru": "тишина"
+   },
+   "hi2": true
+  },
+  {
+   "type": "end",
+   "d": 8
+  }
+ ]
+}

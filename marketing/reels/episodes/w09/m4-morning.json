@@ -1,0 +1,105 @@
+{
+ "id": "w09-m4-morning",
+ "series": "scenario",
+ "scenes": [
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "Morning",
+    "ru": "Утро"
+   },
+   "l2": {
+    "en": "in 5 seconds",
+    "ru": "за 5 секунд"
+   },
+   "hi2": true
+  },
+  {
+   "type": "profile",
+   "d": 5,
+   "prof": 1,
+   "tapAt": 1.0,
+   "cardAt": 0.2,
+   "tag": {
+    "en": "1 / 3",
+    "ru": "1 / 3"
+   },
+   "l1": {
+    "en": "Profile —",
+    "ru": "Профиль —"
+   },
+   "l2": {
+    "en": "apps open",
+    "ru": "программы открыты"
+   },
+   "hi2": true
+  },
+  {
+   "type": "rgb",
+   "d": 4,
+   "pro": true,
+   "colors": [
+    {
+     "at": 0.9,
+     "hex": "#FF9A3C"
+    }
+   ],
+   "tag": {
+    "en": "2 / 3",
+    "ru": "2 / 3"
+   },
+   "l1": {
+    "en": "Lights —",
+    "ru": "Подсветка —"
+   },
+   "l2": {
+    "en": "warm",
+    "ru": "тёплая"
+   },
+   "hi2": true
+  },
+  {
+   "type": "monitor",
+   "d": 5,
+   "values": {
+    "cpu": 34,
+    "gpu": 22,
+    "ram": 48,
+    "temp": 52
+   },
+   "tag": {
+    "en": "3 / 3",
+    "ru": "3 / 3"
+   },
+   "l1": {
+    "en": "PC —",
+    "ru": "ПК —"
+   },
+   "l2": {
+    "en": "all good",
+    "ru": "в порядке"
+   },
+   "hi2": true
+  },
+  {
+   "type": "title",
+   "d": 4,
+   "screen": "home",
+   "l1": {
+    "en": "Ready.",
+    "ru": "Готово."
+   },
+   "l2": {
+    "en": "Coffee?",
+    "ru": "Кофе?"
+   },
+   "hi2": true
+  },
+  {
+   "type": "end",
+   "d": 8
+  }
+ ]
+}
