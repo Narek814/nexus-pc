@@ -13,6 +13,10 @@ on:
         description: 'Pause downloads: publish the site and third-party sources WITHOUT the installer (CI/installer is skipped; version is still checked as X.Y.Z)'
         type: boolean
         default: false
+      without_pro_check:
+        description: 'Agent without the Pro check (only for versions below 0.4.0, before the iOS app is in the App Store)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,6 +50,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ inputs.version }}
+      pro_check: ${{ !inputs.without_pro_check }}
     secrets:
       NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
       NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}

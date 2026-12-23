@@ -65,7 +65,7 @@ public sealed class EntitlementTrust
 /// <summary>
 /// Values built into the agent. One table for Debug and Release builds (ENT-ON-1): issuer "nexus-pc-entitlements"
 /// and three ES256 (P-256) keys: working kid "ent-2026-12", spares "ent-spare-a" and "ent-spare-b"
-/// (SECURITY.md, «Аккаунты и права»). Plan checks are on in every build; release restriction ENT-2 is lifted.
+/// (SECURITY.md, «Аккаунты и права»). Plan checks are on in every build except a release below 0.4.0 made with -p:NexusPlanChecks=off.
 /// The old Debug kid "ent-2026-11" is no longer trusted.
 /// <para>Revoking a kid (adding it to <see cref="RevokedKids"/>) takes effect only on PCs that installed an agent
 /// update containing that change; older agents keep trusting the kid.</para>
@@ -102,5 +102,11 @@ public static class PinnedEntitlementKeys
     /// <summary>Kids revoked by an agent update (ordinal).</summary>
     public static readonly IReadOnlyList<string> RevokedKids = [];
 
-    public static EntitlementTrust Trust { get; } = new(Keys, RevokedKids, Issuer);
+    public static EntitlementTrust Trust { get; } = new(Keys, RevokedKids, BuildIssuer);
+
+#if NEXUS_PLAN_CHECKS_OFF
+    private const string BuildIssuer = UnsetIssuer; // release without the Pro check, see Nexus.Core.csproj
+#else
+    private const string BuildIssuer = Issuer;
+#endif
 }
