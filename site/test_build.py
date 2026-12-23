@@ -35,9 +35,12 @@ class BuildTests(unittest.TestCase):
         out = self.run_build(CONTACT_EMAIL="a@example.org")
         self.assertIn("mailto:a@example.org", (out / "ru/privacy/index.html").read_text(encoding="utf-8"))
 
-    def test_absolute_download_path_rejected(self):
-        with self.assertRaises(build.BuildError):
-            self.run_build(DOWNLOAD_PATH="https://x.example/a.exe")
+    def test_foreign_download_url_rejected(self):
+        good = CFG["DOWNLOAD_URL"]
+        for url in ("https://x.example/a.exe", "downloads/NexusPC-Setup.exe", good + "?x=1",
+                    good.replace("Narek814/nexus-pc", "someone/else"), good.replace("https://", "http://")):
+            with self.subTest(url=url), self.assertRaises(build.BuildError):
+                self.run_build(DOWNLOAD_URL=url)
 
     def test_leftover_placeholder_detected(self):
         out = self.run_build()
@@ -97,7 +100,7 @@ class BuildTests(unittest.TestCase):
 
     def test_pricing_section(self):
         out = self.run_build()
-        dl = CFG["DOWNLOAD_PATH"]
+        dl = CFG["DOWNLOAD_URL"]
         for p, lang in (("index.html", "en"), ("ru/index.html", "ru")):
             t = json.loads((Path(build.__file__).parent / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
             html = (out / p).read_text(encoding="utf-8")
@@ -105,13 +108,12 @@ class BuildTests(unittest.TestCase):
                 i_f, i_p, i_s = (html.index(f'<section id="{s}"') for s in ("features", "pricing", "security"))
                 self.assertTrue(i_f < i_p < i_s)
                 self.assertEqual(html.count('href="#pricing"'), 3)  # desktop nav, menu, featuresNote
-                root = build.rel_root(p)
-                self.assertEqual(html.count(f'href="{root}{dl}" download'), 3)  # hero + two plans
+                self.assertEqual(html.count(f'href="{dl}" download'), 3)  # hero + two plans
                 for k in ("prFreeCtaA11y", "prProCtaA11y", "prProPriceA11y", "prBadge", "prPriceNote",
                           "prFreeListLabel", "prProListLabel", "faqFreeA"):
                     self.assertIn(build.esc(t[k]), html, k)
                 sec = html[i_p:i_s]
-                self.assertNotIn("http", sec)
+                self.assertNotIn("http", sec.replace(dl, ""))  # only the installer link
             for sub in ("privacy", "licenses"):
                 page = (out / p).parent / sub / "index.html"
                 home = build.link_to(build.page_path(lang, sub), build.page_path(lang, ""))
@@ -245,7 +247,7 @@ class BuildTests(unittest.TestCase):
         return res
 
     def test_downloads_paused(self):
-        out = self.run_build(DOWNLOADS_PAUSED="true", DOWNLOAD_PATH="", SIZE_MB="", SHA256="")
+        out = self.run_build(DOWNLOADS_PAUSED="true", DOWNLOAD_URL="", SIZE_MB="", SHA256="")
         for page, refs in self._hrefs(out).items():
             with self.subTest(page=page):
                 self.assertFalse([r for r in refs if "Setup.exe" in r or "downloads/NexusPC" in r])
@@ -277,7 +279,7 @@ class BuildTests(unittest.TestCase):
         for flag in ("", "false"):
             out = self.run_build(DOWNLOADS_PAUSED=flag)
             home = (out / "index.html").read_text(encoding="utf-8")
-            self.assertEqual(home.count('href="' + CFG["DOWNLOAD_PATH"] + '"'), 3)
+            self.assertEqual(home.count('href="' + CFG["DOWNLOAD_URL"] + '"'), 3)
             self.assertIn('id="sha-value"', home)
             self.assertIn('id="faq-verify"', home)
             self.assertIn("Download NexusPC-Setup.exe", home)

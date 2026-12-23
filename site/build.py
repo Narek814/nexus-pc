@@ -6,7 +6,7 @@ Standard library only. Usage:
     python3 -I site/build.py --config release.json [--out site/dist] [--artifacts DIR]
 
 The config is a JSON object with the release placeholders:
-VERSION, SIZE_MB, SHA256, DOWNLOAD_PATH, RELEASE_DATE, THIRD_PARTY_SOURCES_PATH,
+VERSION, SIZE_MB, SHA256, DOWNLOAD_URL, RELEASE_DATE, THIRD_PARTY_SOURCES_PATH,
 YEAR (required) and CONTACT_EMAIL (optional; empty hides the privacy "Contact" block).
 
 The build fails (exit code 1) if a required value is missing/invalid, if any
@@ -45,14 +45,17 @@ ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_
 FOOTER_PAGES = [("terms", "footerTerms"), ("privacy", "footerPrivacy"), ("security", "footerSecurity"),
                 ("support", "footerSupport"), ("licenses", "footerLicenses")]
 
-REQUIRED = ["VERSION", "SIZE_MB", "SHA256", "DOWNLOAD_PATH", "RELEASE_DATE",
+REQUIRED = ["VERSION", "SIZE_MB", "SHA256", "DOWNLOAD_URL", "RELEASE_DATE",
             "THIRD_PARTY_SOURCES_PATH", "YEAR"]
 OPTIONAL = ["CONTACT_EMAIL", "DOWNLOADS_PAUSED"]
 # Not required while downloads are paused (DOWNLOADS_PAUSED = "true").
-PAUSE_OPTIONAL = ("SIZE_MB", "SHA256", "DOWNLOAD_PATH")
+PAUSE_OPTIONAL = ("SIZE_MB", "SHA256", "DOWNLOAD_URL")
 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "object-src 'none'; base-uri 'self'; form-action 'none'")
+
+# The installer lives in GitHub Releases of this repository (tag made by pages.yml).
+DOWNLOAD_URL_RE = re.compile(re.escape(REPO_URL) + r"/releases/download/installer-v[0-9]+(\.[0-9]+){2}-[0-9]+/NexusPC-Setup\.exe")
 
 PLACEHOLDER_RE = re.compile(r"\{[A-Z][A-Z0-9_]*\}")
 
@@ -82,7 +85,9 @@ def validate_config(cfg: dict) -> dict:
     if not paused and not re.fullmatch(r"[0-9a-fA-F]{64}", out["SHA256"]):
         raise BuildError("SHA256 must be 64 hex characters")
     out["SHA256"] = out["SHA256"].upper()
-    for key in ("DOWNLOAD_PATH", "THIRD_PARTY_SOURCES_PATH"):
+    if out["DOWNLOAD_URL"] and not DOWNLOAD_URL_RE.fullmatch(out["DOWNLOAD_URL"]):
+        raise BuildError("DOWNLOAD_URL must be the installer in this repository's GitHub Releases")
+    for key in ("THIRD_PARTY_SOURCES_PATH",):
         p = out[key]
         if not p:
             continue
@@ -265,7 +270,7 @@ def features_note(t: dict) -> str:
 
 def pricing_section(t: dict, root: str, values: dict) -> str:
     """Free / Pro plan cards (spec §4.11). No purchase on the site."""
-    dl = root + esc(values["DOWNLOAD_PATH"])
+    dl = esc(values["DOWNLOAD_URL"])
     if values["DOWNLOADS_PAUSED"]:
         free_cta = pro_cta = f'<p class="download-paused">{esc(t["downloadPaused"])}</p>'
     else:
@@ -369,7 +374,7 @@ def home_page(t: dict, lang: str, values: dict) -> str:
 <h1 id="hero-title">{esc(t["heroTitle"])}</h1>
 <p class="lead">{esc(t["heroSubtitle"])}</p>
 """ + (paused_card if values["DOWNLOADS_PAUSED"] else f"""<div class="download-card">
-<a class="btn-primary" href="{root}{esc(values["DOWNLOAD_PATH"])}" download aria-label="{v("downloadButtonA11y")}">{icon("download")}<span>{esc(t["downloadButton"])}</span></a>
+<a class="btn-primary" href="{esc(values["DOWNLOAD_URL"])}" download aria-label="{v("downloadButtonA11y")}">{icon("download")}<span>{esc(t["downloadButton"])}</span></a>
 <p class="meta">{v("downloadMeta")}</p>
 <p class="not-windows">{esc(t["heroNotWindows"])}</p>
 <div class="sha">
@@ -672,8 +677,7 @@ class LinkCollector(HTMLParser):
 def check_output(out: Path, values: dict, artifacts: Path | None) -> list[str]:
     errors, warnings = [], []
     release_files = {values["THIRD_PARTY_SOURCES_PATH"]}
-    if not values.get("DOWNLOADS_PAUSED"):
-        release_files.add(values["DOWNLOAD_PATH"])
+    download_url = "" if values.get("DOWNLOADS_PAUSED") else values["DOWNLOAD_URL"]
     pages = sorted(out.rglob("*.html"))
     parsed = {}
     for p in pages:
@@ -693,7 +697,7 @@ def check_output(out: Path, values: dict, artifacts: Path | None) -> list[str]:
             if val.startswith("mailto:"):
                 continue
             if "://" in val or val.startswith("//"):
-                if tag == "a" and attr == "href" and val in ALLOWED_EXTERNAL:
+                if tag == "a" and attr == "href" and (val in ALLOWED_EXTERNAL or val == download_url):
                     continue
                 errors.append(f"{rel}: external reference not allowed: <{tag} {attr}={val}>")
                 continue
