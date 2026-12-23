@@ -57,6 +57,8 @@ jobs:
           python-version: '3.12'
       - run: pip install "jsonschema>=4.18,<5"
       - run: python -I tools/check_fixtures.py
+      - name: Test the TestFlight certificate cleanup
+        run: python -I tools/test_revoke_ci_certificate.py
 
   qr:
     name: QR decoder check
