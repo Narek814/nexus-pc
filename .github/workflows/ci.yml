@@ -12,6 +12,11 @@ on:
         type: string
         required: false
         default: ''
+      pro_check:
+        description: 'false: agent without the Pro check (only for versions below 0.4.0)'
+        type: boolean
+        required: false
+        default: true
     # Not inherited automatically: without them the agent is built with the account client off.
     secrets:
       NEXUS_ACCOUNT_URL:
@@ -25,6 +30,10 @@ on:
         description: 'Installer version X.Y.Z for a test build without publication, e.g. 0.4.0'
         type: string
         required: true
+      pro_check:
+        description: 'Check the Pro plan (switch off only for versions below 0.4.0)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -115,6 +124,8 @@ jobs:
     env:
       # push/PR: 0.2.<run_number>; pages.yml passes an explicit version (its run_number is another counter).
       NEXUS_VERSION: ${{ inputs.version || format('0.2.{0}', github.run_number) }}
+      # 'off' only when a caller passes pro_check: false; on push/PR the input is absent.
+      NEXUS_PLAN_CHECKS: ${{ inputs.pro_check == false && inputs.version != '' && 'off' || 'on' }}
     steps:
       - name: Version and account server settings of a release build
         if: ${{ inputs.version }}
@@ -124,6 +135,7 @@ jobs:
           NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
         run: |
           if ($env:NEXUS_VERSION -cnotmatch '\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z') { throw 'version must be X.Y.Z' }
+          if ($env:NEXUS_PLAN_CHECKS -eq 'off' -and [version]$env:NEXUS_VERSION -ge [version]'0.4.0') { throw '0.4.0 and later must check the Pro plan' }
           # Empty values would silently turn the account client off: no sign-in and no Pro on the PC.
           if (-not $env:NEXUS_ACCOUNT_URL -or -not $env:NEXUS_ACCOUNT_ANON_KEY) { throw 'NEXUS_ACCOUNT_URL or NEXUS_ACCOUNT_ANON_KEY is empty: this installer would have no account sign-in' }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -140,7 +152,7 @@ jobs:
         run: |
           $v = $env:NEXUS_VERSION
           # Self-contained: the PC needs no separate .NET installation.
-          dotnet publish windows/Nexus.Agent -c Release -r win-x64 --self-contained true -p:Version=$v "-p:NexusAccountServerUrl=$env:NEXUS_ACCOUNT_URL" "-p:NexusAccountAnonKey=$env:NEXUS_ACCOUNT_ANON_KEY" -o staging/Agent
+          dotnet publish windows/Nexus.Agent -c Release -r win-x64 --self-contained true -p:Version=$v -p:NexusPlanChecks=$env:NEXUS_PLAN_CHECKS "-p:NexusAccountServerUrl=$env:NEXUS_ACCOUNT_URL" "-p:NexusAccountAnonKey=$env:NEXUS_ACCOUNT_ANON_KEY" -o staging/Agent
           if ($LASTEXITCODE) { exit 1 }
           # The development file key (E4-3a) must never be compiled into the Windows agent.
           # Type names are UTF-8 metadata; string literals are UTF-16 (#US heap).

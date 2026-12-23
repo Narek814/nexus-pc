@@ -4,6 +4,13 @@
     <RootNamespace>Nexus.Core</RootNamespace>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
+  <!--
+    Release switch (pages.yml "without_pro_check", only for versions below 0.4.0): -p:NexusPlanChecks=off builds an
+    agent that does not check the Pro plan and has no account sign-in. Every other build checks the plan.
+  -->
+  <PropertyGroup Condition="'$(NexusPlanChecks)' == 'off'">
+    <DefineConstants>$(DefineConstants);NEXUS_PLAN_CHECKS_OFF</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Nexus.Tests" />
   </ItemGroup>

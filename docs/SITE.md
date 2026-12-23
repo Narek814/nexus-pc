@@ -35,6 +35,7 @@ python3 -I site/test_build.py
 
 - Запуск только вручную: `.github/workflows/pages.yml` (Actions → «Pages (site + installer)», ветка `main`, параметр `version` X.Y.Z — выше любой 0.2.N, напр. `0.3.0`). Секреты не используются.
 - Один раз: Settings → Pages → Source = GitHub Actions (сделано владельцем).
+- Флажок `without_pro_check`: агент без проверки Pro и без входа в аккаунт; принимается только для версий ниже `0.4.0`.
 - Jobs: `check-version`, `ci` (весь `ci.yml`), `site`, `release`, `deploy`.
 - Установщик и `NexusPC-Setup.exe.sha256` отдаются из GitHub Releases, а не из Pages (там кэш 10 минут и заметная пауза перед скачиванием). Job `release` (права `contents: write`) создаёт релиз и тег `installer-v<версия>-<номер запуска>` до публикации сайта.
 - Пауза скачивания не убирает уже выложенные релизы: чтобы файл перестал скачиваться, удалите релизы `installer-v*` вручную.
