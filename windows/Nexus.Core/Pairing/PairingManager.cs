@@ -132,6 +132,20 @@ public sealed class PairingManager
         }
     }
 
+    /// <summary>
+    /// The answer to a pair.request that does not depend on its code (<see cref="PairingStatus.NoActiveSession"/> or
+    /// <see cref="PairingStatus.Busy"/>); null if the code has to be checked. Changes nothing.
+    /// </summary>
+    public PairingStatus? RefusalBeforeCode()
+    {
+        lock (_lock)
+        {
+            return _active is not { } active ? PairingStatus.NoActiveSession
+                : active.Pending is not null ? PairingStatus.Busy
+                : null;
+        }
+    }
+
     /// <summary>Called for a pair.request. Waits for the PC owner's decision.</summary>
     public async Task<PairingResult> SubmitAsync(string code, string deviceName, byte[] publicKeySpki, string certificateFingerprint, CancellationToken cancellationToken)
     {

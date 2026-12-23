@@ -76,6 +76,7 @@ public class PairingTests
         var ticket = pairing.Start();
         var first = pairing.SubmitAsync(ticket.Code, "first", NewKey(), Fingerprint, CancellationToken.None);
 
+        Assert.Equal(PairingStatus.Busy, pairing.RefusalBeforeCode());
         Assert.Equal(PairingStatus.Busy, (await pairing.SubmitAsync(ticket.Code, "second", NewKey(), Fingerprint, CancellationToken.None)).Status);
 
         pairing.Cancel(ticket.SessionId);

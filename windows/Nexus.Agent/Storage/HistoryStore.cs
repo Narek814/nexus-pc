@@ -40,7 +40,7 @@ internal sealed class HistoryStore
                 }
                 File.AppendAllText(_path, line + "\n");
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // History is best effort; it must never break a command.
             }

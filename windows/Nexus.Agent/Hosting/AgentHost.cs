@@ -66,8 +66,16 @@ internal sealed record AgentHostOptions
     internal IReadOnlyList<TimeSpan>? AccountRetryPauses { get; init; }
     /// <summary>Pauses between key attempts; null = 2, 5, 10 s (tests pass zeros).</summary>
     internal IReadOnlyList<TimeSpan>? DeviceKeyPauses { get; init; }
-    /// <summary>Where "key unavailable" is reported besides audit.log; null = the Windows event log (console elsewhere).</summary>
+    /// <summary>
+    /// Where "key unavailable" (1002) and "audit.log cannot be written" (1003) are reported; null = the Windows
+    /// event log (console elsewhere).
+    /// </summary>
     internal Action<string>? EventLog { get; init; }
+    /// <summary>
+    /// File operations of audit.log; null = the real files. Tests only, set in test code (never from
+    /// configuration, environment or command line).
+    /// </summary>
+    internal IAuditFiles? AuditFiles { get; init; }
 }
 
 /// <summary>Exit code for Program after the host stops (non-zero: the service manager restarts the agent).</summary>
@@ -92,7 +100,8 @@ internal static class AgentHost
     public static IHost Build(string[] args, AgentHostOptions options)
     {
         AgentPaths.EnsureSecureDirectory(options.DataDirectory);
-        var audit = new AuditLog(options.DataDirectory, options.Time);
+        var audit = new AuditLog(options.DataDirectory, options.Time, options.AuditFiles,
+            text => ReportEvent(options, text, AgentPaths.AuditUnavailableEventId));
         var factory = options.DeviceKeyFactory ?? (() => DeviceKeyOpener.OpenDefault(Environment.GetEnvironmentVariable, options.DataDirectory));
         var deviceKey = DeviceKeyOpener.Open(factory, options.DeviceKeyPauses ?? DeviceKeyOpener.DefaultPauses, options.Time, out var failure);
         var devices = new JsonDeviceStore(options.DataDirectory);
@@ -104,21 +113,26 @@ internal static class AgentHost
             var report = $"Nexus PC: the PC protection key could not be opened ({failure.Error}, {failure.Attempts} attempts). "
                 + "Phones cannot connect or pair until it opens; local functions keep working. "
                 + "Restart the Nexus PC service to try again. If the key is lost, every phone must be paired again.";
-            if (options.EventLog is { } log)
-            {
-                log(report);
-            }
-            else if (OperatingSystem.IsWindows())
-            {
-                AgentPaths.WriteEventLog(report, AgentPaths.KeyUnavailableEventId);
-            }
-            else
-            {
-                Console.Error.WriteLine(report);
-            }
+            ReportEvent(options, report, AgentPaths.KeyUnavailableEventId);
             return BuildKeyUnavailable(args, options, new LocalServices(devices, power, audit, options.Time, metricsSource), failure);
         }
         return BuildNormal(args, options, deviceKey, new DeviceSetup(devices, power, audit, metricsSource));
+    }
+
+    private static void ReportEvent(AgentHostOptions options, string text, int eventId)
+    {
+        if (options.EventLog is { } log)
+        {
+            log(text);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            AgentPaths.WriteEventLog(text, eventId);
+        }
+        else
+        {
+            Console.Error.WriteLine(text);
+        }
     }
 
     private sealed record DeviceSetup(JsonDeviceStore Devices, IPowerController Power, AuditLog Audit, IMetricsSource MetricsSource);
@@ -246,9 +260,10 @@ internal static class AgentHost
         return app;
     }
 
-    /// <summary>Both modes: metrics, OpenRGB, automations, the tray channel and the admin pipe.</summary>
+    /// <summary>Both modes: audit summaries, metrics, OpenRGB, automations, the tray channel and the admin pipe.</summary>
     private static void AddLocalServices(IServiceCollection collection, AgentHostOptions options, LocalServices services, string? trayPath)
     {
+        collection.AddHostedService(sp => new AuditLoop(services.Audit, sp.GetRequiredService<ILogger<AuditLoop>>())); // first: stops after the services that still write
         collection.AddHostedService(sp => new MetricsLoop(services.Metrics, sp.GetRequiredService<ILogger<MetricsLoop>>()));
         collection.AddSingleton(sp => new OpenRgbHost(options.OpenRgbExecutable, OpenRgbHost.ConfigDirectory(options.DataDirectory), options.OpenRgbPort, sp.GetRequiredService<ILogger<OpenRgbHost>>(),
             options.OpenRgbOwners, OpenRgbHost.PinnedSha256, start: null, anyOs: false));

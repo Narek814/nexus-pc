@@ -94,7 +94,7 @@
 - Цель сборки — `net10.0`: сетевой слой, сопряжение и проверка команд работают и тестируются на любой ОС. Windows-части (`WindowsPowerController`, хранилище сертификатов, ACL папки и канала) помечены `[SupportedOSPlatform("windows")]`, анализатор CA1416 следит за проверками. На других ОС питание честно отвечает `power.unsupported`. Рабочая платформа — только Windows.
 - `Server/` — `ConnectionSession` (одно WebSocket-соединение, вход, лимиты), `CommandDispatcher` (проверка через `CommandValidator` → обработчик → аудит).
 - `Admin/` — `AdminService` (логика) и `AdminPipeServer`/`AdminClient` (локальный канал). Команды `Nexus.Agent pair|devices|status` — тот же exe в роли клиента канала.
-- `Storage/` — `config.json` (`pcId`, порт, отпечаток), `devices.json`, `audit.log`; запись через временный файл и переименование.
+- `Storage/` — `config.json` (`pcId`, порт, отпечаток), `devices.json`: запись через временный файл и переименование. Журналы `audit.log` (действия) и `audit.requests.log` (отказы, просмотр состояния, неудачный вход): дозапись строк, ротация с одним прежним файлом `.1`, повторы — сводками; `audit.log.reserve` — заранее занятое место на случай полного диска.
 
 ### 4.1 IPC Agent ↔ Tray (реализовано в P1c)
 - Именованный канал `NexusPC.Session`; ACL: SYSTEM, создатель, INTERACTIVE и Administrators — чтение/запись, NETWORK — запрет. Один трей на сеанс Windows; команды идут трею сеанса физической консоли (`WTSGetActiveConsoleSessionId`).
