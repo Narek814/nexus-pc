@@ -25,6 +25,8 @@ internal static class AgentPaths
     public const int UntrustedDataEventId = 1001;
     /// <summary>E4-3a: the PC key could not be opened; phones cannot connect until it can.</summary>
     public const int KeyUnavailableEventId = 1002;
+    /// <summary>AUDIT-FULL-1: audit.log cannot be written; one event per series of failures.</summary>
+    public const int AuditUnavailableEventId = 1003;
 
     /// <summary>
     /// Creates the data directory readable only by SYSTEM and Administrators (Windows) or the

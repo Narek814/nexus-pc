@@ -226,6 +226,182 @@ public sealed class SharedFolderTests : IDisposable
     }
 }
 
+/// <summary>AUDIT-FULL-1: uploads never use the last 256 MB of the disk. The free space here falls with what is written.</summary>
+public sealed class SharedFolderSpaceTests : IDisposable
+{
+    private const long Reserve = SharedFolder.SpaceReserveBytes;
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "nexus-space-" + Guid.NewGuid().ToString("N"));
+    private readonly FixedTimeProvider _time = new(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero));
+    private long _capacity; // what the disk could still take if the uploads were empty
+    private long _lowest = long.MaxValue;
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Shared => Path.Combine(_root, "shared");
+
+    private string Partial => Path.Combine(_root, "partial");
+
+    private long Free(string _)
+    {
+        var free = Interlocked.Read(ref _capacity) - new DirectoryInfo(_root).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
+        return free;
+    }
+
+    private SharedFolder New() => new(Shared, Partial, _time, Free);
+
+    private static byte[] Bytes(int length, int seed) => [.. Enumerable.Range(0, length).Select(i => (byte)((i * 7) + seed))];
+
+    private static FileUploadBeginPayload Begin(string name, byte[] data) => new(name, data.Length, Convert.ToHexStringLower(SHA256.HashData(data)));
+
+    private static string? Code(Action action) => Assert.Throws<SharedFolderException>(action).Code;
+
+    [Fact]
+    public void Upload_stops_at_the_reserve_and_goes_on_when_there_is_space_again()
+    {
+        var folder = New();
+        var data = Bytes(5000, 1);
+        _capacity = Reserve + 5000;
+        var (id, _) = folder.Begin(Begin("a.bin", data));
+        folder.Chunk(new FileUploadChunkPayload(id, 0, data[..1000]));
+        _capacity -= 2500; // another program takes space between two parts
+        long offset = 1000;
+        Assert.Equal(ErrorCodes.FilesNoSpace, Code(() =>
+        {
+            while (offset < data.Length)
+            {
+                offset = folder.Chunk(new FileUploadChunkPayload(id, offset, data[(int)offset..(int)(offset + 1000)]));
+            }
+        }));
+        Assert.Equal(2000, offset);
+        Assert.True(Free("") >= Reserve);
+        Assert.Equal(data[..2000], File.ReadAllBytes(Assert.Single(Directory.GetFiles(Partial))));
+
+        _capacity += 2500;
+        while (offset < data.Length)
+        {
+            offset = folder.Chunk(new FileUploadChunkPayload(id, offset, data[(int)offset..(int)(offset + 1000)]));
+        }
+        Assert.Equal("a.bin", folder.Finish(id).Name); // checks the SHA-256
+        Assert.Equal(data, File.ReadAllBytes(Path.Combine(Shared, "a.bin")));
+        Assert.Equal(Reserve, Free(""));
+    }
+
+    [Fact]
+    public void Two_uploads_that_fit_only_one_at_a_time()
+    {
+        var folder = New();
+        byte[] a = Bytes(3000, 1), b = Bytes(3000, 2);
+        _capacity = Reserve + 5000;
+        var (first, _) = folder.Begin(Begin("a.bin", a));
+        folder.Begin(Begin("a.bin", a)); // the same file under a second id is counted once
+        Assert.Equal(ErrorCodes.FilesNoSpace, Code(() => folder.Begin(Begin("b.bin", b))));
+        Assert.Single(Directory.GetFiles(Partial));
+        folder.Begin(Begin("small.bin", Bytes(2000, 3)));
+        folder.Chunk(new FileUploadChunkPayload(first, 0, a[..1000])); // both the space and the rest shrink
+        Assert.Equal(ErrorCodes.FilesNoSpace, Code(() => folder.Begin(Begin("b.bin", b))));
+
+        _time.Now += SharedFolder.ActiveFor - TimeSpan.FromSeconds(1);
+        Assert.Equal(ErrorCodes.FilesNoSpace, Code(() => folder.Begin(Begin("b.bin", b))));
+        _time.Now += TimeSpan.FromSeconds(1);
+        folder.Begin(Begin("b.bin", b));
+    }
+
+    [Fact]
+    public void Resuming_needs_space_only_for_the_rest()
+    {
+        var data = Bytes(3000, 1);
+        var folder = New();
+        _capacity = Reserve + 3000;
+        var (first, _) = folder.Begin(Begin("a.bin", data));
+        folder.Chunk(new FileUploadChunkPayload(first, 0, data[..2000]));
+        Assert.Equal(Reserve + 1000, Free(""));
+        var again = New(); // the tray was restarted
+        var (id, offset) = again.Begin(Begin("a.bin", data));
+        Assert.Equal(2000, offset);
+        again.Chunk(new FileUploadChunkPayload(id, 2000, data[2000..]));
+        again.Finish(id);
+    }
+
+    [Fact]
+    public async Task Parallel_parts_never_touch_the_reserve()
+    {
+        _capacity = long.MaxValue / 2;
+        var folder = new SharedFolder(Shared, Partial, _time, path =>
+        {
+            var free = Free(path);
+            _lowest = Math.Min(_lowest, free);
+            return free;
+        });
+        var uploads = Enumerable.Range(0, 6).Select(i =>
+        {
+            var data = Bytes(50_000, i);
+            return (Data: data, folder.Begin(Begin($"{i}.bin", data)).UploadId);
+        }).ToList();
+        Interlocked.Exchange(ref _capacity, Reserve + 100_500); // room for two of the six
+        await Task.WhenAll(uploads.Select(u => Task.Run(() =>
+        {
+            try
+            {
+                for (var offset = 0; offset < u.Data.Length; offset += 1000)
+                {
+                    folder.Chunk(new FileUploadChunkPayload(u.UploadId, offset, u.Data[offset..(offset + 1000)]));
+                }
+            }
+            catch (SharedFolderException ex) when (ex.Code == ErrorCodes.FilesNoSpace)
+            {
+            }
+        })));
+        Assert.InRange(Free(""), Reserve, Reserve + 999); // used up to the last part that fits, not further
+        Assert.True(_lowest >= Reserve);
+    }
+
+    [Fact]
+    public void A_write_that_runs_out_of_space_is_undone()
+    {
+        _capacity = long.MaxValue / 2;
+        var full = false;
+        var folder = new SharedFolder(Shared, Partial, _time, Free)
+        {
+            OpenPart = path => new FaultyStream(path, FileMode.Append, FileAccess.Write, (_, _, _) => full ? FaultyAuditFiles.NoSpace() : null),
+        };
+        var data = Bytes(3000, 1);
+        var (id, _) = folder.Begin(Begin("a.bin", data));
+        folder.Chunk(new FileUploadChunkPayload(id, 0, data[..1000]));
+        full = true;
+        Assert.Equal(ErrorCodes.FilesNoSpace, Code(() => folder.Chunk(new FileUploadChunkPayload(id, 1000, data[1000..]))));
+        Assert.Equal(1000, new FileInfo(Assert.Single(Directory.GetFiles(Partial))).Length);
+        full = false;
+        folder.Chunk(new FileUploadChunkPayload(id, 1000, data[1000..]));
+        folder.Finish(id);
+        Assert.Equal(data, File.ReadAllBytes(Path.Combine(Shared, "a.bin")));
+    }
+
+    [Theory]
+    [InlineData(@"D:\", true)]
+    [InlineData(@"c:\", false)]
+    [InlineData(@"\\server\share", false)]
+    public void Another_target_disk_needs_space_for_the_copy(string targetRoot, bool checkedThere)
+    {
+        var targetFree = Reserve + 99;
+        var folder = new SharedFolder(Shared, Partial, _time, path => path == Shared ? targetFree : long.MaxValue / 2)
+        {
+            VolumeRoot = path => path == Shared ? targetRoot : @"C:\",
+        };
+        var data = Bytes(100, 1);
+        var (id, _) = folder.Begin(Begin("a.bin", data));
+        folder.Chunk(new FileUploadChunkPayload(id, 0, data));
+        if (checkedThere)
+        {
+            Assert.Equal(ErrorCodes.FilesNoSpace, Code(() => folder.Finish(id)));
+            Assert.Single(Directory.GetFiles(Partial));
+            targetFree++;
+        }
+        folder.Finish(id);
+        Assert.Equal(data, File.ReadAllBytes(Path.Combine(Shared, "a.bin")));
+    }
+}
+
 public sealed class FileParserTests
 {
     private static string? Error(string type, string json)

@@ -48,6 +48,7 @@ jobs:
           cat "$RUNNER_TEMP/pair.txt" || true
           tail -n 50 "$RUNNER_TEMP/agent.log" || true
           tail -n 20 "$RUNNER_TEMP/nexus-data/audit.log" || true
+          tail -n 20 "$RUNNER_TEMP/nexus-data/audit.requests.log" || true
       - name: Install XcodeGen (CI only)
         run: brew install xcodegen
       - name: Generate Xcode project

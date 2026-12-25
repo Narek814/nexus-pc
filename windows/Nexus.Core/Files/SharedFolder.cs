@@ -41,6 +41,8 @@ public sealed class SharedFolder
     public const int MaxListed = 500;
     public const long SpaceReserveBytes = 256L * 1024 * 1024;
     public static readonly TimeSpan PartialLifetime = TimeSpan.FromDays(7);
+    /// <summary>An upload without a Begin or Chunk for this long no longer keeps space for its rest.</summary>
+    public static readonly TimeSpan ActiveFor = TimeSpan.FromMinutes(10);
     private const int MaxUploads = 8;
 
     private readonly string _shared;
@@ -48,9 +50,20 @@ public sealed class SharedFolder
     private readonly TimeProvider _time;
     private readonly Func<string, long> _freeSpace;
     private readonly Dictionary<Guid, Upload> _uploads = [];
+    // Also makes "check the free space, then write" one step for all uploads.
     private readonly Lock _lock = new();
 
-    private sealed record Upload(string Name, long Size, string Sha256, string PartialPath, DateTimeOffset Started);
+    private sealed record Upload(string Name, long Size, string Sha256, string PartialPath, DateTimeOffset Started)
+    {
+        public DateTimeOffset LastActive { get; set; } = Started;
+    }
+
+    /// <summary>The volume of a path (tests pretend there are two).</summary>
+    internal Func<string, string?> VolumeRoot { get; init; } = Path.GetPathRoot;
+
+    /// <summary>Opens a .part file to append (tests make a write run out of space).</summary>
+    internal Func<string, FileStream> OpenPart { get; init; } =
+        path => new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None, bufferSize: 0);
 
     public SharedFolder(string sharedFolder, string partialFolder, TimeProvider? time = null, Func<string, long>? freeSpace = null)
     {
@@ -79,43 +92,58 @@ public sealed class SharedFolder
     public (Guid UploadId, long Offset) Begin(FileUploadBeginPayload request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (_freeSpace(_partial) < request.Size + SpaceReserveBytes)
-        {
-            throw new SharedFolderException(ErrorCodes.FilesNoSpace, "На диске ПК недостаточно места для этого файла.");
-        }
         // Keyed by content hash: a retried upload of the same file continues where it stopped.
         var partialPath = Path.Combine(_partial, request.Sha256 + ".part");
-        long offset = 0;
-        if (File.Exists(partialPath))
-        {
-            offset = new FileInfo(partialPath).Length;
-            if (offset > request.Size)
-            {
-                File.Delete(partialPath);
-                offset = 0;
-            }
-        }
-        if (offset == 0)
-        {
-            File.WriteAllBytes(partialPath, []);
-        }
-
         var id = Guid.NewGuid();
         lock (_lock)
         {
+            var received = PartLength(partialPath);
+            var offset = received > request.Size ? 0 : received;
+            // What the other uploads in progress still have to write is not free for this one.
+            if (_freeSpace(_partial) - PromisedToOthers(partialPath) - SpaceReserveBytes < request.Size - offset)
+            {
+                throw NoSpace();
+            }
+            if (offset == 0)
+            {
+                File.WriteAllBytes(partialPath, []); // also empties a part longer than the file
+            }
             if (_uploads.Count >= MaxUploads)
             {
                 _uploads.Remove(_uploads.MinBy(u => u.Value.Started).Key);
             }
             _uploads[id] = new Upload(request.Name, request.Size, request.Sha256, partialPath, _time.GetUtcNow());
+            return (id, offset);
         }
-        return (id, offset);
+    }
+
+    private static SharedFolderException NoSpace() => new(ErrorCodes.FilesNoSpace, "На диске ПК недостаточно места для этого файла.");
+
+    private static long PartLength(string path) => new FileInfo(path) is { Exists: true } info ? info.Length : 0;
+
+    /// <summary>The bytes other active uploads still have to write; a file uploaded under several ids counts once. Under _lock.</summary>
+    private long PromisedToOthers(string partialPath)
+    {
+        var now = _time.GetUtcNow();
+        return _uploads.Values
+            .Where(u => u.PartialPath != partialPath && now >= u.LastActive && now - u.LastActive < ActiveFor)
+            .GroupBy(u => u.PartialPath, StringComparer.Ordinal)
+            .Sum(same => Math.Max(0, same.Max(u => u.Size) - PartLength(same.Key)));
     }
 
     public long Chunk(FileUploadChunkPayload chunk)
     {
         ArgumentNullException.ThrowIfNull(chunk);
+        lock (_lock)
+        {
+            return WriteChunk(chunk);
+        }
+    }
+
+    private long WriteChunk(FileUploadChunkPayload chunk)
+    {
         var upload = Find(chunk.UploadId);
+        upload.LastActive = _time.GetUtcNow();
         var length = File.Exists(upload.PartialPath) ? new FileInfo(upload.PartialPath).Length : -1;
         if (length != chunk.Offset)
         {
@@ -125,9 +153,23 @@ public sealed class SharedFolder
         {
             throw new SharedFolderException(ErrorCodes.InvalidPayload, "Данных больше, чем заявленный размер файла.");
         }
-        using (var stream = new FileStream(upload.PartialPath, FileMode.Append, FileAccess.Write, FileShare.None))
+        // Another program may have taken the space since Begin. The upload is kept: it goes on from the same offset
+        // once there is space again.
+        if (_freeSpace(_partial) - chunk.Data.Length < SpaceReserveBytes)
         {
-            stream.Write(chunk.Data);
+            throw NoSpace();
+        }
+        using (var stream = OpenPart(upload.PartialPath))
+        {
+            try
+            {
+                stream.Write(chunk.Data);
+            }
+            catch (IOException ex) when (DiskErrors.IsNoSpace(ex))
+            {
+                stream.SetLength(length);
+                throw NoSpace();
+            }
         }
         return chunk.Offset + chunk.Data.Length;
     }
@@ -142,14 +184,18 @@ public sealed class SharedFolder
         }
         if (!string.Equals(HashFile(upload.PartialPath), upload.Sha256, StringComparison.Ordinal))
         {
-            Forget(uploadId);
-            File.Delete(upload.PartialPath);
+            lock (_lock)
+            {
+                _uploads.Remove(uploadId);
+                File.Delete(upload.PartialPath);
+            }
             throw new SharedFolderException(ErrorCodes.FilesHashMismatch, "Контрольная сумма не совпала — файл повреждён при передаче. Отправьте ещё раз.");
         }
 
         string target;
         lock (_lock)
         {
+            CheckTargetSpace(upload.Size);
             target = Path.Combine(_shared, FileNames.MakeUnique(FileNames.Sanitize(upload.Name), name => File.Exists(Path.Combine(_shared, name)) || Directory.Exists(Path.Combine(_shared, name))));
             File.Move(upload.PartialPath, target);
             _uploads.Remove(uploadId);
@@ -160,14 +206,29 @@ public sealed class SharedFolder
 
     public void Cancel(Guid uploadId)
     {
-        Upload? upload;
         lock (_lock)
         {
-            _uploads.Remove(uploadId, out upload);
+            if (_uploads.Remove(uploadId, out var upload) && File.Exists(upload.PartialPath))
+            {
+                File.Delete(upload.PartialPath);
+            }
         }
-        if (upload is not null && File.Exists(upload.PartialPath))
+    }
+
+    /// <summary>
+    /// On one volume the finished file is only renamed; on another it is copied, so it needs its size there.
+    /// The free space of a network path is not known.
+    /// </summary>
+    private void CheckTargetSpace(long size)
+    {
+        var target = VolumeRoot(_shared) ?? "";
+        if (target.StartsWith(@"\\", StringComparison.Ordinal) || string.Equals(target, VolumeRoot(_partial), StringComparison.OrdinalIgnoreCase))
         {
-            File.Delete(upload.PartialPath);
+            return;
+        }
+        if (_freeSpace(_shared) - size < SpaceReserveBytes)
+        {
+            throw NoSpace();
         }
     }
 
@@ -219,14 +280,6 @@ public sealed class SharedFolder
         }
     }
 
-    private void Forget(Guid id)
-    {
-        lock (_lock)
-        {
-            _uploads.Remove(id);
-        }
-    }
-
     private void RemoveStalePartials()
     {
         var cutoff = _time.GetUtcNow() - PartialLifetime;
@@ -240,6 +293,23 @@ public sealed class SharedFolder
     }
 
     private static long DefaultFreeSpace(string path) => new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace;
+}
+
+/// <summary>Whether a file error means "no space left".</summary>
+public static class DiskErrors
+{
+    public static bool IsNoSpace(Exception ex)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+        return ex.HResult switch
+        {
+            // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, ERROR_DISK_QUOTA_EXCEEDED
+            unchecked((int)0x80070070) or unchecked((int)0x80070027) or unchecked((int)0x8007050F) => true,
+            // Elsewhere .NET puts the plain errno there: ENOSPC, EDQUOT.
+            28 or 122 => !OperatingSystem.IsWindows(),
+            _ => false,
+        };
+    }
 }
 
 /// <summary>Turns a name sent by a phone into a safe plain Windows file name.</summary>

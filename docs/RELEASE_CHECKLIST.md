@@ -16,7 +16,7 @@
 - `SUPABASE_ACCESS_TOKEN` лучше хранить как секрет окружения `production`; в окружении включить Required reviewers.
 - В pull request из форков секреты недоступны, сборки идут с пустыми значениями.
 - Миграции `backend-deploy.yml` не применяет: нужен `supabase migration repair`, это отдельное решение владельца.
-- `pages.yml` секреты не использует и в `ci.yml` их не передаёт: опубликованный на сайте агент собран без сервера аккаунтов.
+- `pages.yml` передаёт в `ci.yml` только `NEXUS_ACCOUNT_URL` и `NEXUS_ACCOUNT_ANON_KEY`: опубликованный на сайте агент собран с сервером аккаунтов. Если версия задана (публикация или ручной запуск `ci.yml`), а одно из значений пустое, сборка установщика падает.
 - Адрес связи на сайте: переменная репозитория (не секрет) `CONTACT_EMAIL`; если пуста — `nhakobyan989@gmail.com`. `pages.yml` проверяет формат адреса и падает при неверном.
 
 ## Исходники сторонних компонентов (до первой публикации сайта)
@@ -40,8 +40,8 @@
 | # | Шаг | Кто |
 |---|-----|-----|
 | P1 | Actions → «Pages (site + installer)» → Run workflow: `version` = любая корректная `X.Y.Z`, флажок `downloads_paused` включён. Job `CI` пропускается (skipped) | владелец |
-| P2 | Summary job `site`: «downloads paused»; `release.json` содержит `"DOWNLOADS_PAUSED":"true"` без `SIZE_MB`/`SHA256`/`DOWNLOAD_PATH` | владелец |
-| P3 | На сайте нет ссылки на установщик; `downloads/NexusPC-Setup.exe` и `.sha256` отдают 404 (job `site` падает, если они попали в артефакт) | владелец |
+| P2 | Summary job `site`: «downloads paused»; `release.json` содержит `"DOWNLOADS_PAUSED":"true"` без `SIZE_MB`/`SHA256`/`DOWNLOAD_URL` | владелец |
+| P3 | На сайте нет ссылки на установщик; job `release` пропущен (skipped). Прежние релизы `installer-v*` остаются скачиваемыми по прямой ссылке — удалить их вручную, если нужно | владелец |
 | P4 | `downloads/third-party-sources/` по-прежнему опубликован: `index.html`, `src/SHA256SUMS` (проверяется `sha256sum -c` в CI), `licenses/` — обязательство GPL за уже распространённые копии | владелец |
 | P5 | Снять паузу (`DOWNLOADS_PAUSED`) — только после того, как 0.3.3 (установщик без PawnIO) принят QA (NP-5) и аудитом лицензий (NP-4): обычный запуск с `downloads_paused` выключенным и `version` = `0.3.3`, затем шаги ниже | владелец |
 | P6 | Payload без `PawnIO_setup.exe`: в логе job `installer` есть «ok: payload.zip has no PawnIO/ entries», в `manifest.json` нет путей `PawnIO/` | владелец / qa-engineer |
@@ -56,6 +56,6 @@
 | 2 | Settings → Pages → Source = GitHub Actions (один раз) | владелец |
 | 3 | Actions → «Pages (site + installer)» → Run workflow, `version` = `X.Y.Z` выше всех `0.2.<run_number>` | владелец |
 | 4 | Все job'ы зелёные; в Summary job `site` — SHA-256 и размер | владелец |
-| 5 | На сайте: версия, размер, SHA-256 совпадают; `downloads/NexusPC-Setup.exe.sha256` открывается; `Get-FileHash` скачанного файла совпадает | владелец |
+| 5 | На сайте: версия, размер, SHA-256 совпадают; кнопка «Скачать» ведёт в GitHub Releases, там же лежит `NexusPC-Setup.exe.sha256`; `Get-FileHash` скачанного файла совпадает | владелец |
 | 6 | Скачанный установщик ставится на чистом ПК (SmartScreen: файл не подписан — ожидаемо) | владелец |
 | 7 | Страница лицензий: ссылки «исходники» ведут на `downloads/third-party-sources/`, тексты лицензий открываются; `downloads/third-party-sources/src/SHA256SUMS` открывается, все ссылки на копии исходников рабочие | владелец |

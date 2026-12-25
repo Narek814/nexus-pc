@@ -37,8 +37,8 @@ jobs:
           done
 
   # The whole CI workflow: every test job and the "installer" job (same pinned OpenRGB, check that payload.zip
-  # has no PawnIO/, KnownDLLs imports check, install/upgrade/uninstall/purge). No secrets are passed, so the
-  # account client of the agent stays off (see docs/SITE.md).
+  # has no PawnIO/, KnownDLLs imports check, install/upgrade/uninstall/purge). Only the two
+  # account server settings are passed (both are public values inside the agent); ci.yml fails if they are empty.
   ci:
     name: CI
     needs: check-version
@@ -46,6 +46,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       version: ${{ inputs.version }}
+    secrets:
+      NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+      NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
     permissions:
       contents: read
 
@@ -73,9 +76,11 @@ jobs:
           set -euo pipefail
           exe="$INST/NexusPC-Setup.exe"
           mkdir -p "$ART/downloads/third-party-sources"
+          # The installer itself is served by GitHub Releases (job "release"), not by Pages.
+          # A new tag per run: a published file is never replaced under a page that shows its SHA-256.
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/installer-v$V-$GITHUB_RUN_NUMBER/NexusPC-Setup.exe"
           if [ "$PAUSED" != "true" ]; then
             test -s "$exe"
-            cp "$exe" "$ART/downloads/NexusPC-Setup.exe"
           fi
           cp tools/pages/third-party-sources/index.html "$ART/downloads/third-party-sources/index.html"
           # Source copies from sources.lock (fails if a hash is still PENDING) and license texts.
@@ -87,7 +92,6 @@ jobs:
             sha=$(sha256sum "$exe" | cut -d' ' -f1)
             bytes=$(stat -c %s "$exe")
             size_mb=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
-            (cd "$ART/downloads" && printf '%s  NexusPC-Setup.exe\n' "$sha" > NexusPC-Setup.exe.sha256)
           fi
           today=$(date -u +%F)
           # Public contact address: repo variable CONTACT_EMAIL, fallback = owner's site address.
@@ -97,30 +101,28 @@ jobs:
             echo "::error::CONTACT_EMAIL is not a plain e-mail address"; exit 1
           fi
           if [ "$PAUSED" = "true" ]; then
-            # No installer: build.py does not require SIZE_MB / SHA256 / DOWNLOAD_PATH while paused.
+            # No installer: build.py does not require SIZE_MB / SHA256 / DOWNLOAD_URL while paused.
             printf '{"VERSION":"%s","DOWNLOADS_PAUSED":"true","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
               "$V" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
           else
-            printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_PATH":"downloads/NexusPC-Setup.exe","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
-              "$V" "$size_mb" "$sha" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
+            printf '{"VERSION":"%s","SIZE_MB":"%s","SHA256":"%s","DOWNLOAD_URL":"%s","RELEASE_DATE":"%s","THIRD_PARTY_SOURCES_PATH":"downloads/third-party-sources/","CONTACT_EMAIL":"%s","YEAR":"%s"}\n' \
+              "$V" "$size_mb" "$sha" "$url" "$today" "$contact" "${today:0:4}" > "$RUNNER_TEMP/release.json"
           fi
           cat "$RUNNER_TEMP/release.json"
           python3 -I site/test_build.py
           python3 -I site/build.py --config "$RUNNER_TEMP/release.json" --out site/dist --artifacts "$ART"
           cp -r "$ART/downloads" site/dist/downloads
+          if [ -e site/dist/downloads/NexusPC-Setup.exe ]; then
+            echo "::error::the installer must not be in the Pages artifact"; exit 1
+          fi
           (cd site/dist/downloads/third-party-sources/src && sha256sum -c --strict SHA256SUMS)
           if [ "$PAUSED" = "true" ]; then
-            # The installer must not be published while paused.
-            if [ -e site/dist/downloads/NexusPC-Setup.exe ] || [ -e site/dist/downloads/NexusPC-Setup.exe.sha256 ]; then
-              echo "::error::installer found in the site artifact while downloads are paused"; exit 1
-            fi
             {
               echo "### Nexus PC site: downloads paused"
               echo "- NexusPC-Setup.exe is NOT published (DOWNLOADS_PAUSED=true)"
               echo "- Third-party sources and licenses are published: downloads/third-party-sources/"
             } >> "$GITHUB_STEP_SUMMARY"
           else
-            (cd site/dist/downloads && sha256sum -c NexusPC-Setup.exe.sha256)
             {
               echo "### Nexus PC $V"
               echo "- NexusPC-Setup.exe: $bytes bytes (~$size_mb MB), not code-signed"
@@ -131,10 +133,44 @@ jobs:
         with:
           path: site/dist
 
+  # Runs before "deploy", so the site never links to a file that is not there yet.
+  release:
+    name: Publish installer to GitHub Releases
+    needs: [check-version, site]
+    if: ${{ !cancelled() && needs.site.result == 'success' && !inputs.downloads_paused }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: NexusPC-Setup
+          path: ${{ runner.temp }}/installer
+      - name: Create the release with the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/installer"
+          test -s NexusPC-Setup.exe
+          sha256sum NexusPC-Setup.exe > NexusPC-Setup.exe.sha256
+          tag="installer-v$V-$GITHUB_RUN_NUMBER"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Re-run of this same workflow run.
+            gh release upload "$tag" NexusPC-Setup.exe NexusPC-Setup.exe.sha256 --clobber
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Nexus PC $V" \
+              --notes "Windows installer, not code-signed. Third-party sources and licenses: https://narek814.github.io/nexus-pc/downloads/third-party-sources/" \
+              NexusPC-Setup.exe NexusPC-Setup.exe.sha256
+          fi
+
   deploy:
     name: Deploy to GitHub Pages
-    needs: site
-    if: ${{ !cancelled() && needs.site.result == 'success' }}
+    needs: [site, release]
+    # Paused: "release" is skipped on purpose; otherwise it must be green.
+    if: ${{ !cancelled() && needs.site.result == 'success' && (needs.release.result == 'success' || (inputs.downloads_paused && needs.release.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       pages: write

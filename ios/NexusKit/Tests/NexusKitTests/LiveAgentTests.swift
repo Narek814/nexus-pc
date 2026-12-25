@@ -89,6 +89,16 @@ final class LiveAgentTests: XCTestCase {
         XCTAssertEqual(automations.errorCode, "auth.permissionDenied")
         let pcHistory = try await connection.request("history.list", payload: ["limit": 20]).unwrap()
         XCTAssertNotNil(pcHistory["entries"] as? [Any])
+
+        // Plan refresh: the CI agent is not signed in to an account; one call a minute for the whole PC.
+        XCTAssertTrue(AgentHello(result: rb.payload).capabilities.contains("account.refresh"))
+        let refreshed = AgentHello(result: try await connection.request("account.refresh", timeout: 60).unwrap())
+        XCTAssertEqual(refreshed.plan, "free")
+        XCTAssertEqual(refreshed.entitlementState, EntitlementState.none)
+        let limited = try await connection.request("account.refresh", timeout: 60)
+        XCTAssertEqual(limited.errorCode, "rate.limited")
+        let retryAfter = try XCTUnwrap(limited.errorDetails?.retryAfter)
+        XCTAssertTrue((1...60).contains(retryAfter), "\(retryAfter)")
     }
 
     func testWrongCertificatePinIsRefused() async throws {

@@ -143,6 +143,23 @@ struct RootTabView: View {
                 restartOnboarding()
             }
         }
+        .onChange(of: planRefreshKey) { previous, current in
+            let trigger: PlanRefresher.Trigger =
+                previous.confirmations != current.confirmations ? .purchase : .connected
+            Task { await controller.renewPlan(trigger, accountPlan: current.accountPlan) }
+        }
+    }
+
+    /// Everything after which the plan on the PC may differ from the account's.
+    private struct PlanRefreshKey: Equatable {
+        let connections: Int
+        let accountPlan: AccountPlan?
+        let confirmations: Int
+    }
+
+    private var planRefreshKey: PlanRefreshKey {
+        PlanRefreshKey(connections: controller.refreshCount, accountPlan: account?.snapshot?.plan,
+                       confirmations: account?.serverConfirmations ?? 0)
     }
 
     private var waitingView: some View {

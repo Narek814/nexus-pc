@@ -16,7 +16,8 @@ namespace Nexus.Agent.Server;
 /// <summary>Validates every request through <see cref="CommandValidator"/>, then runs its handler.</summary>
 internal sealed class CommandDispatcher(AgentServices services)
 {
-    private readonly InputAuditThrottle _inputAudit = new(services.Time);
+    private readonly AuditBudget _budget = new(services.Time);
+    private readonly BeginAuditThrottle _begun = new(services.Time);
 
     /// <summary>Commands the agent handles itself.</summary>
     public static readonly IReadOnlyList<string> Implemented =
@@ -39,7 +40,7 @@ internal sealed class CommandDispatcher(AgentServices services)
         "files.read", "files.hash", "clipboard.get", "clipboard.set",
     ];
 
-    /// <summary>Sent many times a second (touchpad, file chunks): successful ones are audited at most once a minute.</summary>
+    /// <summary>Sent many times a second (touchpad, file chunks): one "begin" a minute, equal results are counted.</summary>
     private static bool IsHighFrequency(string type) =>
         type.StartsWith("input.", StringComparison.Ordinal) || type is "files.upload.chunk" or "files.read" or "screen.frame" or "screen.video";
 
@@ -67,8 +68,27 @@ internal sealed class CommandDispatcher(AgentServices services)
         if (validation.Command is not { } command)
         {
             var error = validation.Error!;
-            services.Audit.Record(client.DeviceId, TryReadType(json) ?? "?", ok: false, error.Code, session.Remote);
+            services.Audit.RecordRequest(client.DeviceId, TryReadType(json), ok: false, error.Code, session.Remote);
             return Fail(TryReadId(json), error.Code, error.Message);
+        }
+
+        var type = command.Spec.Type;
+        if (type == "pair.request" && PairRefusal(command.Envelope.Id, session) is { } closed)
+        {
+            // Nothing to approve: only an open pairing lets a stranger write to audit.log.
+            services.Audit.RecordRequest(client.DeviceId, type, ok: false, closed.ErrorCode, session.Remote, command.Envelope.Id);
+            return closed;
+        }
+
+        var recorded = AuditPolicy.RequiresRecord(type, command.Payload);
+        // Beyond the budget of its device a command is recorded like a high-frequency one (AUDIT-ROT-1, owner decision).
+        var grouped = AuditPolicy.IsAction(command) && (IsHighFrequency(type) || !_budget.TryTake(client.DeviceId));
+        if (recorded && !TryBegin(command, client.DeviceId, session.Remote, grouped))
+        {
+            // Owner decision (AUDIT-FULL-1): no record, no action. The connection stays.
+            return Fail(command.Envelope.Id, ErrorCodes.Internal, services.Audit.IsOutOfSpace
+                ? "Команда не выполнена: на диске ПК нет места для журнала действий. Освободите место на ПК."
+                : "Команда не выполнена: ПК не может записать её в журнал действий.");
         }
 
         HandlerResult result;
@@ -78,6 +98,16 @@ internal sealed class CommandDispatcher(AgentServices services)
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // No result will follow, so the outcome is unknown. A command with its own "begin" is visible without this.
+            if (!AuditPolicy.IsAction(command))
+            {
+                services.Audit.RecordRequest(client.DeviceId, type, ok: false, "cancelled", session.Remote, command.Envelope.Id);
+            }
+            else if (grouped || !recorded)
+            {
+                // It may have no "begin" of its own: without this, dropping the connection would hide it from the count.
+                services.Audit.RecordGrouped(client.DeviceId, type, ok: false, "cancelled", session.Remote, command.Envelope.Id, useReserve: false);
+            }
             throw;
         }
 #pragma warning disable CA1031 // A handler bug must produce an error response, not kill the connection.
@@ -88,14 +118,43 @@ internal sealed class CommandDispatcher(AgentServices services)
         }
 
         var deviceId = session.CurrentClient().DeviceId ?? client.DeviceId;
-        if (!result.Ok || !IsHighFrequency(command.Spec.Type) || _inputAudit.ShouldRecord(deviceId, command.Spec.Type))
+        // The command has already run: a failed write changes neither the answer nor the connection.
+        var useReserve = recorded && !IsHighFrequency(type) && type != "pair.request";
+        if (!AuditPolicy.GoesToAuditLog(command, result.Ok))
         {
-            // A touchpad sends dozens of events a second: successful input is recorded at most once a minute
-            // per device, so it cannot push older entries out of the rotating log. Failures are always recorded.
-            services.Audit.Record(deviceId, command.Spec.Type, result.Ok, result.ErrorCode, session.Remote);
+            services.Audit.RecordRequest(deviceId, type, result.Ok, result.ErrorCode, session.Remote, command.Envelope.Id);
+        }
+        else if (grouped || type == "auth.prove")
+        {
+            services.Audit.RecordGrouped(deviceId, type, result.Ok, result.ErrorCode, session.Remote, command.Envelope.Id, useReserve);
+        }
+        else
+        {
+            services.Audit.Record(deviceId, type, result.Ok, result.ErrorCode, session.Remote, command.Envelope.Id, useReserve);
         }
         RecordHistory(command, result, deviceId);
         return result;
+    }
+
+    /// <summary>Writes the line before the action; a <paramref name="grouped"/> command needs one a minute per device and type.</summary>
+    private bool TryBegin(ValidatedCommand command, string? deviceId, string remote, bool grouped)
+    {
+        var type = command.Spec.Type;
+        if (!grouped)
+        {
+            // pair.request comes from an unauthenticated client: it must not use up the reserve.
+            return services.Audit.TryBegin(deviceId, type, command.Envelope.Id, remote, useReserve: type != "pair.request");
+        }
+        if (!_begun.NeedsRecord(deviceId, type))
+        {
+            return true;
+        }
+        if (!services.Audit.TryBegin(deviceId, type, command.Envelope.Id, remote))
+        {
+            return false;
+        }
+        _begun.Recorded(deviceId, type);
+        return true;
     }
 
     private async Task<HandlerResult> RunAsync(ValidatedCommand command, ConnectionSession session, CancellationToken cancellationToken)
@@ -222,11 +281,15 @@ internal sealed class CommandDispatcher(AgentServices services)
 
     private readonly AccountRefreshLimiter _refreshLimiter = new(services.Time);
 
+    /// <summary>How long account.refresh waits for the account server (tests shorten it).</summary>
+    internal TimeSpan AccountRefreshWait { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// account.refresh: the service asks pc-token (E4-4) when the PC is signed in to an account; the new token goes
     /// through EntitlementTracker. Without a server, without a sign-in or without connection it answers the current
     /// local state. One call a minute per PC (shared by all devices) and one at a time; otherwise rate.limited with
-    /// retryAfter (also when the server itself asks to wait).
+    /// retryAfter (also when the server itself asks to wait). A slow server is waited for no longer than
+    /// <see cref="AccountRefreshWait"/>: then the current state is the answer and the exchange goes on without the phone.
     /// </summary>
     private async Task<HandlerResult> AccountRefreshAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -236,10 +299,26 @@ internal sealed class CommandDispatcher(AgentServices services)
         }
         try
         {
-            if (services.Account is { } account
-                && await account.RefreshAsync(cancellationToken).ConfigureAwait(false) is { Outcome: Nexus.Agent.Account.RefreshOutcome.RateLimited } limited)
+            if (services.Account is { } account)
             {
-                return Fail(id, ErrorCodes.RateLimited, "Too many plan refreshes, try again later.", new JsonObject { ["retryAfter"] = limited.RetryAfter });
+                var exchange = account.RefreshAsync(cancellationToken);
+                try
+                {
+                    if (await exchange.WaitAsync(AccountRefreshWait, services.Time, cancellationToken).ConfigureAwait(false)
+                        is { Outcome: Nexus.Agent.Account.RefreshOutcome.RateLimited } limited)
+                    {
+                        return Fail(id, ErrorCodes.RateLimited, "Too many plan refreshes, try again later.", new JsonObject { ["retryAfter"] = limited.RetryAfter });
+                    }
+                }
+                catch (TimeoutException)
+                {
+                    _ = account.ObserveAsync(exchange);
+                }
+                catch (OperationCanceledException)
+                {
+                    _ = account.ObserveAsync(exchange); // the phone left or the service is stopping
+                    throw;
+                }
             }
             return Ok(id, PlanFields(services.Entitlements.Current));
         }
@@ -298,12 +377,18 @@ internal sealed class CommandDispatcher(AgentServices services)
         })]),
     };
 
-    private async Task<HandlerResult> PairAsync(Guid id, PairRequestPayload pair, ConnectionSession session, CancellationToken cancellationToken)
+    /// <summary>A pair.request that cannot succeed whatever its code; null if the code has to be checked.</summary>
+    private HandlerResult? PairRefusal(Guid id, ConnectionSession session)
     {
         if (session.CurrentClient().IsAuthenticated)
         {
             return Fail(id, ErrorCodes.PairBusy, "This connection is already authenticated.");
         }
+        return services.Pairing.RefusalBeforeCode() is { } status ? PairFailure(id, status) : null;
+    }
+
+    private async Task<HandlerResult> PairAsync(Guid id, PairRequestPayload pair, ConnectionSession session, CancellationToken cancellationToken)
+    {
         var result = await services.Pairing.SubmitAsync(pair.Code, pair.DeviceName, pair.PublicKeySpki, services.Identity.Fingerprint, cancellationToken).ConfigureAwait(false);
         if (result is { Status: PairingStatus.Approved, Device: { } device })
         {
@@ -315,7 +400,11 @@ internal sealed class CommandDispatcher(AgentServices services)
                 ["permissions"] = new JsonArray([.. Permissions.ToWireNames(device.Permissions).Select(p => (JsonNode)p)]),
             });
         }
-        return result.Status switch
+        return PairFailure(id, result.Status);
+    }
+
+    private static HandlerResult PairFailure(Guid id, PairingStatus status) =>
+        status switch
         {
             PairingStatus.NoActiveSession => Fail(id, ErrorCodes.PairNoActiveSession, "Pairing is not open on the PC."),
             PairingStatus.InvalidCode => Fail(id, ErrorCodes.PairInvalidCode, "Wrong pairing code."),
@@ -324,7 +413,6 @@ internal sealed class CommandDispatcher(AgentServices services)
             PairingStatus.DeviceLimitReached => Fail(id, ErrorCodes.PairDeviceLimit, "Too many paired devices."),
             _ => Fail(id, ErrorCodes.PairExpired, "Pairing expired."),
         };
-    }
 
     private static HandlerResult AuthBegin(Guid id, AuthBeginPayload begin, ConnectionSession session)
     {
@@ -654,7 +742,7 @@ internal sealed class CommandDispatcher(AgentServices services)
             var outcome = action();
             if (!outcome.Ok)
             {
-                services.Audit.Record(session.AuthenticatedDevice?.ToString("D"), type + ".deferred", false, outcome.ErrorCode, session.Remote);
+                services.Audit.RecordGrouped(session.AuthenticatedDevice?.ToString("D"), type + ".deferred", false, outcome.ErrorCode, session.Remote);
             }
         });
     }
@@ -680,8 +768,9 @@ internal sealed class CommandDispatcher(AgentServices services)
                 ? value.GetString()
                 : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
+            // InvalidOperationException: JsonElement throws this for a lone surrogate ("\ud800").
             return null;
         }
     }
@@ -726,10 +815,71 @@ internal sealed class AccountRefreshLimiter(TimeProvider time)
     }
 }
 
-/// <summary>At most one audit line per device per minute for successful input events.</summary>
-internal sealed class InputAuditThrottle(TimeProvider time, TimeSpan? interval = null)
+/// <summary>
+/// AUDIT-ROT-1 (owner decision): how many commands of one device get lines of their own in audit.log in ten minutes.
+/// Keys are only paired devices.
+/// </summary>
+internal sealed class AuditBudget(TimeProvider time)
 {
-    private readonly TimeSpan _interval = interval ?? TimeSpan.FromMinutes(1);
+    public const int Commands = 100;
+    public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
+    private readonly Dictionary<string, (DateTimeOffset Start, int Used)> _devices = new(StringComparer.Ordinal);
+    private readonly Lock _lock = new();
+
+    /// <summary>False: record this command with others. A clock set back starts a new window.</summary>
+    public bool TryTake(string? deviceId)
+    {
+        if (deviceId is null)
+        {
+            return true; // only pair.request while pairing is open, which has a limit of its own
+        }
+        var now = time.GetUtcNow();
+        lock (_lock)
+        {
+            if (!_devices.TryGetValue(deviceId, out var spent) || now < spent.Start || now - spent.Start >= Window)
+            {
+                spent = (now, 0);
+            }
+            if (spent.Used >= Commands)
+            {
+                return false;
+            }
+            _devices[deviceId] = (spent.Start, spent.Used + 1);
+            return true;
+        }
+    }
+}
+
+/// <summary>A high-frequency command, or one beyond <see cref="AuditBudget"/>, needs a new "begin" line unless one was written in the last minute for this device and type.</summary>
+internal sealed class BeginAuditThrottle(TimeProvider time)
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+    private readonly Dictionary<(string Device, string Type), DateTimeOffset> _last = [];
+    private readonly Lock _lock = new();
+
+    public bool NeedsRecord(string? deviceId, string type)
+    {
+        var now = time.GetUtcNow();
+        lock (_lock)
+        {
+            // A clock set back needs a new line.
+            return !_last.TryGetValue((deviceId ?? "", type), out var last) || now < last || now - last >= Interval;
+        }
+    }
+
+    /// <summary>Only after the line was really written.</summary>
+    public void Recorded(string? deviceId, string type)
+    {
+        lock (_lock)
+        {
+            _last[(deviceId ?? "", type)] = time.GetUtcNow();
+        }
+    }
+}
+
+/// <summary>PC history: at most one entry per device and type in an interval.</summary>
+internal sealed class InputAuditThrottle(TimeProvider time, TimeSpan interval)
+{
     private readonly Dictionary<string, DateTimeOffset> _last = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
 
@@ -739,7 +889,7 @@ internal sealed class InputAuditThrottle(TimeProvider time, TimeSpan? interval =
         var now = time.GetUtcNow();
         lock (_lock)
         {
-            if (_last.TryGetValue(key, out var last) && now - last < _interval)
+            if (_last.TryGetValue(key, out var last) && now - last < interval)
             {
                 return false;
             }

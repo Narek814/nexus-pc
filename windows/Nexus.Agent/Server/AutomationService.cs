@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Nexus.Core.Automation;
+using Nexus.Core.Files;
 using Nexus.Core.Power;
 using Nexus.Core.Protocol;
 using Nexus.Core.Security;
@@ -417,6 +418,11 @@ internal sealed partial class AutomationService : BackgroundService
     public async Task<string?> AssignOwnerAsync(string automationId, Guid deviceId, string? fingerprint, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(automationId);
+        var requestId = Guid.NewGuid();
+        if (!_services.Audit.TryBegin(deviceId.ToString("D"), Storage.AuditLog.AssignType, requestId, "admin"))
+        {
+            return "the audit log cannot be written";
+        }
         // Every attempt is audited, whatever ends it (refusal, failed save, cancellation): the default is a failure.
         string? error = "not completed";
         string? name = null;
@@ -438,7 +444,7 @@ internal sealed partial class AutomationService : BackgroundService
         }
         finally
         {
-            _services.Audit.RecordAutomationAssign(deviceId.ToString("D"), automationId, formerOwner, error is null, error);
+            _services.Audit.RecordAutomationAssign(deviceId.ToString("D"), automationId, formerOwner, error is null, error, requestId);
         }
         if (error is null)
         {
@@ -491,12 +497,20 @@ internal sealed partial class AutomationService : BackgroundService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return "could not save automations.json: " + ex.Message;
+            return SaveError(ex);
         }
         _rules = updated;
         name = rule.Name;
         return null;
     }
+
+    /// <summary>A fixed text for the administrator and audit.log: never the exception text, which holds the path.</summary>
+    internal static string SaveError(Exception ex) => "could not save automations.json: " + ex switch
+    {
+        _ when DiskErrors.IsNoSpace(ex) => "the disk is full",
+        UnauthorizedAccessException => "access denied",
+        _ => "disk error",
+    };
 
     /// <returns>False if it is already running, or its owner is being revoked.</returns>
     public bool Start(AutomationDefinition rule, string reason) => TryStart(rule, reason) == StartResult.Started;
@@ -547,7 +561,13 @@ internal sealed partial class AutomationService : BackgroundService
         if (HasConfirmedOwner(rule))
         {
             // The revocation is checked under _lock together with the start (TryStart).
-            if (TryStart(rule, reason) == StartResult.Revoking)
+            var started = TryStart(rule, reason);
+            if (started == StartResult.Started)
+            {
+                // Owner decision (AUDIT-FULL-1): recorded, but a failed record does not stop the rule.
+                _services.Audit.RecordAutomationTriggered(OwnerGuid(rule.CreatedBy)?.ToString("D"), rule.Id, TriggerName(rule.Trigger.Kind));
+            }
+            else if (started == StartResult.Revoking)
             {
                 lock (_lock)
                 {
@@ -566,6 +586,16 @@ internal sealed partial class AutomationService : BackgroundService
         _services.History.Record("automation", $"Автоматизация «{rule.Name}»: пропущена", false,
             $"{reason}: устройство, создавшее автоматизацию, больше не сопряжено с этим ПК");
     }
+
+    /// <summary>The trigger as in the protocol, for audit.log.</summary>
+    private static string TriggerName(TriggerKind kind) => kind switch
+    {
+        TriggerKind.Time => "time",
+        TriggerKind.Metric => "metric",
+        TriggerKind.PcStarted => "pcStarted",
+        TriggerKind.UserSignedIn => "userSignedIn",
+        _ => "other",
+    };
 
     /// <summary>First plan feature the rule needs and the PC does not have now; null if it may run (or plans are not enforced).</summary>
     internal string? MissingPlanFeature(AutomationDefinition rule)

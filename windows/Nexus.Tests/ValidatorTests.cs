@@ -97,4 +97,34 @@ public class ValidatorTests
         Assert.Equal(("gaming", "Gaming"), (profile.Id, profile.Name));
         Assert.Equal(["steam", "discord"], profile.AppIds);
     }
+
+    // JSON allows a lone surrogate escape, but no .NET string can be read from it.
+    public static TheoryData<string, string> LoneSurrogates() => new()
+    {
+        { """{"type":"\ud800"}""", ErrorCodes.Malformed },
+        { """{"\ud800":1}""", ErrorCodes.Malformed },
+        { Shared.Request("""\ud800"""), ErrorCodes.Malformed },
+        { Shared.Request("pair.request", """{"code":"\ud800","deviceName":"x","publicKey":"AAAA"}"""), ErrorCodes.InvalidPayload },
+        { Shared.Request("auth.begin", """{"\ud800":"x"}"""), ErrorCodes.InvalidPayload },
+        { Shared.Request("system.hello", """{"a":[{"\ud800":"x"}]}"""), ErrorCodes.InvalidPayload },
+        { Shared.Request("system.hello", extra: ""","\ud800":1"""), ErrorCodes.Malformed },
+    };
+
+    [Theory]
+    [MemberData(nameof(LoneSurrogates))]
+    public void Lone_surrogate_is_an_error_and_not_an_exception(string message, string code) =>
+        Assert.Equal(code, Shared.Validator().Validate(message, ClientContext.Anonymous).Error?.Code);
+
+    [Fact]
+    public void Lone_surrogate_in_a_payload_is_checked_after_the_permission()
+    {
+        var message = Shared.Request("apps.launch", """{"appId":"\ud800"}""");
+        Assert.Equal(ErrorCodes.AuthRequired, Shared.Validator().Validate(message, ClientContext.Anonymous).Error?.Code);
+        Assert.Equal(ErrorCodes.PermissionDenied, Shared.Validator().Validate(message, Shared.Device(Permission.Monitoring)).Error?.Code);
+        Assert.Equal(ErrorCodes.InvalidPayload, Shared.Validator().Validate(message, Shared.Device(Permission.Apps)).Error?.Code);
+
+        var badName = Shared.Request("apps.launch", """{"\ud800":1}""");
+        Assert.Equal(ErrorCodes.AuthRequired, Shared.Validator().Validate(badName, ClientContext.Anonymous).Error?.Code);
+        Assert.Equal(ErrorCodes.InvalidPayload, Shared.Validator().Validate(badName, Shared.Device(Permission.Apps)).Error?.Code);
+    }
 }

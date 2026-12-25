@@ -141,6 +141,17 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Revoke the Development certificate created by this build
+        # Each run creates one; Apple refuses to sign after ten. Never touches distribution certificates.
+        # A failure is only a warning: the upload is already done.
+        if: always() && env.ASC_KEY_PATH != ''
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: |
+          { security find-certificate -a -c "Apple Development" -p || true; } \
+            | python3 -I tools/revoke_ci_certificate.py \
+            || echo "::warning::The Development certificate of this build was not revoked; revoke it by hand in the Apple Developer account (Distribution must stay)"
       - name: Remove API key
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc" "$RUNNER_TEMP/ExportOptions.plist"
