@@ -1,7 +1,8 @@
 import Foundation
 
-/// Ads decisions (ADS-1, owner 2026-12-14). Pure: the app maps account and SDK state in, the view and
-/// `AdsService` act on the result. Pro never sees ads, consent forms or the ATT prompt.
+/// Ads decisions (ADS-1, owner 2026-12-14). Pure: the app maps account and SDK state in, `AdsService` acts
+/// on the result (interstitials since the owner decision of 2026-12-25; the banner is gone).
+/// Pro never sees ads, consent forms or the ATT prompt.
 public enum AdsGate {
     /// What the app knows about the plan for ads purposes.
     public enum Plan: Equatable, Sendable {
@@ -9,16 +10,6 @@ public enum AdsGate {
         case unknown
         case free
         case pro
-    }
-
-    /// What the banner slot shows.
-    public enum Slot: Equatable, Sendable {
-        /// Nothing, no space (Pro).
-        case hidden
-        /// Empty reserved slot, no ad request (plan unknown, SDK not ready, no IDs, load error).
-        case empty
-        /// Load a real banner.
-        case banner
     }
 
     /// Plan for ads. Owner decision 2026-12-14: Pro comes ONLY from the account (server plan); a local
@@ -30,9 +21,10 @@ public enum AdsGate {
         return .free
     }
 
-    /// Both IDs are present (a non-empty value that is not an unexpanded `$(…)` build setting).
-    public static func idsConfigured(appID: String?, bannerID: String?) -> Bool {
-        isValid(appID) && isValid(bannerID)
+    /// Both IDs (app and interstitial unit) are present: a non-empty value that is not an unexpanded
+    /// `$(…)` build setting.
+    public static func idsConfigured(appID: String?, interstitialID: String?) -> Bool {
+        isValid(appID) && isValid(interstitialID)
     }
 
     /// Whether `AdsService` may start the consent → ATT → SDK sequence at all.
@@ -40,14 +32,11 @@ public enum AdsGate {
         idsConfigured && plan == .free
     }
 
-    /// Banner decision. `sdkReady` means consent allows ads and the SDK has started.
-    public static func slot(plan: Plan, idsConfigured: Bool, sdkReady: Bool, loadFailed: Bool) -> Slot {
-        switch plan {
-        case .pro: return .hidden
-        case .unknown: return .empty
-        case .free:
-            return idsConfigured && sdkReady && !loadFailed ? .banner : .empty
-        }
+    /// Whether an interstitial may be loaded or presented at all (plan and SDK); pacing is
+    /// `InterstitialPacing`. `sdkReady` means consent allows ads and the SDK has started.
+    /// Pro and unknown plans: never (owner decision IOS-PRO-NOADS).
+    public static func mayPresentInterstitial(plan: Plan, idsConfigured: Bool, sdkReady: Bool) -> Bool {
+        plan == .free && idsConfigured && sdkReady
     }
 
     /// "Privacy options" row in Settings: only when UMP requires it and the user is not Pro.

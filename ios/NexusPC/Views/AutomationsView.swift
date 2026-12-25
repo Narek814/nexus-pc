@@ -202,6 +202,9 @@ struct AutomationsView: View {
     private func command(_ type: String, _ rule: AutomationDraft, confirmed: Bool = false) async {
         do {
             let result = try await controller.fetch(type, payload: ["automationId": rule.id], confirmed: confirmed)
+            if type == "automations.run" {
+                AdsService.shared.userActionCompleted()
+            }
             if type == "automations.delete" {
                 apply(result)
             } else {

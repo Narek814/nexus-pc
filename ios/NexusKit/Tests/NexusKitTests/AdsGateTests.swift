@@ -3,11 +3,13 @@ import XCTest
 
 final class AdsGateTests: XCTestCase {
     func testIDs() {
-        XCTAssertTrue(AdsGate.idsConfigured(appID: "ca-app-pub-1~2", bannerID: "ca-app-pub-1/3"))
-        XCTAssertFalse(AdsGate.idsConfigured(appID: "", bannerID: "ca-app-pub-1/3"))
-        XCTAssertFalse(AdsGate.idsConfigured(appID: "ca-app-pub-1~2", bannerID: nil))
-        XCTAssertFalse(AdsGate.idsConfigured(appID: "  ", bannerID: "x"))
-        XCTAssertFalse(AdsGate.idsConfigured(appID: "$(NEXUS_ADMOB_APP_ID)", bannerID: "x"))
+        XCTAssertTrue(AdsGate.idsConfigured(appID: "ca-app-pub-1~2", interstitialID: "ca-app-pub-1/3"))
+        XCTAssertFalse(AdsGate.idsConfigured(appID: "", interstitialID: "ca-app-pub-1/3"))
+        XCTAssertFalse(AdsGate.idsConfigured(appID: "ca-app-pub-1~2", interstitialID: nil))
+        XCTAssertFalse(AdsGate.idsConfigured(appID: "ca-app-pub-1~2", interstitialID: ""))
+        XCTAssertFalse(AdsGate.idsConfigured(appID: "  ", interstitialID: "x"))
+        XCTAssertFalse(AdsGate.idsConfigured(appID: "$(NEXUS_ADMOB_APP_ID)", interstitialID: "x"))
+        XCTAssertFalse(AdsGate.idsConfigured(appID: "ca-app-pub-1~2", interstitialID: "$(NEXUS_ADMOB_INTERSTITIAL_ID)"))
     }
 
     func testStartOnlyForFreeWithIDs() {
@@ -17,13 +19,12 @@ final class AdsGateTests: XCTestCase {
         XCTAssertFalse(AdsGate.shouldStartSDK(plan: .free, idsConfigured: false))
     }
 
-    func testSlot() {
-        XCTAssertEqual(AdsGate.slot(plan: .pro, idsConfigured: true, sdkReady: true, loadFailed: false), .hidden)
-        XCTAssertEqual(AdsGate.slot(plan: .unknown, idsConfigured: true, sdkReady: true, loadFailed: false), .empty)
-        XCTAssertEqual(AdsGate.slot(plan: .free, idsConfigured: true, sdkReady: true, loadFailed: false), .banner)
-        XCTAssertEqual(AdsGate.slot(plan: .free, idsConfigured: true, sdkReady: false, loadFailed: false), .empty)
-        XCTAssertEqual(AdsGate.slot(plan: .free, idsConfigured: false, sdkReady: true, loadFailed: false), .empty)
-        XCTAssertEqual(AdsGate.slot(plan: .free, idsConfigured: true, sdkReady: true, loadFailed: true), .empty)
+    func testMayPresentInterstitialOnlyForFreeWithReadySDK() {
+        XCTAssertTrue(AdsGate.mayPresentInterstitial(plan: .free, idsConfigured: true, sdkReady: true))
+        XCTAssertFalse(AdsGate.mayPresentInterstitial(plan: .pro, idsConfigured: true, sdkReady: true))
+        XCTAssertFalse(AdsGate.mayPresentInterstitial(plan: .unknown, idsConfigured: true, sdkReady: true))
+        XCTAssertFalse(AdsGate.mayPresentInterstitial(plan: .free, idsConfigured: true, sdkReady: false))
+        XCTAssertFalse(AdsGate.mayPresentInterstitial(plan: .free, idsConfigured: false, sdkReady: true))
     }
 
     func testPrivacyOptions() {

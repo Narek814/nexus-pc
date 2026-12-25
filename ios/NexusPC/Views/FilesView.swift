@@ -243,11 +243,19 @@ struct FilesView: View {
 
     private func sendPhotos(_ items: [PhotosPickerItem]) async {
         status = nil
+        // The whole batch blocks interstitials; one finished batch counts as one action.
+        AdsService.shared.transferStarted()
+        var sent = false
+        defer {
+            AdsService.shared.transferEnded()
+            if sent { AdsService.shared.userActionCompleted() }
+        }
         for (index, item) in items.enumerated() {
             do {
                 guard let picked = try await item.loadTransferable(type: PickedFile.self) else { continue }
                 let ok = await transfers.upload(picked.url, name: picked.name, label: String(localized: "files.counter \(index + 1) \(items.count)"))
                 try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent())
+                if ok { sent = true }
                 if !ok { break }
             } catch {
                 status = String(localized: "files.error.photo \(error.localizedDescription)")
@@ -259,6 +267,13 @@ struct FilesView: View {
 
     private func sendFiles(_ urls: [URL]) async {
         status = nil
+        // The whole batch blocks interstitials; one finished batch counts as one action.
+        AdsService.shared.transferStarted()
+        var sent = false
+        defer {
+            AdsService.shared.transferEnded()
+            if sent { AdsService.shared.userActionCompleted() }
+        }
         for (index, url) in urls.enumerated() {
             // Files from the Files app are security-scoped: copy while access is granted.
             let access = url.startAccessingSecurityScopedResource()
@@ -270,6 +285,7 @@ struct FilesView: View {
             }
             let ok = await transfers.upload(copy, name: url.lastPathComponent, label: String(localized: "files.counter \(index + 1) \(urls.count)"))
             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+            if ok { sent = true }
             if !ok { break }
         }
         await transfers.refresh()
@@ -435,6 +451,9 @@ final class FileTransfers {
         message = nil
         let background = UIApplication.shared.beginBackgroundTask(withName: "Nexus PC download")
         defer { UIApplication.shared.endBackgroundTask(background) }
+        // No interstitial over a running download (not counted as an action).
+        AdsService.shared.transferStarted()
+        defer { AdsService.shared.transferEnded() }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let target = folder.appendingPathComponent(file.name)
         do {

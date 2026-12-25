@@ -19,9 +19,16 @@ struct ControlHomeView: View {
                 Theme.background.ignoresSafeArea()
                 ScrollView {
                     VStack(spacing: Theme.Space.m) {
-                        row("section.screen", "display", ["screen.start"], .screen) { ScreenView(controller: controller) }
-                        row("section.touchpad", "hand.point.up.left.fill", ["input.move"], .input) { TouchpadView(controller: controller) }
-                        row("section.keyboard", "keyboard", ["input.move"], .input) { KeyboardView(controller: controller) }
+                        // No interstitial while these are open (owner decision 2026-12-25).
+                        row("section.screen", "display", ["screen.start"], .screen) {
+                            ScreenView(controller: controller).blocksInterstitials(.screen)
+                        }
+                        row("section.touchpad", "hand.point.up.left.fill", ["input.move"], .input) {
+                            TouchpadView(controller: controller).blocksInterstitials(.touchpad)
+                        }
+                        row("section.keyboard", "keyboard", ["input.move"], .input) {
+                            KeyboardView(controller: controller).blocksInterstitials(.keyboard)
+                        }
                     }
                     .padding(Theme.Space.xl)
                 }

@@ -111,6 +111,10 @@ struct RootTabView: View {
         .onChange(of: account?.snapshot?.plan == .pro) { _, isPro in
             if isPro { showingLaunchPaywall = false }
         }
+        // No interstitial during pairing or the first-launch flow (sheets are also detected from UIKit).
+        .onChange(of: showingPairing || isOnboarding, initial: true) { _, blocking in
+            AdsService.shared.setInterstitialBlocker(.pairing, active: blocking)
+        }
         .onOpenURL { url in
             // Owner decision IOS-PAYWALL-LINKS: only pairing and sign-in links cancel or close the offer.
             let dismisses = LaunchPaywallGate.linkDismissesPaywall(url)
@@ -212,10 +216,6 @@ struct RootTabView: View {
         TabView(selection: $selection) {
             NavigationStack {
                 HomeView(controller: controller, confirmPower: $confirmPower, onConnect: { openPairing() })
-            }
-            // The only ad slot in the app (ADS-1): main screen, above the tab bar. Pro: nothing.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                AdBannerPlaceholder(plan: adsPlan)
             }
             .tabItem { Label("tab.home", systemImage: "house.fill") }
             .tag(RootTab.home)

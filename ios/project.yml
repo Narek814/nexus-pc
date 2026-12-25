@@ -69,7 +69,8 @@ targets:
         # Google Mobile Ads (ADS-1). Values come from build settings below: Debug = Google test IDs,
         # Release = empty unless CI passes real ones. Empty → AdsService never touches the SDK.
         GADApplicationIdentifier: "$(NEXUS_ADMOB_APP_ID)"
-        NexusAdBannerUnitID: "$(NEXUS_ADMOB_BANNER_ID)"
+        # Interstitial after several actions (owner decision 2026-12-25; there is no banner).
+        NexusAdInterstitialUnitID: "$(NEXUS_ADMOB_INTERSTITIAL_ID)"
         # Russian text in NexusPC/InfoPlist.xcstrings.
         NSUserTrackingUsageDescription: "Lets the free version show more relevant ads. The app works the same whatever you choose."
         # Google's list (developers.google.com/admob/ios/quick-start, checked 2026-12-13).
@@ -134,7 +135,7 @@ targets:
         NEXUS_ACCOUNT_URL: ""
         NEXUS_ACCOUNT_ANON_KEY: ""
         NEXUS_ADMOB_APP_ID: ""
-        NEXUS_ADMOB_BANNER_ID: ""
+        NEXUS_ADMOB_INTERSTITIAL_ID: ""
         PRODUCT_BUNDLE_IDENTIFIER: io.github.narek814.nexuspc
         PRODUCT_NAME: NexusPC
         MARKETING_VERSION: "0.1.0"
@@ -155,7 +156,7 @@ targets:
         # Google's public test IDs (test ads only). Release keeps the empty base values.
         Debug:
           NEXUS_ADMOB_APP_ID: "ca-app-pub-3940256099942544~1458002511"
-          NEXUS_ADMOB_BANNER_ID: "ca-app-pub-3940256099942544/2934735716"
+          NEXUS_ADMOB_INTERSTITIAL_ID: "ca-app-pub-3940256099942544/4411468910"
   NexusWidgets:
     type: app-extension
     platform: iOS

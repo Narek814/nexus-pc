@@ -2,6 +2,7 @@ import AppTrackingTransparency
 import GoogleMobileAds
 import NexusKit
 import Observation
+import SwiftUI
 import UIKit
 import UserMessagingPlatform
 
@@ -10,6 +11,11 @@ import UserMessagingPlatform
 /// Decisions are `AdsGate` (NexusKit, tested). No user data goes to the SDK (no PPID, no targeting).
 /// Refusing ATT or consent limits nothing in the app.
 ///
+/// Format (owner decision 2026-12-25): an interstitial after every 5 completed user actions, at most once
+/// per 3 minutes, never in the first minute after launch and never over the touchpad, keyboard, PC screen,
+/// a file transfer, a sheet or dialog, or pairing (`InterstitialPacing`, NexusKit, tested). The ad is shown
+/// only after the agent has answered, so it never delays a command. There is no banner.
+///
 /// Important: Google Mobile Ads crashes at start without `GADApplicationIdentifier`, so when the IDs are
 /// empty (Release by default) no GMA/UMP class is touched at all.
 @MainActor
@@ -17,14 +23,42 @@ import UserMessagingPlatform
 final class AdsService {
     static let shared = AdsService()
 
+    /// Screens and states during which an interstitial must not appear (on top of sheets and dialogs,
+    /// which are detected from UIKit). Set by the screens themselves (`blocksInterstitials(_:)`).
+    enum InterstitialBlocker: Hashable {
+        case touchpad, keyboard, screen, pairing
+    }
+
     /// Consent allows ads and `MobileAds` has started.
     private(set) var isReady = false
     /// UMP says a "Privacy options" entry point is required (Settings shows the row).
     private(set) var privacyOptionsRequired = false
 
-    let bannerUnitID: String
+    let interstitialUnitID: String
     let idsConfigured: Bool
     private(set) var started = false
+
+    // MARK: Interstitial state (memory only)
+
+    private var pacing = InterstitialPacing(launchedAt: Date())
+    @ObservationIgnored private var blockers: Set<InterstitialBlocker> = []
+    /// Running file transfers (uploads/downloads and whole upload batches); nested begin/end pairs.
+    @ObservationIgnored private var activeTransfers = 0
+    /// The preloaded ad, if any. Only ever set after `MobileAds` started (IDs present).
+    private var interstitial: InterstitialAd?
+    @ObservationIgnored private var fullScreenDelegate: InterstitialDelegate?
+    @ObservationIgnored private var loading = false
+    @ObservationIgnored private var presenting = false
+    @ObservationIgnored private var loadFailures = 0
+    /// After load errors: no new attempt before this moment (`InterstitialPacing.retryDelay`).
+    @ObservationIgnored private var nextLoadAllowedAt: Date?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingCheck: Task<Void, Never>?
+    /// Pause between the agent's answer and the check, so the result toast appears first and a closing
+    /// dialog has finished its animation.
+    private static let checkDelay: Duration = .seconds(1)
+    /// Pause after the automatic retries are used up; the next user action may try again after it.
+    private static let loadCooldown: TimeInterval = 600
 
     // MARK: Diagnostics (Settings → About → "Ad diagnostics"). No personal data; IDs are masked.
 
@@ -37,16 +71,21 @@ final class AdsService {
     /// UMP errors of the last start sequence, if any.
     private(set) var consentUpdateError: String?
     private(set) var consentFormError: String?
-    /// Last banner load result (written by the banner delegate).
-    private(set) var lastBannerResult: String?
-    private(set) var lastBannerResultAt: Date?
+    /// Last interstitial load result and last presentation result.
+    private(set) var lastLoadResult: String?
+    private(set) var lastLoadResultAt: Date?
+    private(set) var lastShowResult: String?
+    private(set) var lastShowResultAt: Date?
+    /// Last pacing decision after a user action (`InterstitialPacing.Decision`, plus "not loaded").
+    private(set) var lastDecision: String?
 
+    /// Created at app launch (`NexusPCApp.init`), so the launch grace period counts from there.
     private init() {
         let info = Bundle.main.infoDictionary
         let appID = info?["GADApplicationIdentifier"] as? String
-        let banner = info?["NexusAdBannerUnitID"] as? String
-        idsConfigured = AdsGate.idsConfigured(appID: appID, bannerID: banner)
-        bannerUnitID = banner ?? ""
+        let interstitial = info?["NexusAdInterstitialUnitID"] as? String
+        idsConfigured = AdsGate.idsConfigured(appID: appID, interstitialID: interstitial)
+        interstitialUnitID = interstitial ?? ""
         maskedAppID = Self.mask(appID)
     }
 
@@ -89,6 +128,7 @@ final class AdsService {
         await requestTrackingIfNeeded()
         recordInitialization(await MobileAds.shared.start())
         isReady = true
+        loadInterstitialIfNeeded()
     }
 
     /// Settings → "Privacy options".
@@ -106,30 +146,142 @@ final class AdsService {
             await requestTrackingIfNeeded()
             recordInitialization(await MobileAds.shared.start())
             isReady = true
+            loadInterstitialIfNeeded()
         }
+    }
+
+    // MARK: - Interstitial
+
+    /// Plan right now (the account can turn Pro while the app runs).
+    private var currentPlan: AdsGate.Plan { Self.plan(account: AccountModel.shared) }
+
+    private var mayUseInterstitial: Bool {
+        AdsGate.mayPresentInterstitial(plan: currentPlan, idsConfigured: idsConfigured, sdkReady: isReady)
+    }
+
+    /// A user action completed successfully (the agent answered): power command, app or profile launch,
+    /// RGB apply, manual automation run, finished file/photo upload. Never call it for input, metrics or
+    /// navigation. Returns at once: the ad, if any, comes after a short pause and never blocks the action.
+    func userActionCompleted() {
+        pacing.recordAction()
+        guard mayUseInterstitial else { return }
+        loadInterstitialIfNeeded()
+        guard pendingCheck == nil else { return }
+        pendingCheck = Task { [weak self] in
+            try? await Task.sleep(for: AdsService.checkDelay)
+            guard let self else { return }
+            self.pendingCheck = nil
+            self.presentInterstitialIfAllowed()
+        }
+    }
+
+    func setInterstitialBlocker(_ blocker: InterstitialBlocker, active: Bool) {
+        if active {
+            blockers.insert(blocker)
+        } else {
+            blockers.remove(blocker)
+        }
+    }
+
+    /// Paired calls around a file transfer (nesting allowed).
+    func transferStarted() {
+        activeTransfers += 1
+    }
+
+    func transferEnded() {
+        activeTransfers = max(0, activeTransfers - 1)
+    }
+
+    private var isBlockedNow: Bool {
+        !blockers.isEmpty || activeTransfers > 0 || presenting
+            || UIApplication.shared.applicationState != .active || Self.isShowingModal()
+    }
+
+    private func presentInterstitialIfAllowed() {
+        guard mayUseInterstitial, !presenting else { return }
+        let decision = pacing.decision(now: Date(), blocked: isBlockedNow)
+        guard decision == .show else {
+            lastDecision = String(describing: decision)
+            return
+        }
+        guard let ad = interstitial, let root = Self.rootViewController() else {
+            // Nothing loaded: no ad this time; the counter stays, the next suitable action tries again.
+            lastDecision = "show (not loaded)"
+            loadInterstitialIfNeeded()
+            return
+        }
+        lastDecision = "show"
+        interstitial = nil
+        presenting = true
+        ad.present(from: root)
+    }
+
+    /// Preloads the next ad: after the SDK start, after each presentation or presentation error, and after
+    /// load errors with a growing pause (bounded, then only on the next user action after a cooldown).
+    private func loadInterstitialIfNeeded() {
+        guard mayUseInterstitial, interstitial == nil, !loading, !presenting else { return }
+        if let nextLoadAllowedAt, Date() < nextLoadAllowedAt { return }
+        loading = true
+        Task { await loadInterstitial() }
+    }
+
+    private func loadInterstitial() async {
+        defer { loading = false }
+        do {
+            let ad = try await InterstitialAd.load(with: interstitialUnitID, request: Request())
+            let delegate = fullScreenDelegate ?? InterstitialDelegate()
+            fullScreenDelegate = delegate
+            ad.fullScreenContentDelegate = delegate
+            interstitial = ad
+            loadFailures = 0
+            nextLoadAllowedAt = nil
+            let info: ResponseInfo? = ad.responseInfo
+            let id = info?.responseIdentifier ?? "—"
+            let network = info?.loadedAdNetworkResponseInfo?.adNetworkClassName ?? "—"
+            lastLoadResult = "OK id=\(id) network=\(network)"
+        } catch {
+            loadFailures += 1
+            var text = "ERROR " + Self.describe(error)
+            if let info = (error as NSError).userInfo.values.compactMap({ $0 as? ResponseInfo }).first {
+                text += " id=\(info.responseIdentifier ?? "—")"
+            }
+            lastLoadResult = text
+            let delay = InterstitialPacing.retryDelay(afterFailures: loadFailures)
+            nextLoadAllowedAt = Date().addingTimeInterval(delay ?? Self.loadCooldown)
+            if let delay {
+                retryTask?.cancel()
+                retryTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(delay + 1))
+                    guard !Task.isCancelled else { return }
+                    self?.loadInterstitialIfNeeded()
+                }
+            }
+        }
+        lastLoadResultAt = Date()
+    }
+
+    fileprivate func interstitialWillPresent() {
+        pacing.didShow(at: Date())
+        lastShowResult = "presented"
+        lastShowResultAt = Date()
+    }
+
+    fileprivate func interstitialFailedToPresent(_ error: Error) {
+        presenting = false
+        lastShowResult = "ERROR " + Self.describe(error)
+        lastShowResultAt = Date()
+        loadInterstitialIfNeeded()
+    }
+
+    fileprivate func interstitialDidDismiss() {
+        presenting = false
+        loadInterstitialIfNeeded()
     }
 
     private func recordInitialization(_ status: InitializationStatus) {
         adapterSummary = status.adapterStatusesByClassName
             .sorted { $0.key < $1.key }
             .map { name, adapter in "\(name): \(adapter.state == .ready ? "ready" : "notReady")" }
-    }
-
-    func recordBannerLoaded(_ bannerView: BannerView) {
-        let info = bannerView.responseInfo
-        let id = info?.responseIdentifier ?? "—"
-        let network = info?.loadedAdNetworkResponseInfo?.adNetworkClassName ?? "—"
-        lastBannerResult = "OK id=\(id) network=\(network)"
-        lastBannerResultAt = Date()
-    }
-
-    func recordBannerFailed(_ error: Error) {
-        var text = "ERROR " + Self.describe(error)
-        if let info = (error as NSError).userInfo.values.compactMap({ $0 as? ResponseInfo }).first {
-            text += " id=\(info.responseIdentifier ?? "—")"
-        }
-        lastBannerResult = text
-        lastBannerResultAt = Date()
     }
 
     static func describe(_ error: Error) -> String {
@@ -142,7 +294,7 @@ final class AdsService {
         var lines: [(String, String)] = [
             ("idsConfigured", "\(idsConfigured)"),
             ("appID", maskedAppID),
-            ("bannerUnitID", Self.mask(bannerUnitID)),
+            ("interstitialUnitID", Self.mask(interstitialUnitID)),
             ("plan", lastPlan.map { String(describing: $0) } ?? "—"),
             ("started", "\(started)"),
         ]
@@ -158,8 +310,13 @@ final class AdsService {
         lines.append(("ATT", Self.name(ATTrackingManager.trackingAuthorizationStatus)))
         lines.append(("mobileAdsReady", "\(isReady)"))
         lines.append(("adapters", adapterSummary.isEmpty ? "—" : adapterSummary.joined(separator: "; ")))
-        lines.append(("lastBanner", lastBannerResult ?? "—"))
-        lines.append(("lastBannerAt", lastBannerResultAt.map { $0.formatted(.iso8601) } ?? "—"))
+        lines.append(("interstitialLoaded", "\(interstitial != nil)"))
+        lines.append(("lastLoad", lastLoadResult ?? "—"))
+        lines.append(("lastLoadAt", lastLoadResultAt.map { $0.formatted(.iso8601) } ?? "—"))
+        lines.append(("lastShow", lastShowResult ?? "—"))
+        lines.append(("lastShowAt", lastShowResultAt.map { $0.formatted(.iso8601) } ?? "—"))
+        lines.append(("actionCount", "\(pacing.actionCount)/\(pacing.actionsPerAd)"))
+        lines.append(("lastDecision", lastDecision ?? "—"))
         return lines
     }
 
@@ -213,16 +370,51 @@ final class AdsService {
         _ = await ATTrackingManager.requestTrackingAuthorization()
     }
 
-    static func topViewController() -> UIViewController? {
+    static func rootViewController() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive }
             ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
+        return scene?.windows.first { $0.isKeyWindow }?.rootViewController
             ?? scene?.windows.first?.rootViewController
+    }
+
+    static func topViewController() -> UIViewController? {
+        var top = rootViewController()
         while let presented = top?.presentedViewController {
             top = presented
         }
         return top
+    }
+
+    /// Any sheet, full-screen cover, alert, confirmation dialog, paywall or system picker is on screen
+    /// (SwiftUI presents them all through UIKit). No window → treated as blocked.
+    static func isShowingModal() -> Bool {
+        guard let root = rootViewController() else { return true }
+        return root.presentedViewController != nil
+    }
+}
+
+/// Google full-screen callbacks for the interstitial (main thread).
+private final class InterstitialDelegate: NSObject, FullScreenContentDelegate {
+    func adWillPresentFullScreenContent(_ ad: FullScreenPresentingAd) {
+        MainActor.assumeIsolated { AdsService.shared.interstitialWillPresent() }
+    }
+
+    func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        MainActor.assumeIsolated { AdsService.shared.interstitialFailedToPresent(error) }
+    }
+
+    func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        MainActor.assumeIsolated { AdsService.shared.interstitialDidDismiss() }
+    }
+}
+
+extension View {
+    /// While this screen is on screen, no interstitial appears (it is deferred, the counter is kept).
+    @MainActor
+    func blocksInterstitials(_ blocker: AdsService.InterstitialBlocker) -> some View {
+        onAppear { AdsService.shared.setInterstitialBlocker(blocker, active: true) }
+            .onDisappear { AdsService.shared.setInterstitialBlocker(blocker, active: false) }
     }
 }
