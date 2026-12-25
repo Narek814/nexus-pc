@@ -21,8 +21,8 @@ public struct InterstitialPacing: Equatable, Sendable {
         case blocked
     }
 
-    public static let defaultActionsPerAd = 5
-    public static let defaultMinInterval: TimeInterval = 180
+    public static let defaultActionsPerAd = 4
+    public static let defaultMinInterval: TimeInterval = 90
     public static let defaultLaunchGrace: TimeInterval = 60
 
     public let actionsPerAd: Int

@@ -13,17 +13,17 @@ final class InterstitialPacingTests: XCTestCase {
 
     func testDefaults() {
         let pacing = InterstitialPacing(launchedAt: launch)
-        XCTAssertEqual(pacing.actionsPerAd, 5)
-        XCTAssertEqual(pacing.minInterval, 180)
+        XCTAssertEqual(pacing.actionsPerAd, 4)
+        XCTAssertEqual(pacing.minInterval, 90)
         XCTAssertEqual(pacing.launchGrace, 60)
         XCTAssertEqual(pacing.actionCount, 0)
         XCTAssertNil(pacing.lastShownAt)
     }
 
-    func testFifthActionShows() {
+    func testFourthActionShows() {
         let now = launch.addingTimeInterval(120)
-        XCTAssertEqual(pacing(actions: 4).decision(now: now, blocked: false), .notEnoughActions)
-        XCTAssertEqual(pacing(actions: 5).decision(now: now, blocked: false), .show)
+        XCTAssertEqual(pacing(actions: 3).decision(now: now, blocked: false), .notEnoughActions)
+        XCTAssertEqual(pacing(actions: 4).decision(now: now, blocked: false), .show)
     }
 
     func testNoAdInLaunchGrace() {
@@ -32,14 +32,14 @@ final class InterstitialPacingTests: XCTestCase {
         XCTAssertEqual(ready.decision(now: launch.addingTimeInterval(60), blocked: false), .show)
     }
 
-    func testIntervalBelowThreeMinutesDoesNotShow() {
+    func testIntervalBelowNinetySecondsDoesNotShow() {
         var pacing = pacing(actions: 5)
         let shownAt = launch.addingTimeInterval(100)
         pacing.didShow(at: shownAt)
         for _ in 0..<5 { pacing.recordAction() }
-        XCTAssertEqual(pacing.decision(now: shownAt.addingTimeInterval(179), blocked: false), .tooSoon)
+        XCTAssertEqual(pacing.decision(now: shownAt.addingTimeInterval(89), blocked: false), .tooSoon)
         XCTAssertEqual(pacing.actionCount, 5, "a refused decision keeps the counter")
-        XCTAssertEqual(pacing.decision(now: shownAt.addingTimeInterval(180), blocked: false), .show)
+        XCTAssertEqual(pacing.decision(now: shownAt.addingTimeInterval(90), blocked: false), .show)
     }
 
     func testBlockedContextDefersWithoutReset() {
@@ -60,7 +60,7 @@ final class InterstitialPacingTests: XCTestCase {
         XCTAssertEqual(pacing.actionCount, 0)
         XCTAssertEqual(pacing.lastShownAt, shownAt)
         let later = shownAt.addingTimeInterval(600)
-        for _ in 0..<4 { pacing.recordAction() }
+        for _ in 0..<3 { pacing.recordAction() }
         XCTAssertEqual(pacing.decision(now: later, blocked: false), .notEnoughActions)
         pacing.recordAction()
         XCTAssertEqual(pacing.decision(now: later, blocked: false), .show)

@@ -11,8 +11,8 @@ import UserMessagingPlatform
 /// Decisions are `AdsGate` (NexusKit, tested). No user data goes to the SDK (no PPID, no targeting).
 /// Refusing ATT or consent limits nothing in the app.
 ///
-/// Format (owner decision 2026-12-25): an interstitial after every 5 completed user actions, at most once
-/// per 3 minutes, never in the first minute after launch and never over the touchpad, keyboard, PC screen,
+/// Format (owner decision 2026-12-25): an interstitial after every 4 completed user actions, at most once
+/// per 90 seconds, never in the first minute after launch and never over the touchpad, keyboard, PC screen,
 /// a file transfer, a sheet or dialog, or pairing (`InterstitialPacing`, NexusKit, tested). The ad is shown
 /// only after the agent has answered, so it never delays a command. There is no banner.
 ///
