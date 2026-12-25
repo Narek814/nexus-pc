@@ -57,21 +57,21 @@ jobs:
       - name: Check AdMob IDs (format only, values not printed)
         env:
           NEXUS_ADMOB_APP_ID: ${{ secrets.NEXUS_ADMOB_APP_ID }}
-          NEXUS_ADMOB_BANNER_ID: ${{ secrets.NEXUS_ADMOB_BANNER_ID }}
+          NEXUS_ADMOB_INTERSTITIAL_ID: ${{ secrets.NEXUS_ADMOB_INTERSTITIAL_ID }}
         run: |
-          app="$NEXUS_ADMOB_APP_ID"; banner="$NEXUS_ADMOB_BANNER_ID"
-          if [ -z "$app" ] && [ -z "$banner" ]; then
-            echo "::warning::NEXUS_ADMOB_APP_ID and NEXUS_ADMOB_BANNER_ID are empty: build without ads (SDK not initialized)"
+          app="$NEXUS_ADMOB_APP_ID"; interstitial="$NEXUS_ADMOB_INTERSTITIAL_ID"
+          if [ -z "$app" ] && [ -z "$interstitial" ]; then
+            echo "::warning::NEXUS_ADMOB_APP_ID and NEXUS_ADMOB_INTERSTITIAL_ID are empty: build without ads (SDK not initialized)"
             exit 0
           fi
-          if [ -z "$app" ] || [ -z "$banner" ]; then
-            echo "::error::Only one of NEXUS_ADMOB_APP_ID / NEXUS_ADMOB_BANNER_ID is set; set both or neither"; exit 1
+          if [ -z "$app" ] || [ -z "$interstitial" ]; then
+            echo "::error::Only one of NEXUS_ADMOB_APP_ID / NEXUS_ADMOB_INTERSTITIAL_ID is set; set both or neither"; exit 1
           fi
-          case "$app$banner" in
+          case "$app$interstitial" in
             *ca-app-pub-3940256099942544*) echo "::error::Google test AdMob IDs are not allowed in Release"; exit 1 ;;
           esac
           [[ "$app" =~ ^ca-app-pub-[0-9]{16}~[0-9]+$ ]] || { echo "::error::NEXUS_ADMOB_APP_ID: invalid format (expected ca-app-pub-<16 digits>~<digits>)"; exit 1; }
-          [[ "$banner" =~ ^ca-app-pub-[0-9]{16}/[0-9]+$ ]] || { echo "::error::NEXUS_ADMOB_BANNER_ID: invalid format (expected ca-app-pub-<16 digits>/<digits>)"; exit 1; }
+          [[ "$interstitial" =~ ^ca-app-pub-[0-9]{16}/[0-9]+$ ]] || { echo "::error::NEXUS_ADMOB_INTERSTITIAL_ID: invalid format (expected ca-app-pub-<16 digits>/<digits>)"; exit 1; }
           echo "AdMob IDs: format OK"
       - name: Archive (signed, build number = run number)
         env:
@@ -81,7 +81,7 @@ jobs:
           NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
           NEXUS_ACCOUNT_ANON_KEY: ${{ secrets.NEXUS_ACCOUNT_ANON_KEY }}
           NEXUS_ADMOB_APP_ID: ${{ secrets.NEXUS_ADMOB_APP_ID }}
-          NEXUS_ADMOB_BANNER_ID: ${{ secrets.NEXUS_ADMOB_BANNER_ID }}
+          NEXUS_ADMOB_INTERSTITIAL_ID: ${{ secrets.NEXUS_ADMOB_INTERSTITIAL_ID }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -o pipefail
@@ -95,11 +95,13 @@ jobs:
             CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$TEAM_ID" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             NEXUS_ACCOUNT_URL="$NEXUS_ACCOUNT_URL" NEXUS_ACCOUNT_ANON_KEY="$NEXUS_ACCOUNT_ANON_KEY" \
-            NEXUS_ADMOB_APP_ID="$NEXUS_ADMOB_APP_ID" NEXUS_ADMOB_BANNER_ID="$NEXUS_ADMOB_BANNER_ID" \
+            NEXUS_ADMOB_APP_ID="$NEXUS_ADMOB_APP_ID" NEXUS_ADMOB_INTERSTITIAL_ID="$NEXUS_ADMOB_INTERSTITIAL_ID" \
             archive
-      - name: Check archive (no test-only service, URL intact, entitlements)
+      - name: Check archive (no test-only service, URL and AdMob IDs intact, entitlements)
         env:
           NEXUS_ACCOUNT_URL: ${{ secrets.NEXUS_ACCOUNT_URL }}
+          NEXUS_ADMOB_APP_ID: ${{ secrets.NEXUS_ADMOB_APP_ID }}
+          NEXUS_ADMOB_INTERSTITIAL_ID: ${{ secrets.NEXUS_ADMOB_INTERSTITIAL_ID }}
         run: |
           app="$RUNNER_TEMP/NexusPC.xcarchive/Products/Applications/NexusPC.app"
           test -f "$app/NexusPC" || { echo "app binary missing in archive"; exit 1; }
@@ -107,6 +109,16 @@ jobs:
           if [ -n "$NEXUS_ACCOUNT_URL" ]; then
             got=$(/usr/libexec/PlistBuddy -c 'Print :NexusAccountURL' "$app/Info.plist")
             [ "$got" = "$NEXUS_ACCOUNT_URL" ] || { echo "NexusAccountURL differs from the secret (length ${#got})"; exit 1; }
+          fi
+          # The banner is gone (owner decision 2026-12-25): its Info.plist key must not come back.
+          if /usr/libexec/PlistBuddy -c 'Print :NexusAdBannerUnitID' "$app/Info.plist" >/dev/null 2>&1; then
+            echo "NexusAdBannerUnitID present in Info.plist (banner removed; use NexusAdInterstitialUnitID)"; exit 1
+          fi
+          if [ -n "$NEXUS_ADMOB_INTERSTITIAL_ID" ]; then
+            got=$(/usr/libexec/PlistBuddy -c 'Print :NexusAdInterstitialUnitID' "$app/Info.plist")
+            [ "$got" = "$NEXUS_ADMOB_INTERSTITIAL_ID" ] || { echo "NexusAdInterstitialUnitID differs from the secret (length ${#got})"; exit 1; }
+            got=$(/usr/libexec/PlistBuddy -c 'Print :GADApplicationIdentifier' "$app/Info.plist")
+            [ "$got" = "$NEXUS_ADMOB_APP_ID" ] || { echo "GADApplicationIdentifier differs from the secret (length ${#got})"; exit 1; }
           fi
           codesign -d --entitlements :- "$app" || true
       - name: Export and upload to App Store Connect
