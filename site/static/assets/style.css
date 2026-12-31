@@ -183,7 +183,6 @@ section:last-child { padding-bottom: var(--section); }
 .prose p, .prose h2 { max-width: 70ch; }
 .prose h2 { margin-top: 2rem; font-size: 1.5rem; }
 .prose h3 { margin-top: 1.5rem; font-size: 1.125rem; max-width: 70ch; }
-.draft { border: 2px solid var(--state-warning); background: var(--bg-elevated); color: var(--text-primary); border-radius: 12px; padding: .75rem 1rem; font-weight: 600; }
 .lic { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; }
 .lic th, .lic td { text-align: left; padding: .75rem; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
 .lic thead th { color: var(--text-secondary); font-size: .875rem; }
@@ -216,7 +215,7 @@ section:last-child { padding-bottom: var(--section); }
   body { background: Canvas; }
   .btn-primary, .step-num { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; box-shadow: none; }
   .hero-logo, .notfound img { box-shadow: none; }
-  .card, .faq, .download-card, .soon, .draft, .plan { border: 1px solid CanvasText; }
+  .card, .faq, .download-card, .soon, .plan { border: 1px solid CanvasText; }
   .plan-pro { border: 2px solid Highlight; box-shadow: none; }
   .plan-badge { background: Canvas; color: CanvasText; border: 1px solid CanvasText; }
   .btn-plan { border-color: ButtonText; color: ButtonText; }
