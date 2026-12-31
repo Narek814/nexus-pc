@@ -36,7 +36,7 @@ internal static partial class Theme
         form.Font = new Font("Segoe UI", 10f);
         form.DoubleBuffered(true);
         form.Paint += PaintBackdrop;
-        form.Resize += (_, _) => form.Invalidate();
+        form.Resize += (_, _) => form.Invalidate(true); // children show the backdrop through, so they repaint too
         form.HandleCreated += (_, _) => DarkWindow(form.Handle);
         if (form.IsHandleCreated)
         {
@@ -89,6 +89,11 @@ internal static partial class Theme
                 control.BackColor = Background;
                 control.ForeColor = Text;
                 break;
+            case Label or CheckBox or RadioButton or Panel:
+                // Text and layout panels have no background of their own: the window's glow shows through
+                // (WinForms paints the parent there). After TabPage, which is a Panel and stays opaque.
+                control.BackColor = Color.Transparent;
+                break;
         }
         foreach (Control child in control.Controls)
         {
@@ -99,15 +104,21 @@ internal static partial class Theme
     /// <summary>Soft violet glow in the top corner and a thin neon line along the top edge.</summary>
     private static void PaintBackdrop(object? sender, PaintEventArgs e)
     {
-        if (sender is not Form form || form.ClientSize.Width == 0)
+        if (sender is Form form)
+        {
+            DrawBackdrop(e.Graphics, form.ClientSize.Width);
+        }
+    }
+
+    private static void DrawBackdrop(Graphics g, int w)
+    {
+        if (w == 0)
         {
             return;
         }
-        var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var path = new GraphicsPath())
         {
-            var w = form.ClientSize.Width;
             path.AddEllipse(-w * 0.2f, -w * 0.45f, w * 1.0f, w * 0.7f);
             using var glow = new PathGradientBrush(path)
             {
@@ -116,8 +127,32 @@ internal static partial class Theme
             };
             g.FillPath(glow, path);
         }
-        using var line = new LinearGradientBrush(new Rectangle(0, 0, form.ClientSize.Width, 3), Violet, Cyan, 0f);
-        g.FillRectangle(line, 0, 0, form.ClientSize.Width, 3);
+        using var line = new LinearGradientBrush(new Rectangle(0, 0, w, 3), Violet, Cyan, 0f);
+        g.FillRectangle(line, 0, 0, w, 3);
+    }
+
+    /// <summary>
+    /// What is behind a button's rounded corners: the window's backdrop, also through layout panels
+    /// (they are transparent, so their BackColor cannot be used to clear), or a tab page's solid color.
+    /// </summary>
+    private static void PaintBehind(Graphics g, Button button)
+    {
+        var container = button.Parent;
+        while (container is Panel and not TabPage)
+        {
+            container = container.Parent;
+        }
+        if (container is not Form form)
+        {
+            g.Clear(container?.BackColor ?? Background);
+            return;
+        }
+        g.Clear(Background);
+        var origin = form.PointToClient(button.PointToScreen(Point.Empty));
+        var state = g.Save();
+        g.TranslateTransform(-origin.X, -origin.Y);
+        DrawBackdrop(g, form.ClientSize.Width);
+        g.Restore(state);
     }
 
     private static void PaintButton(object? sender, PaintEventArgs e)
@@ -129,7 +164,7 @@ internal static partial class Theme
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-        g.Clear(button.Parent?.BackColor ?? Background);
+        PaintBehind(g, button);
         var hover = button.Enabled && button.ClientRectangle.Contains(button.PointToClient(Cursor.Position));
         var pressed = hover && (Control.MouseButtons & MouseButtons.Left) != 0;
         var rect = new RectangleF(1.5f, 1.5f, button.Width - 3, button.Height - 3);
