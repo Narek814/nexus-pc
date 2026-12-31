@@ -180,6 +180,42 @@ public sealed class SharedFolderTests : IDisposable
     }
 
     [Fact]
+    public void Deleted_shared_folder_is_made_again_and_listed_as_empty()
+    {
+        Upload("old.txt", Bytes(10));
+        Directory.Delete(Shared, recursive: true);
+
+        Assert.Empty(_folder.List());
+        Assert.True(Directory.Exists(Shared));
+
+        Directory.Delete(Shared);
+        Assert.Equal(ErrorCodes.FilesNotFound, Assert.Throws<SharedFolderException>(() => _folder.Read(new FileReadPayload("old.txt", 0, 10))).Code);
+        Directory.Delete(Shared);
+        Assert.Equal(ErrorCodes.FilesNotFound, Assert.Throws<SharedFolderException>(() => _folder.Hash("old.txt")).Code);
+    }
+
+    [Fact]
+    public void Upload_finishes_after_the_shared_folder_was_deleted()
+    {
+        var data = Bytes(100);
+        var (id, _) = _folder.Begin(new FileUploadBeginPayload("a.bin", data.Length, Sha(data)));
+        _folder.Chunk(new FileUploadChunkPayload(id, 0, data));
+        Directory.Delete(Shared);
+
+        Assert.Equal("a.bin", _folder.Finish(id).Name);
+        Assert.Equal(data, File.ReadAllBytes(Path.Combine(Shared, "a.bin")));
+    }
+
+    [Fact]
+    public void Shared_folder_that_cannot_be_made_again_is_a_disk_error()
+    {
+        Directory.Delete(Shared);
+        File.WriteAllText(Shared, "in the way");
+
+        Assert.ThrowsAny<IOException>(() => _folder.List());
+    }
+
+    [Fact]
     public void Only_plain_files_in_the_folder_can_be_read()
     {
         Directory.CreateDirectory(Path.Combine(Shared, "sub"));
