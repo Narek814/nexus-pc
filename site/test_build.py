@@ -48,10 +48,16 @@ class BuildTests(unittest.TestCase):
         errs = build.check_output(out, build.validate_config(CFG), None)
         self.assertTrue(any("{VERSION}" in e for e in errs))
 
-    def test_draft_banner_and_csp(self):
+    def test_no_draft_banner_and_revision_date(self):
         out = self.run_build()
-        for p in ["privacy/index.html", "ru/privacy/index.html"]:
-            self.assertIn('class="draft"', (out / p).read_text(encoding="utf-8"))
+        for p, rev in (("privacy/index.html", build.PRIVACY_REVISION), ("ru/privacy/index.html", build.PRIVACY_REVISION),
+                       ("terms/index.html", build.TERMS_REVISION), ("ru/terms/index.html", build.TERMS_REVISION)):
+            html = (out / p).read_text(encoding="utf-8")
+            with self.subTest(page=p):
+                self.assertNotIn('class="draft"', html)
+                meta = re.search(r'<p class="meta">([^<]*)</p>', html)
+                self.assertIsNotNone(meta)
+                self.assertIn(rev, meta.group(1))
 
     def test_licenses_link_to_sources(self):
         out = self.run_build()
@@ -144,7 +150,6 @@ class BuildTests(unittest.TestCase):
                     self.assertIn(build.CSP, html)
         for p in ("terms/index.html", "ru/terms/index.html"):
             html = (out / p).read_text(encoding="utf-8")
-            self.assertIn('class="draft"', html)
             self.assertIn(f'href="{build.APPLE_EULA_URL}"', html)
             lang = "ru" if p.startswith("ru/") else "en"
             self.assertIn(f'href="{build.link_to(p, build.page_path(lang, "licenses"))}"', html)
@@ -207,7 +212,6 @@ class BuildTests(unittest.TestCase):
             html = (out / p).read_text(encoding="utf-8")
             for w in words:
                 self.assertIn(w, html)
-            self.assertIn('class="draft"', html)
 
     def test_privacy_advertising_section(self):
         out = self.run_build()
@@ -215,7 +219,7 @@ class BuildTests(unittest.TestCase):
                      ("ru/privacy/index.html", "<h2>Реклама в приложении для iPhone</h2>")):
             html = (out / p).read_text(encoding="utf-8")
             self.assertIn(h, html)
-            for w in ("AdMob", "IDFA", "Pro", "2026-12-22"):
+            for w in ("AdMob", "IDFA", "Pro", build.PRIVACY_REVISION):
                 self.assertIn(w, html)
             for url in ("https://policies.google.com/privacy",
                         "https://policies.google.com/technologies/partner-sites"):
@@ -223,6 +227,19 @@ class BuildTests(unittest.TestCase):
         # No ads/trackers on the site itself.
         self.assertIn("no trackers", (out / "privacy/index.html").read_text(encoding="utf-8"))
         self.assertIn("трекеров", (out / "ru/privacy/index.html").read_text(encoding="utf-8"))
+
+    def test_privacy_gdpr_sections(self):
+        for email in ("a@example.org", ""):
+            out = self.run_build(CONTACT_EMAIL=email)
+            for lang in ("en", "ru"):
+                t = json.loads((Path(build.__file__).parent / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+                html = (out / build.page_path(lang, "privacy")).read_text(encoding="utf-8")
+                with self.subTest(lang=lang, email=email):
+                    self.assertIn("Lusine Vardanyan", html)
+                    for k in ("privBasisH", "privBasisAbuse", "privTransferP", "privRightsP", "privRightsComplaint"):
+                        self.assertIn(build.esc(t[k]), html, k)
+                    self.assertEqual('href="mailto:a@example.org"' in html, bool(email))
+                    self.assertEqual(build.esc(t["docContactPending"]) in html, not email)
 
     def test_dxil_license_label(self):
         out = self.run_build()

@@ -199,7 +199,7 @@ Subscription group "Nexus Pro": io.github.narek814.nexuspc.pro.monthly ($3.99/mo
 Where: More → Account → Nexus PC Pro. Sign in first, choose Monthly or Yearly, tap "Subscribe". "Restore Purchases" and "Manage Subscription" are on the same screen, together with the auto-renewal terms and links to Terms of Service and Privacy Policy.
 
 ADVERTISING AND TRACKING
-The free version shows Google AdMob banner ads. There are no ads with Pro. Before ads are loaded, the app shows the App Tracking Transparency request; if the user declines, the advertising identifier is not used for ads.
+The free version shows a full-screen (interstitial) Google AdMob ad from time to time after completed actions: never in the first minute, and never during touchpad, keyboard, screen viewing, file transfer or pairing. There are no ads with Pro. Before ads are loaded, the app shows the App Tracking Transparency request; if the user declines, the advertising identifier is not used for ads.
 
 ACCOUNT DELETION
 More → Account → Delete Account. The user confirms with the password, or with Apple for Sign in with Apple accounts. The account, its email, the list of PCs in the account and Pro are deleted on the server. Deleting the account does not cancel an App Store subscription; the user is told about this.

@@ -37,7 +37,9 @@ GOOGLE_PERMISSIONS_URL = "https://myaccount.google.com/permissions"
 GOOGLE_PRIVACY_URL = "https://policies.google.com/privacy"
 GOOGLE_PARTNER_URL = "https://policies.google.com/technologies/partner-sites"
 # Revision date of the privacy policy text (independent of RELEASE_DATE).
-PRIVACY_REVISION = "2026-12-22"
+PRIVACY_REVISION = "2026-12-31"
+# Revision date of the terms text.
+TERMS_REVISION = "2026-12-31"
 REPO_SECURITY_URL = REPO_URL + "/security"
 ALLOWED_EXTERNAL = {REPO_URL, GITHUB_PRIVACY_URL, APPLE_EULA_URL, REPO_SECURITY_URL, PAWNIO_URL,
                     GOOGLE_PERMISSIONS_URL, GOOGLE_PRIVACY_URL, GOOGLE_PARTNER_URL}
@@ -437,15 +439,18 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
         raise BuildError(f"[{lang}] privGithubLink text not found in privSiteP")
     site_p = site_p.replace(link_text, f'<a href="{GITHUB_PRIVACY_URL}">{link_text}</a>', 1)
     contact = ""
+    rights_how = f'<p>{esc(t["docContactPending"])}</p>'
     if values["CONTACT_EMAIL"]:
+        rights_how = f'<p>{linkify(t["privRightsHow"], me, lang, values)}</p>'
         mail = esc(values["CONTACT_EMAIL"])
         p = esc(t["privContactP"]).replace("{CONTACT_EMAIL}", f'<a href="mailto:{mail}">{mail}</a>')
         contact = f'<h2>{esc(t["privContactH"])}</h2>\n<p>{p}</p>\n'
     body = f"""<main id="content" tabindex="-1">
 <div class="wrap prose">
 <h1>{esc(t["privacyTitle"])}</h1>
-<p class="draft" role="note">{esc(t["privacyDraftBanner"])}</p>
 <p class="meta">{esc(fill(t["privacyUpdated"], dict(values, RELEASE_DATE=PRIVACY_REVISION)))}</p>
+<h2>{esc(t["privControllerH"])}</h2>
+<p>{esc(t["privControllerP"])}</p>
 <h2>{esc(t["privSiteH"])}</h2>
 <p>{site_p}</p>
 <h2>{esc(t["privAppH"])}</h2>
@@ -464,9 +469,19 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <p>{linkify(t["privAdsP3"], me, lang, values)}</p>
 <h2>{esc(t["privPermH"])}</h2>
 <p>{esc(t["privPermP"])}</p>
+<h2>{esc(t["privBasisH"])}</h2>
+<p>{esc(t["privBasisContract"])}</p>
+<p>{esc(t["privBasisAbuse"])}</p>
+<p>{esc(t["privBasisAds"])}</p>
+<h2>{esc(t["privTransferH"])}</h2>
+<p>{esc(t["privTransferP"])}</p>
 <h2>{esc(t["privDeleteH"])}</h2>
 <p>{esc(t["privDeleteAccountP"])}</p>
 <p>{esc(t["privDeleteP"])}</p>
+<h2>{esc(t["privRightsH"])}</h2>
+<p>{esc(t["privRightsP"])}</p>
+{rights_how}
+<p>{esc(t["privRightsComplaint"])}</p>
 {contact}</div>
 </main>
 """
@@ -502,11 +517,11 @@ def linkify(s: str, me: str, lang: str, values: dict) -> str:
     return fill(out, {k: esc(v) for k, v in values.items() if k != "CONTACT_EMAIL"})
 
 
-# slug -> (title key, draft banner key or None, [(heading, [paragraph keys])]).
+# slug -> (title key, revision date or None, [(heading, [paragraph keys])]).
 # Heading "@key" = <h3> (question), None = no heading; paragraph "@contact" = contact
 # sentence, or a "not published yet" sentence when CONTACT_EMAIL is empty.
 DOC_PAGES = {
-    "terms": ("termsTitle", "termsDraftBanner", [
+    "terms": ("termsTitle", TERMS_REVISION, [
         (None, ["termsIntro"]),
         ("termsServiceH", ["termsServiceP1", "termsServiceP2"]),
         ("termsAccountH", ["termsAccountP1", "termsAccountP2", "termsAccountP3"]),
@@ -548,11 +563,10 @@ DOC_PAGES = {
 def doc_page(t: dict, lang: str, values: dict, slug: str) -> str:
     me = page_path(lang, slug)
     root = rel_root(me)
-    title_key, banner_key, sections = DOC_PAGES[slug]
+    title_key, revision, sections = DOC_PAGES[slug]
     parts = [f'<h1>{esc(t[title_key])}</h1>']
-    if banner_key:
-        parts.append(f'<p class="draft" role="note">{esc(t[banner_key])}</p>')
-        parts.append(f'<p class="meta">{esc(fill(t["privacyUpdated"], values))}</p>')
+    if revision:
+        parts.append(f'<p class="meta">{esc(fill(t["privacyUpdated"], dict(values, RELEASE_DATE=revision)))}</p>')
     for h, ps in sections:
         if h and h.startswith("@"):
             parts.append(f'<h3>{esc(t[h[1:]])}</h3>')

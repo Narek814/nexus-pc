@@ -474,6 +474,7 @@ struct RgbView: View {
         let params = RgbTargeting.applyParams(color: look.color, brightness: look.brightness, effect: look.effect, target: applyTarget)
         do {
             let result = RgbApplyResult(result: try await controller.fetch("rgb.apply", payload: params))
+            AdsService.shared.userActionCompleted()
             status = nil
             if let key = applyTarget.key {
                 lookMemory[key] = look
@@ -520,6 +521,7 @@ struct RgbView: View {
         defer { busy = false }
         do {
             status = "\(profile.name): " + summary(try await controller.fetch("rgb.profiles.apply", payload: ["profileId": profile.id]))
+            AdsService.shared.userActionCompleted()
         } catch {
             status = message(error)
         }

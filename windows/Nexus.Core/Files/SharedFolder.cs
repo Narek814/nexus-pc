@@ -195,6 +195,7 @@ public sealed class SharedFolder
         string target;
         lock (_lock)
         {
+            EnsureSharedFolder();
             CheckTargetSpace(upload.Size);
             target = Path.Combine(_shared, FileNames.MakeUnique(FileNames.Sanitize(upload.Name), name => File.Exists(Path.Combine(_shared, name)) || Directory.Exists(Path.Combine(_shared, name))));
             File.Move(upload.PartialPath, target);
@@ -261,9 +262,15 @@ public sealed class SharedFolder
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
-    private IEnumerable<FileInfo> VisibleFiles() =>
-        new DirectoryInfo(_shared).EnumerateFiles()
+    private IEnumerable<FileInfo> VisibleFiles()
+    {
+        EnsureSharedFolder();
+        return new DirectoryInfo(_shared).EnumerateFiles()
             .Where(f => (f.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0);
+    }
+
+    /// <summary>The user may delete or move the folder while the tray runs; it is made again (empty) when next needed.</summary>
+    private void EnsureSharedFolder() => Directory.CreateDirectory(_shared);
 
     /// <summary>Only an exact name of a listed file: never a path, never a link out of the folder.</summary>
     private FileInfo Resolve(string name) =>

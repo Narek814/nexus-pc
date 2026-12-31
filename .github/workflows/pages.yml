@@ -95,7 +95,7 @@ jobs:
           fi
           today=$(date -u +%F)
           # Public contact address: repo variable CONTACT_EMAIL, fallback = owner's site address.
-          contact="${CONTACT_EMAIL_VAR:-nhakobyan989@gmail.com}"
+          contact="${CONTACT_EMAIL_VAR:-nexuspc.support@gmail.com}"
           # Strict charset, so the value is safe inside the JSON string below.
           if ! printf '%s' "$contact" | grep -Eqx '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'; then
             echo "::error::CONTACT_EMAIL is not a plain e-mail address"; exit 1

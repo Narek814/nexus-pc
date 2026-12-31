@@ -168,6 +168,8 @@ final class PCController {
         }
         await run(type, payload: payload, confirmed: confirmed) { [weak self] result in
             guard let self else { return }
+            // Interstitial pacing: counted only after the agent answered; never delays the command.
+            AdsService.shared.userActionCompleted()
             switch command {
             case .shutdown, .restart:
                 let delay = result["delaySeconds"] as? Int ?? 0
@@ -214,6 +216,7 @@ final class PCController {
     func launch(_ app: RemoteApp) async {
         await run("apps.launch", payload: ["appId": app.id]) { [weak self] _ in
             self?.banner = String(localized: "banner.launched \(app.name)")
+            AdsService.shared.userActionCompleted()
         }
     }
 
@@ -240,6 +243,7 @@ final class PCController {
             }
             let summary = String(localized: "banner.profile.started \(profile.name) \(started) \(profile.appCount)")
             self?.banner = lighting.isEmpty ? summary : summary + " · " + lighting
+            AdsService.shared.userActionCompleted()
         }
     }
 
