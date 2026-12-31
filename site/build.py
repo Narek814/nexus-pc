@@ -437,7 +437,9 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
         raise BuildError(f"[{lang}] privGithubLink text not found in privSiteP")
     site_p = site_p.replace(link_text, f'<a href="{GITHUB_PRIVACY_URL}">{link_text}</a>', 1)
     contact = ""
+    rights_how = f'<p>{esc(t["docContactPending"])}</p>'
     if values["CONTACT_EMAIL"]:
+        rights_how = f'<p>{linkify(t["privRightsHow"], me, lang, values)}</p>'
         mail = esc(values["CONTACT_EMAIL"])
         p = esc(t["privContactP"]).replace("{CONTACT_EMAIL}", f'<a href="mailto:{mail}">{mail}</a>')
         contact = f'<h2>{esc(t["privContactH"])}</h2>\n<p>{p}</p>\n'
@@ -446,6 +448,8 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <h1>{esc(t["privacyTitle"])}</h1>
 <p class="draft" role="note">{esc(t["privacyDraftBanner"])}</p>
 <p class="meta">{esc(fill(t["privacyUpdated"], dict(values, RELEASE_DATE=PRIVACY_REVISION)))}</p>
+<h2>{esc(t["privControllerH"])}</h2>
+<p>{esc(t["privControllerP"])}</p>
 <h2>{esc(t["privSiteH"])}</h2>
 <p>{site_p}</p>
 <h2>{esc(t["privAppH"])}</h2>
@@ -464,9 +468,19 @@ def privacy_page(t: dict, lang: str, values: dict) -> str:
 <p>{linkify(t["privAdsP3"], me, lang, values)}</p>
 <h2>{esc(t["privPermH"])}</h2>
 <p>{esc(t["privPermP"])}</p>
+<h2>{esc(t["privBasisH"])}</h2>
+<p>{esc(t["privBasisContract"])}</p>
+<p>{esc(t["privBasisAbuse"])}</p>
+<p>{esc(t["privBasisAds"])}</p>
+<h2>{esc(t["privTransferH"])}</h2>
+<p>{esc(t["privTransferP"])}</p>
 <h2>{esc(t["privDeleteH"])}</h2>
 <p>{esc(t["privDeleteAccountP"])}</p>
 <p>{esc(t["privDeleteP"])}</p>
+<h2>{esc(t["privRightsH"])}</h2>
+<p>{esc(t["privRightsP"])}</p>
+{rights_how}
+<p>{esc(t["privRightsComplaint"])}</p>
 {contact}</div>
 </main>
 """

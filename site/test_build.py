@@ -224,6 +224,19 @@ class BuildTests(unittest.TestCase):
         self.assertIn("no trackers", (out / "privacy/index.html").read_text(encoding="utf-8"))
         self.assertIn("трекеров", (out / "ru/privacy/index.html").read_text(encoding="utf-8"))
 
+    def test_privacy_gdpr_sections(self):
+        for email in ("a@example.org", ""):
+            out = self.run_build(CONTACT_EMAIL=email)
+            for lang in ("en", "ru"):
+                t = json.loads((Path(build.__file__).parent / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+                html = (out / build.page_path(lang, "privacy")).read_text(encoding="utf-8")
+                with self.subTest(lang=lang, email=email):
+                    self.assertIn("Lusine Vardanyan", html)
+                    for k in ("privBasisH", "privBasisAbuse", "privTransferP", "privRightsP", "privRightsComplaint"):
+                        self.assertIn(build.esc(t[k]), html, k)
+                    self.assertEqual('href="mailto:a@example.org"' in html, bool(email))
+                    self.assertEqual(build.esc(t["docContactPending"]) in html, not email)
+
     def test_dxil_license_label(self):
         out = self.run_build()
         for p, label, src in (("licenses/index.html", ">License<", "Source code"),
